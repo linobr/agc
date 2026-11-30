@@ -56,7 +56,8 @@ jobs:
                                 headers={"Content-Type": "application/json"})
               try:
                   with urlopen(request, timeout=25) as response:
-                      return json.load(response)["value"]
+                      data = response.read()
+                      return json.loads(data)["value"] if data else None
               except HTTPError as error:
                   raise RuntimeError(
                       f"{method} {endpoint}: HTTP {error.code} "
@@ -99,11 +100,21 @@ jobs:
           def click(selector):
               step(f"/element/{element(selector)}/click", {})
 
-          def key(action, letter):
+          def key_actions(*commands):
               step("/actions", {"actions": [{
                   "type": "key", "id": "movement",
-                  "actions": [{"type": action, "value": letter}],
+                  "actions": list(commands),
               }]})
+
+          def key(action, letter):
+              key_actions({"type": action, "value": letter})
+
+          def release_actions(label):
+              try:
+                  webdriver("DELETE", endpoint + "/actions")
+              except Exception as error:
+                  print(f"WebDriver Release Actions error after {label}: {error}", flush=True)
+              print(f"Input release telemetry after {label}: {json.dumps(telemetry(), ensure_ascii=False)}", flush=True)
 
           def telemetry():
               return evaluate("""
@@ -137,13 +148,25 @@ jobs:
                   return true;
               """, event_name, letter)
 
-          def hold_until(letter, label, condition):
-              try:
+          def hold_until(letter, label, condition, strategy):
+              if strategy == "combined":
+                  key_actions(
+                      {"type": "keyDown", "value": letter},
+                      {"type": "pause", "duration": 850 if letter == "w" else 1250},
+                      {"type": "keyUp", "value": letter},
+                  )
+                  print(f"Combined action telemetry for {label}: {json.dumps(telemetry(), ensure_ascii=False)}", flush=True)
+                  found = wait_for(f"{label} via combined SafariDriver action", condition, timeout=4, required=False)
+                  release_actions(label)
+              else:
                   key("keyDown", letter)
-                  if wait_for(f"{label} via SafariDriver", condition, timeout=4, required=False):
-                      return "webdriver"
-              finally:
-                  key("keyUp", letter)
+                  try:
+                      found = wait_for(f"{label} via SafariDriver, with explicit Release Actions", condition, timeout=4, required=False)
+                  finally:
+                      # The protocol releases the still-depressed key itself and empties the input state.
+                      release_actions(label)
+              if found:
+                  return strategy
               print(f"SafariDriver timeout before {label}: {json.dumps(telemetry(), ensure_ascii=False)}", flush=True)
               for prior_key in ("w", "s", "ArrowUp", "ArrowDown"):
                   local_key("keyup", prior_key)
@@ -180,15 +203,15 @@ jobs:
                       "Expected production build")
               setup_observers()
 
-          def complete_game(route):
+          def complete_game(route, strategy):
               wait_for(f"{route} started with 0 / 1 collectibles",
                        "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1';")
               pickup_input = hold_until(
                   "w", f"{route} collected 1 / 1",
-                  "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1';")
+                  "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1';", strategy)
               goal_input = hold_until(
                   "s", f"{route} reached Game complete!",
-                  "return !document.querySelector('#gameWin').hidden && document.querySelector('#gameWin').innerText.includes('Game complete!');")
+                  "return !document.querySelector('#gameWin').hidden && document.querySelector('#gameWin').innerText.includes('Game complete!');", strategy)
               require(evaluate("return document.querySelector('#gameWinStats').textContent.includes('Collectibles: 1 / 1');"),
                       f"Unexpected completion totals: {route}")
               result = telemetry()
@@ -213,13 +236,13 @@ jobs:
               wait_for("Editor loaded same-origin Try example",
                        "return document.querySelector('#projectStatus').textContent.includes('Project opened');")
               click("#gameBtn")
-              complete_game("editor-example")
+              complete_game("editor-example", "combined")
 
               navigate(app + "play/example/")
               wait_for("Direct linked game prepared the embedded scene",
                        "return !document.querySelector('#offlineGameIntro').hidden && !document.querySelector('#offlineGamePlay').disabled;")
               click("#offlineGamePlay")
-              complete_game("direct-play")
+              complete_game("direct-play", "release-actions")
           except Exception:
               try:
                   screenshot("error")
