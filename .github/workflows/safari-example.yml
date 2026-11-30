@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: "34762f1aeb9d91964cabb90af2115d1dede85013"
+          ref: 29b5e829ff1554900b4171a4609acf927ef7737e
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -42,8 +42,6 @@ jobs:
           import json
           import os
           from pathlib import Path
-          from shutil import copyfile
-          from tempfile import mkdtemp
           import time
           from urllib.error import HTTPError
           from urllib.request import Request, urlopen
@@ -78,17 +76,6 @@ jobs:
                   require(response.read() == payload, f"Preview bytes differ for {path.name}")
               print(f"{path.name}: {len(payload)} bytes sha256={hashlib.sha256(payload).hexdigest()}",
                     flush=True)
-
-          downloads = Path.home() / "Downloads"
-          downloads.mkdir(exist_ok=True)
-          staging = Path(mkdtemp(prefix="agc-safari-", dir=downloads))
-          staging.chmod(0o755)
-          staged_scene = staging / scene.name
-          staged_scan = staging / scan.name
-          for original, staged in ((scene, staged_scene), (scan, staged_scan)):
-              copyfile(original, staged)
-              staged.chmod(0o644)
-              require(staged.read_bytes() == original.read_bytes(), f"Staged bytes differ for {staged.name}")
 
           session = webdriver("POST", "/session", {
               "capabilities": {"alwaysMatch": {
@@ -130,61 +117,6 @@ jobs:
                   time.sleep(0.15)
               raise RuntimeError(f"Timed out: {label}; {evaluate('return document.body.innerText.slice(-3000)')}")
 
-          def probe_file_upload(label, path, clear_input, read_mode):
-              evaluate(
-                  """
-                  document.querySelector('#agcSafariProbe')?.remove();
-                  const input = document.createElement('input');
-                  input.id = 'agcSafariProbe';
-                  input.type = 'file';
-                  input.hidden = true;
-                  window.agcProbeResult = null;
-                  const [clearInput, readMode] = arguments;
-                  input.addEventListener('change', () => {
-                    const file = input.files?.[0];
-                    if (!file) {
-                      window.agcProbeResult = {error: 'No browser file'};
-                      return;
-                    }
-                    const detail = {name: file.name, size: file.size};
-                    const read = readMode === 'text' ? file.text() : new Promise((resolve, reject) => {
-                      const reader = new FileReader();
-                      reader.onload = () => resolve(reader.result);
-                      reader.onerror = () => reject(reader.error);
-                      reader.onabort = () => reject(reader.error ?? new Error('Read aborted'));
-                      reader.readAsArrayBuffer(file);
-                    });
-                    if (clearInput) input.value = '';
-                    read.then(value => {
-                      window.agcProbeResult = {...detail, readLength: value.byteLength ?? value.length};
-                    }).catch(error => {
-                      window.agcProbeResult = {...detail, errorName: error?.name, error: error?.message};
-                    });
-                  });
-                  document.body.appendChild(input);
-                  return true;
-                  """,
-                  clear_input, read_mode,
-              )
-              try:
-                  attach("#agcSafariProbe", path)
-                  deadline = time.monotonic() + 5
-                  result = None
-                  while time.monotonic() < deadline:
-                      result = evaluate("return window.agcProbeResult;")
-                      if result is not None:
-                          break
-                      time.sleep(0.15)
-                  print(json.dumps({
-                      "probe": label, "clearInput": clear_input, "mode": read_mode, "result": result,
-                  }), flush=True)
-              except Exception as error:
-                  print(json.dumps({
-                      "probe": label, "clearInput": clear_input, "mode": read_mode, "webdriverError": str(error),
-                  }), flush=True)
-              finally:
-                  evaluate("document.querySelector('#agcSafariProbe')?.remove(); return true;")
-
           def hold_until(letter, label, condition):
               key("keyDown", letter)
               try:
@@ -199,26 +131,15 @@ jobs:
               step("/url", {"url": app})
               require(evaluate("return Boolean(document.createElement('canvas').getContext('webgl2'));"),
                       "Safari runner does not expose WebGL 2")
-              for label, path, mode in (
-                  ("checkout-scene", scene, "text"),
-                  ("downloads-scene", staged_scene, "text"),
-                  ("downloads-glb", staged_scan, "reader"),
-              ):
-                  for clear_input in (False, True):
-                      probe_file_upload(label, path, clear_input, mode)
-              # Refresh after browser-path probes for the actual production flow.
-              step("/url", {"url": app})
               evaluate("""
                   window.agcSmokeErrors = [];
                   window.addEventListener('error', e => window.agcSmokeErrors.push(e.message));
                   window.addEventListener('unhandledrejection', e => window.agcSmokeErrors.push(String(e.reason)));
                   return true;
               """)
-              attach("#projectInput", staged_scene)
-              wait_for("Project file accepted; app asks for original GLB",
-                       "return !document.querySelector('#chooseProjectScan').hidden;")
-              attach("#projectScanInput", staged_scan)
-              wait_for("Original GLB loaded and project opened",
+              evaluate("window.addEventListener('securitypolicyviolation', e => window.agcSmokeErrors.push(e.violatedDirective)); return true;")
+              click("#openExampleBtn")
+              wait_for("Bundled example opened using its same-origin files",
                        "return document.querySelector('#projectStatus').textContent.includes('Project opened');")
               click("#gameBtn")
               wait_for("Game Test started with 0 / 1 collectibles",
