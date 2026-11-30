@@ -1,0 +1,170 @@
+name: AGC PR 3 Safari smoke
+
+on:
+  push:
+    branches: [qa/safari-example-34762f1]
+
+permissions:
+  contents: read
+
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 34762f1aeb9d91964cabb90af2115d1dede85013
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Play the exact example in Safari
+        shell: bash
+        run: |
+          git rev-parse HEAD
+          sw_vers
+          /usr/bin/safaridriver --version
+          sudo /usr/bin/safaridriver --enable
+          npm run preview -- --host 127.0.0.1 --port 4189 --strictPort > "${RUNNER_TEMP}/agc-vite.log" 2>&1 &
+          preview_pid=$!
+          /usr/bin/safaridriver -p 4444 > "${RUNNER_TEMP}/agc-safari-driver.log" 2>&1 &
+          driver_pid=$!
+          trap 'kill "$preview_pid" "$driver_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 12 --retry-delay 1 --retry-connrefused http://127.0.0.1:4189/agc/ >/dev/null
+          curl -fsS --retry 12 --retry-delay 1 --retry-connrefused http://127.0.0.1:4444/status
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import time
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          server = "http://127.0.0.1:4444"
+          app = "http://127.0.0.1:4189/agc/"
+          evidence_path = Path(os.environ["RUNNER_TEMP"])
+
+          def webdriver(method, endpoint, data=None):
+              body = None if data is None else json.dumps(data).encode()
+              request = Request(server + endpoint, data=body, method=method,
+                                headers={"Content-Type": "application/json"})
+              try:
+                  with urlopen(request, timeout=25) as response:
+                      return json.load(response)["value"]
+              except HTTPError as error:
+                  raise RuntimeError(
+                      f"{method} {endpoint}: HTTP {error.code} "
+                      f"{error.read().decode(errors='replace')}"
+                  ) from error
+
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+
+          examples = Path("dist/examples").resolve()
+          scene = examples / "production-game.agc"
+          scan = examples / "generated-scan.glb"
+          for path in (scene, scan):
+              payload = path.read_bytes()
+              with urlopen(app + f"examples/{path.name}", timeout=10) as response:
+                  require(response.read() == payload, f"Preview bytes differ for {path.name}")
+              print(f"{path.name}: {len(payload)} bytes sha256={hashlib.sha256(payload).hexdigest()}",
+                    flush=True)
+
+          session = webdriver("POST", "/session", {
+              "capabilities": {"alwaysMatch": {
+                  "browserName": "safari",
+                  "strictFileInteractability": False,
+              }}
+          })
+          endpoint = "/session/" + session["sessionId"]
+          print(json.dumps(session["capabilities"]), flush=True)
+
+          def step(path, data):
+              return webdriver("POST", endpoint + path, data)
+
+          def evaluate(script, *args):
+              return step("/execute/sync", {"script": script, "args": args})
+
+          def element(selector):
+              result = step("/element", {"using": "css selector", "value": selector})
+              return next(iter(result.values()))
+
+          def attach(selector, path):
+              step(f"/element/{element(selector)}/value", {"text": str(path)})
+
+          def click(selector):
+              step(f"/element/{element(selector)}/click", {})
+
+          def key(action, letter):
+              step("/actions", {"actions": [{
+                  "type": "key", "id": "movement",
+                  "actions": [{"type": action, "value": letter}],
+              }]})
+
+          def wait_for(label, script):
+              deadline = time.monotonic() + 15
+              while time.monotonic() < deadline:
+                  if evaluate(script):
+                      print(label, flush=True)
+                      return
+                  time.sleep(0.15)
+              raise RuntimeError(f"Timed out: {label}; {evaluate('return document.body.innerText.slice(-3000)')}")
+
+          def hold_until(letter, label, condition):
+              key("keyDown", letter)
+              try:
+                  wait_for(label, condition)
+              finally:
+                  key("keyUp", letter)
+
+          try:
+              caps = session["capabilities"]
+              require(caps["browserName"].lower() == "safari", "Expected branded Safari")
+              step("/timeouts", {"script": 15_000, "pageLoad": 20_000, "implicit": 0})
+              step("/url", {"url": app})
+              require(evaluate("return Boolean(document.createElement('canvas').getContext('webgl2'));"),
+                      "Safari runner does not expose WebGL 2")
+              evaluate("""
+                  window.agcSmokeErrors = [];
+                  window.addEventListener('error', e => window.agcSmokeErrors.push(e.message));
+                  window.addEventListener('unhandledrejection', e => window.agcSmokeErrors.push(String(e.reason)));
+                  return true;
+              """)
+              attach("#projectInput", scene)
+              wait_for("Project file accepted; app asks for original GLB",
+                       "return !document.querySelector('#chooseProjectScan').hidden;")
+              attach("#projectScanInput", scan)
+              wait_for("Original GLB loaded and project opened",
+                       "return document.querySelector('#projectStatus').textContent.includes('Project opened');")
+              click("#gameBtn")
+              wait_for("Game Test started with 0 / 1 collectibles",
+                       "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1';")
+              hold_until("w", "Collected 1 / 1",
+                         "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1';")
+              hold_until("s", "Game complete",
+                         "return !document.querySelector('#gameWin').hidden && document.querySelector('#gameWin').innerText.includes('Game complete!');")
+              require(not evaluate("return window.agcSmokeErrors;"), "Safari reported an application error")
+          finally:
+              try:
+                  screenshot = webdriver("GET", endpoint + "/screenshot")
+                  (evidence_path / "agc-safari.png").write_bytes(base64.b64decode(screenshot))
+              except Exception as error:
+                  print(f"Could not capture Safari screenshot: {error}", flush=True)
+              finally:
+                  webdriver("DELETE", endpoint)
+          PY
+      - name: Upload Safari evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: agc-pr3-native-safari
+          path: ${{ runner.temp }}/agc-*
+          if-no-files-found: ignore
+          retention-days: 7
