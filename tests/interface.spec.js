@@ -26,6 +26,7 @@ test('compact editor keeps import and inspector controls reachable without exter
 test('help restores keyboard focus and its Escape does not exit Walk Test', async ({ page }) => {
   await page.goto('/');
   await page.locator('#fileInput').setInputFiles(roomFile());
+  await expect(page.locator('#toast')).toContainText('Imported generated-scan.glb');
   await page.locator('#walkBtn').click();
   await expect(page.locator('#sceneStatus')).toHaveText('WALK TEST');
 

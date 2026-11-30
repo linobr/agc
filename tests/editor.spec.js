@@ -118,17 +118,16 @@ test("repeated GLB import replaces the prior scan and malformed file reports a c
 }) => {
   await page.goto("/");
   await page.locator("#fileInput").setInputFiles(palm);
-  await expect(page.locator("#objectCount")).toHaveText("1", {
-    timeout: 60000,
-  });
+  await expect(page.locator("#toast")).toContainText("Imported generated-scan.glb");
+  const firstId = await page.evaluate(() => window.agcDebug.objects[0].id);
   await page.waitForTimeout(150);
   const first = await page.evaluate(() => ({
     ...window.agcDebug.renderer.info.memory,
   }));
   await page.locator("#fileInput").setInputFiles(palm);
-  await expect(page.locator("#objectCount")).toHaveText("1", {
-    timeout: 60000,
-  });
+  await expect.poll(() => page.evaluate(() => window.agcDebug.objects[0].id)).not.toBe(firstId);
+  await expect(page.locator("#loadingOverlay")).toBeHidden();
+  await expect(page.locator("#objectCount")).toHaveText("1");
   await page.waitForTimeout(150);
   const second = await page.evaluate(() => ({
     ...window.agcDebug.renderer.info.memory,
