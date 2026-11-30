@@ -42,6 +42,8 @@ jobs:
           import json
           import os
           from pathlib import Path
+          import shutil
+          import tempfile
           import time
           from urllib.error import HTTPError
           from urllib.request import Request, urlopen
@@ -68,9 +70,11 @@ jobs:
                   raise RuntimeError(message)
 
           examples = Path("dist/examples").resolve()
-          scene = examples / "production-game.agc"
-          scan = examples / "generated-scan.glb"
+          native_files = tempfile.TemporaryDirectory(prefix="agc-safari-", dir="/tmp")
+          scene = Path(native_files.name).resolve() / "production-game.agc"
+          scan = Path(native_files.name).resolve() / "generated-scan.glb"
           for path in (scene, scan):
+              shutil.copyfile(examples / path.name, path)
               payload = path.read_bytes()
               with urlopen(app + f"examples/{path.name}", timeout=10) as response:
                   require(response.read() == payload, f"Preview bytes differ for {path.name}")
@@ -97,7 +101,29 @@ jobs:
               return next(iter(result.values()))
 
           def attach(selector, path):
+              # Make the real input actionable for WebDriver. The app still receives
+              # the file through the same change handler as its visible button.
+              evaluate("const input = document.querySelector(arguments[0]); "
+                       "input.hidden = false; "
+                       "input.style.cssText = 'display:block;position:fixed;top:0;left:0;z-index:10000';",
+                       selector)
               step(f"/element/{element(selector)}/value", {"text": str(path)})
+
+          def attach_browser_file(selector, path):
+              error = step("/execute/async", {"script": """
+                  const [selector, name, mime, done] = arguments;
+                  (async () => {
+                      const response = await fetch('/agc/examples/' + name);
+                      if (!response.ok) throw new Error('Download HTTP ' + response.status);
+                      const transfer = new DataTransfer();
+                      transfer.items.add(new File([await response.arrayBuffer()], name, { type: mime }));
+                      const input = document.querySelector(selector);
+                      input.files = transfer.files;
+                      input.dispatchEvent(new Event('change', { bubbles: true }));
+                  })().then(() => done(null), error => done(String(error)));
+              """, "args": [selector, path.name,
+                            "application/json" if path.suffix == ".agc" else "model/gltf-binary"]})
+              require(error is None, f"Could not prepare Safari input: {error}")
 
           def click(selector):
               step(f"/element/{element(selector)}/click", {})
@@ -124,6 +150,14 @@ jobs:
               finally:
                   key("keyUp", letter)
 
+          def open_example(attach_file):
+              attach_file("#projectInput", scene)
+              wait_for("Project file accepted; app asks for original GLB",
+                       "return !document.querySelector('#chooseProjectScan').hidden;")
+              attach_file("#projectScanInput", scan)
+              wait_for("Original GLB loaded and project opened",
+                       "return document.querySelector('#projectStatus').textContent.includes('Project opened');")
+
           try:
               caps = session["capabilities"]
               require(caps["browserName"].lower() == "safari", "Expected branded Safari")
@@ -137,12 +171,18 @@ jobs:
                   window.addEventListener('unhandledrejection', e => window.agcSmokeErrors.push(String(e.reason)));
                   return true;
               """)
-              attach("#projectInput", scene)
-              wait_for("Project file accepted; app asks for original GLB",
-                       "return !document.querySelector('#chooseProjectScan').hidden;")
-              attach("#projectScanInput", scan)
-              wait_for("Original GLB loaded and project opened",
-                       "return document.querySelector('#projectStatus').textContent.includes('Project opened');")
+              try:
+                  open_example(attach)
+                  print("Input mode: SafariDriver local files", flush=True)
+              except RuntimeError as error:
+                  print("SafariDriver local files failed:", str(error).splitlines()[0], flush=True)
+                  print(evaluate("return document.querySelector('#projectStatus').textContent;"), flush=True)
+                  step("/url", {"url": app})
+                  evaluate("window.agcSmokeErrors = []; "
+                           "window.addEventListener('error', e => window.agcSmokeErrors.push(e.message)); "
+                           "window.addEventListener('unhandledrejection', e => window.agcSmokeErrors.push(String(e.reason)));")
+                  open_example(attach_browser_file)
+                  print("Input mode: Safari File objects from the served example, without native file selection", flush=True)
               click("#gameBtn")
               wait_for("Game Test started with 0 / 1 collectibles",
                        "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1';")
