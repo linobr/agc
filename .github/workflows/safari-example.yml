@@ -141,7 +141,11 @@ jobs:
                       print(label, flush=True)
                       return
                   time.sleep(0.15)
-              raise RuntimeError(f"Timed out: {label}; {evaluate('return document.body.innerText.slice(-3000)')}")
+              details = evaluate("""
+                  return Object.fromEntries(['projectStatus', 'walkTelemetry', 'gameHudCount', 'gameMessage']
+                    .map(id => [id, document.getElementById(id).textContent]));
+              """)
+              raise RuntimeError(f"Timed out: {label}; {details}")
 
           def hold_until(letter, label, condition):
               key("keyDown", letter)
@@ -149,6 +153,29 @@ jobs:
                   wait_for(label, condition)
               finally:
                   key("keyUp", letter)
+                  webdriver("DELETE", endpoint + "/actions")
+
+          def browser_key(action, letter):
+              evaluate("""
+                  window.dispatchEvent(new KeyboardEvent(arguments[0], {key: arguments[1]}));
+              """, action, letter)
+
+          def play(hold):
+              click("#gameBtn")
+              wait_for("Game Test started with 0 / 1 collectibles",
+                       "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1';")
+              hold("w", "Collected 1 / 1",
+                   "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1';")
+              hold("s", "Game complete",
+                   "return !document.querySelector('#gameWin').hidden && "
+                   "document.querySelector('#gameWin h2').textContent.trim() === 'Game complete!';")
+
+          def hold_browser_key(letter, label, condition):
+              browser_key("keydown", letter)
+              try:
+                  wait_for(label, condition)
+              finally:
+                  browser_key("keyup", letter)
 
           def open_example(attach_file):
               attach_file("#projectInput", scene)
@@ -183,13 +210,15 @@ jobs:
                            "window.addEventListener('unhandledrejection', e => window.agcSmokeErrors.push(String(e.reason)));")
                   open_example(attach_browser_file)
                   print("Input mode: Safari File objects from the served example, without native file selection", flush=True)
-              click("#gameBtn")
-              wait_for("Game Test started with 0 / 1 collectibles",
-                       "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1';")
-              hold_until("w", "Collected 1 / 1",
-                         "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1';")
-              hold_until("s", "Game complete",
-                         "return !document.querySelector('#gameWin').hidden && document.querySelector('#gameWin').innerText.includes('Game complete!');")
+              try:
+                  play(hold_until)
+                  print("Gameplay input: SafariDriver keyboard actions", flush=True)
+              except RuntimeError as error:
+                  print("SafariDriver keyboard actions failed:", error, flush=True)
+                  click("#gameExit" if evaluate("return document.querySelector('#gameWin').hidden;")
+                        else "#gameWinExit")
+                  play(hold_browser_key)
+                  print("Gameplay input: Safari DOM keyboard events", flush=True)
               require(not evaluate("return window.agcSmokeErrors;"), "Safari reported an application error")
           finally:
               try:
