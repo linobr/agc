@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 34762f1aeb9d91964cabb90af2115d1dede85013
+          ref: "34762f1aeb9d91964cabb90af2115d1dede85013"
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -42,8 +42,8 @@ jobs:
           import json
           import os
           from pathlib import Path
-          import shutil
-          import tempfile
+          from shutil import copyfile
+          from tempfile import mkdtemp
           import time
           from urllib.error import HTTPError
           from urllib.request import Request, urlopen
@@ -70,16 +70,25 @@ jobs:
                   raise RuntimeError(message)
 
           examples = Path("dist/examples").resolve()
-          native_files = tempfile.TemporaryDirectory(prefix="agc-safari-", dir="/tmp")
-          scene = Path(native_files.name).resolve() / "production-game.agc"
-          scan = Path(native_files.name).resolve() / "generated-scan.glb"
+          scene = examples / "production-game.agc"
+          scan = examples / "generated-scan.glb"
           for path in (scene, scan):
-              shutil.copyfile(examples / path.name, path)
               payload = path.read_bytes()
               with urlopen(app + f"examples/{path.name}", timeout=10) as response:
                   require(response.read() == payload, f"Preview bytes differ for {path.name}")
               print(f"{path.name}: {len(payload)} bytes sha256={hashlib.sha256(payload).hexdigest()}",
                     flush=True)
+
+          downloads = Path.home() / "Downloads"
+          downloads.mkdir(exist_ok=True)
+          staging = Path(mkdtemp(prefix="agc-safari-", dir=downloads))
+          staging.chmod(0o755)
+          staged_scene = staging / scene.name
+          staged_scan = staging / scan.name
+          for original, staged in ((scene, staged_scene), (scan, staged_scan)):
+              copyfile(original, staged)
+              staged.chmod(0o644)
+              require(staged.read_bytes() == original.read_bytes(), f"Staged bytes differ for {staged.name}")
 
           session = webdriver("POST", "/session", {
               "capabilities": {"alwaysMatch": {
@@ -101,29 +110,7 @@ jobs:
               return next(iter(result.values()))
 
           def attach(selector, path):
-              # Make the real input actionable for WebDriver. The app still receives
-              # the file through the same change handler as its visible button.
-              evaluate("const input = document.querySelector(arguments[0]); "
-                       "input.hidden = false; "
-                       "input.style.cssText = 'display:block;position:fixed;top:0;left:0;z-index:10000';",
-                       selector)
               step(f"/element/{element(selector)}/value", {"text": str(path)})
-
-          def attach_browser_file(selector, path):
-              error = step("/execute/async", {"script": """
-                  const [selector, name, mime, done] = arguments;
-                  (async () => {
-                      const response = await fetch('/agc/examples/' + name);
-                      if (!response.ok) throw new Error('Download HTTP ' + response.status);
-                      const transfer = new DataTransfer();
-                      transfer.items.add(new File([await response.arrayBuffer()], name, { type: mime }));
-                      const input = document.querySelector(selector);
-                      input.files = transfer.files;
-                      input.dispatchEvent(new Event('change', { bubbles: true }));
-                  })().then(() => done(null), error => done(String(error)));
-              """, "args": [selector, path.name,
-                            "application/json" if path.suffix == ".agc" else "model/gltf-binary"]})
-              require(error is None, f"Could not prepare Safari input: {error}")
 
           def click(selector):
               step(f"/element/{element(selector)}/click", {})
@@ -141,11 +128,62 @@ jobs:
                       print(label, flush=True)
                       return
                   time.sleep(0.15)
-              details = evaluate("""
-                  return Object.fromEntries(['projectStatus', 'walkTelemetry', 'gameHudCount', 'gameMessage']
-                    .map(id => [id, document.getElementById(id).textContent]));
-              """)
-              raise RuntimeError(f"Timed out: {label}; {details}")
+              raise RuntimeError(f"Timed out: {label}; {evaluate('return document.body.innerText.slice(-3000)')}")
+
+          def probe_file_upload(label, path, clear_input, read_mode):
+              evaluate(
+                  """
+                  document.querySelector('#agcSafariProbe')?.remove();
+                  const input = document.createElement('input');
+                  input.id = 'agcSafariProbe';
+                  input.type = 'file';
+                  input.hidden = true;
+                  window.agcProbeResult = null;
+                  const [clearInput, readMode] = arguments;
+                  input.addEventListener('change', () => {
+                    const file = input.files?.[0];
+                    if (!file) {
+                      window.agcProbeResult = {error: 'No browser file'};
+                      return;
+                    }
+                    const detail = {name: file.name, size: file.size};
+                    const read = readMode === 'text' ? file.text() : new Promise((resolve, reject) => {
+                      const reader = new FileReader();
+                      reader.onload = () => resolve(reader.result);
+                      reader.onerror = () => reject(reader.error);
+                      reader.onabort = () => reject(reader.error ?? new Error('Read aborted'));
+                      reader.readAsArrayBuffer(file);
+                    });
+                    if (clearInput) input.value = '';
+                    read.then(value => {
+                      window.agcProbeResult = {...detail, readLength: value.byteLength ?? value.length};
+                    }).catch(error => {
+                      window.agcProbeResult = {...detail, errorName: error?.name, error: error?.message};
+                    });
+                  });
+                  document.body.appendChild(input);
+                  return true;
+                  """,
+                  clear_input, read_mode,
+              )
+              try:
+                  attach("#agcSafariProbe", path)
+                  deadline = time.monotonic() + 5
+                  result = None
+                  while time.monotonic() < deadline:
+                      result = evaluate("return window.agcProbeResult;")
+                      if result is not None:
+                          break
+                      time.sleep(0.15)
+                  print(json.dumps({
+                      "probe": label, "clearInput": clear_input, "mode": read_mode, "result": result,
+                  }), flush=True)
+              except Exception as error:
+                  print(json.dumps({
+                      "probe": label, "clearInput": clear_input, "mode": read_mode, "webdriverError": str(error),
+                  }), flush=True)
+              finally:
+                  evaluate("document.querySelector('#agcSafariProbe')?.remove(); return true;")
 
           def hold_until(letter, label, condition):
               key("keyDown", letter)
@@ -153,37 +191,6 @@ jobs:
                   wait_for(label, condition)
               finally:
                   key("keyUp", letter)
-                  webdriver("DELETE", endpoint + "/actions")
-
-          def browser_key(action, letter):
-              evaluate("""
-                  window.dispatchEvent(new KeyboardEvent(arguments[0], {key: arguments[1]}));
-              """, action, letter)
-
-          def play(hold):
-              click("#gameBtn")
-              wait_for("Game Test started with 0 / 1 collectibles",
-                       "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1';")
-              hold("w", "Collected 1 / 1",
-                   "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1';")
-              hold("s", "Game complete",
-                   "return !document.querySelector('#gameWin').hidden && "
-                   "document.querySelector('#gameWin h2').textContent.trim() === 'Game complete!';")
-
-          def hold_browser_key(letter, label, condition):
-              browser_key("keydown", letter)
-              try:
-                  wait_for(label, condition)
-              finally:
-                  browser_key("keyup", letter)
-
-          def open_example(attach_file):
-              attach_file("#projectInput", scene)
-              wait_for("Project file accepted; app asks for original GLB",
-                       "return !document.querySelector('#chooseProjectScan').hidden;")
-              attach_file("#projectScanInput", scan)
-              wait_for("Original GLB loaded and project opened",
-                       "return document.querySelector('#projectStatus').textContent.includes('Project opened');")
 
           try:
               caps = session["capabilities"]
@@ -192,33 +199,34 @@ jobs:
               step("/url", {"url": app})
               require(evaluate("return Boolean(document.createElement('canvas').getContext('webgl2'));"),
                       "Safari runner does not expose WebGL 2")
+              for label, path, mode in (
+                  ("checkout-scene", scene, "text"),
+                  ("downloads-scene", staged_scene, "text"),
+                  ("downloads-glb", staged_scan, "reader"),
+              ):
+                  for clear_input in (False, True):
+                      probe_file_upload(label, path, clear_input, mode)
+              # Refresh after browser-path probes for the actual production flow.
+              step("/url", {"url": app})
               evaluate("""
                   window.agcSmokeErrors = [];
                   window.addEventListener('error', e => window.agcSmokeErrors.push(e.message));
                   window.addEventListener('unhandledrejection', e => window.agcSmokeErrors.push(String(e.reason)));
                   return true;
               """)
-              try:
-                  open_example(attach)
-                  print("Input mode: SafariDriver local files", flush=True)
-              except RuntimeError as error:
-                  print("SafariDriver local files failed:", str(error).splitlines()[0], flush=True)
-                  print(evaluate("return document.querySelector('#projectStatus').textContent;"), flush=True)
-                  step("/url", {"url": app})
-                  evaluate("window.agcSmokeErrors = []; "
-                           "window.addEventListener('error', e => window.agcSmokeErrors.push(e.message)); "
-                           "window.addEventListener('unhandledrejection', e => window.agcSmokeErrors.push(String(e.reason)));")
-                  open_example(attach_browser_file)
-                  print("Input mode: Safari File objects from the served example, without native file selection", flush=True)
-              try:
-                  play(hold_until)
-                  print("Gameplay input: SafariDriver keyboard actions", flush=True)
-              except RuntimeError as error:
-                  print("SafariDriver keyboard actions failed:", error, flush=True)
-                  click("#gameExit" if evaluate("return document.querySelector('#gameWin').hidden;")
-                        else "#gameWinExit")
-                  play(hold_browser_key)
-                  print("Gameplay input: Safari DOM keyboard events", flush=True)
+              attach("#projectInput", staged_scene)
+              wait_for("Project file accepted; app asks for original GLB",
+                       "return !document.querySelector('#chooseProjectScan').hidden;")
+              attach("#projectScanInput", staged_scan)
+              wait_for("Original GLB loaded and project opened",
+                       "return document.querySelector('#projectStatus').textContent.includes('Project opened');")
+              click("#gameBtn")
+              wait_for("Game Test started with 0 / 1 collectibles",
+                       "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1';")
+              hold_until("w", "Collected 1 / 1",
+                         "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1';")
+              hold_until("s", "Game complete",
+                         "return !document.querySelector('#gameWin').hidden && document.querySelector('#gameWin').innerText.includes('Game complete!');")
               require(not evaluate("return window.agcSmokeErrors;"), "Safari reported an application error")
           finally:
               try:
