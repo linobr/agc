@@ -1155,6 +1155,15 @@ button {
 .game-readiness h3 { margin: 0 0 3px; font-size: 12px; }
 .game-readiness p { margin: 3px 0; }
 .game-readiness ul { margin: 4px 0; padding-inline-start: 18px; }
+.game-readiness li button {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: #245d48;
+  text-align: start;
+  line-height: inherit;
+  text-decoration: underline;
+}
 #gameReadinessSummary { font-weight: 600; color: #765223; }
 #gameReadinessSummary[data-state="ready"] { color: #245d48; }
 .game-hud { position: absolute; left: 16px; top: 16px; z-index: 12; background: #fffffff0; padding: 12px; border-radius: 8px; max-width: min(460px, 85%); font-size: 12px; }
@@ -1164,6 +1173,35 @@ button {
 .game-win { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: #183425aa; }
 .game-win > div { padding: 28px; border-radius: 10px; background: #fff; text-align: center; }
 .game-win[hidden], .game-hud[hidden] { display: none; }
+
+#exportPlayableBtn { margin-top: 8px; }
+.agc-offline-player { overflow: hidden; }
+.agc-offline-player .shell,
+.agc-offline-player .workspace,
+.agc-offline-player .viewport-column { display: block; height: 100dvh; min-height: 0; }
+.agc-offline-player .viewport { height: 100%; }
+.agc-offline-player :is(.topbar, .project-notice, .left-rail, .viewport-toolbar, .timeline, .inspector, .viewport-bottom, .axis-widget),
+.agc-offline-player :is(#emptyState, #gameExit, #gameWinExit) { display: none !important; }
+.offline-game-intro:not([hidden]) {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  padding: 20px;
+  background: #183425aa;
+}
+.offline-game-intro > div {
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 22px;
+  border-radius: 10px;
+  background: #fff;
+}
+.offline-game-intro h1 { font-size: 22px; margin: 0; }
+.offline-game-intro details { margin-top: 14px; font-size: 12px; }
+.offline-game-intro details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .scan-readout { white-space: pre-line; overflow-wrap: anywhere; font-size: 11px; line-height: 1.6; color: #65736b; }
 .scan-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }

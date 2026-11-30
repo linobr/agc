@@ -54,6 +54,7 @@ function denseFile() {
   return scanFile(Array.from(g.attributes.position.array),Array.from(g.index.array));
 }
 async function save(page) {
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
   const event=page.waitForEvent('download');await page.locator('#exportBtn').click();const path=test.info().outputPath('optimized.agc');await(await event).saveAs(path);return JSON.parse(await readFile(path,'utf8'));
 }
 test('crop preview is transient, repeated crop + Undo restore exact recipes, v5 reopens optimized parameters and proxy',async({page})=>{

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { roomFile } from './fixture.js';
 
 test('the bundled example opens and is playable from the toolbar', async ({ page }) => {
   await page.goto('./');
@@ -29,4 +30,47 @@ test('cancelling or failing to download the example preserves the current scene'
   await page.getByRole('button', { name: 'Try example' }).click();
   await expect(page.locator('#projectStatus')).toContainText('Could not download the example');
   await expect(page.locator('#selectionLabel')).toHaveText('Test box 1');
+});
+
+test('an oversized scan is rejected before reading and leaves the editor usable', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  await page.evaluate(async () => {
+    await window.agcDebug.importFile({
+      name: 'oversized.glb', size: 250 * 1024 * 1024 + 1,
+    });
+  });
+  await expect(page.locator('#toast')).toContainText('up to 250 MB');
+  await expect(page.locator('#selectionLabel')).toHaveText('Test box 1');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#selectionLabel')).toHaveText('Test box 2');
+});
+
+test('cancelling background analysis preserves the current scene and permits a retry', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  const workerURL = '**/scan-analysis.worker.js**';
+  let finish;
+  let started;
+  const workerRequested = new Promise(resolve => { started = resolve; });
+  const waitForCancellation = new Promise(resolve => { finish = resolve; });
+  await page.route(workerURL, async route => {
+    started();
+    await waitForCancellation;
+    await route.abort().catch(() => {});
+  });
+  try {
+    await Promise.all([page.locator('#fileInput').setInputFiles(roomFile()), workerRequested]);
+    await page.getByRole('button', { name: 'Cancel analysis' }).click();
+    await expect(page.locator('#toast')).toContainText('Scan analysis cancelled');
+    await expect(page.locator('#loadingOverlay')).toBeHidden();
+    await expect(page.locator('#selectionLabel')).toHaveText('Test box 1');
+  } finally {
+    finish();
+    await page.unroute(workerURL);
+  }
+  await page.locator('#fileInput').setInputFiles(roomFile());
+  await expect(page.locator('#toast')).toContainText('Imported generated-scan.glb');
+  await expect(page.locator('#selectionLabel')).toHaveText('generated-scan');
 });

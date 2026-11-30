@@ -29,9 +29,9 @@ const vertex = (g,i,out) => out.fromBufferAttribute(g.attributes.position, g.ind
 const count = g => (g.index?.count ?? g.attributes.position.count) / 3;
 const boundsJSON = b => ({ min:b.min.toArray(), max:b.max.toArray(), dimensions:b.getSize(new THREE.Vector3()).toArray() });
 
-export async function analyzeScan(root, progress = () => {}) {
+export function collectScanRecords(root) {
   root.updateMatrixWorld(true);
-  const inverse = root.matrixWorld.clone().invert(), records = [], components = [];
+  const inverse = root.matrixWorld.clone().invert(), records = [];
   let triangles = 0, unsupported = false;
   root.traverse(mesh => {
     if (!mesh.isMesh || !mesh.geometry?.attributes.position) return;
@@ -40,11 +40,24 @@ export async function analyzeScan(root, progress = () => {}) {
     unsupported ||= !!(mesh.isSkinnedMesh || mesh.isInstancedMesh || Object.keys(geometry.morphAttributes).length);
     records.push({ mesh, geometry, matrix:inverse.clone().multiply(mesh.matrixWorld), components:[], badNormals:false });
   });
-  const limited = triangles > SCAN_LIMIT || unsupported;
+  return { records, triangles, unsupported };
+}
+
+export async function analyzeScan(root, progress, options) {
+  return analyzeScanRecords(collectScanRecords(root), progress, options);
+}
+
+export async function analyzeScanRecords({ records, triangles, unsupported }, progress = () => {}, { signal } = {}) {
+  const limited = triangles > SCAN_LIMIT || unsupported, components = [];
+  const checkpoint = async () => { await pause(); signal?.throwIfAborted(); };
+  signal?.throwIfAborted();
   let missingNormals = 0, invalidNormals = 0, inconsistentNormals = 0;
   const bounds = new THREE.Box3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), face = new THREE.Vector3();
   let processed = 0;
-  for (const record of records) {
+  progress('Checking scan bounds…');
+  await checkpoint();
+  for (const [index, record] of records.entries()) {
+    if (index % 128 === 127) await checkpoint();
     const g = record.geometry, p = g.attributes.position, normals = g.attributes.normal, total = count(g);
     // Recompute bounds from positions rather than trusting GLB accessor metadata.
     g.computeBoundingBox(); bounds.union(g.boundingBox.clone().applyMatrix4(record.matrix));
@@ -74,7 +87,10 @@ export async function analyzeScan(root, progress = () => {}) {
         for(let j=0;j<3;j++) n.add(new THREE.Vector3().fromBufferAttribute(normals,g.index ? g.index.getX(t*3+j) : t*3+j));
         if (n.normalize().dot(face)<-0.2) { inconsistentNormals++; record.badNormals=true; }
       }
-      if (++processed % 10000 === 0) { progress(`Analyzing connectivity · ${Math.round(processed/triangles*100)}%`); await pause(); }
+      if (++processed % 10000 === 0) {
+        progress(`Analyzing connectivity · ${Math.round(processed/triangles*100)}%`);
+        await checkpoint();
+      }
     }
     owners.clear();
     const groups = new Map();
@@ -89,7 +105,7 @@ export async function analyzeScan(root, progress = () => {}) {
       vertex(g,t*3,a).applyMatrix4(record.matrix); vertex(g,t*3+1,b).applyMatrix4(record.matrix); vertex(g,t*3+2,c).applyMatrix4(record.matrix);
       part.box.expandByPoint(a).expandByPoint(b).expandByPoint(c);
       part.area += new THREE.Triangle(a,b,c).getArea();
-      if (t % 10000 === 9999) await pause();
+      if (t % 10000 === 9999) await checkpoint();
     }
   }
   const main = components.reduce((best,p) => !best || p.area>best.area ? p : best,null);
@@ -109,6 +125,7 @@ export async function analyzeScan(root, progress = () => {}) {
   }
   const looseBounds = !!main && bounds.getSize(a).length()>main.box.getSize(b).length()*2.5;
   const warnings = tiny + outliers + missingNormals + Number(invalidNormals>0) + Number(inconsistentNormals>0) + Number(looseBounds);
+  signal?.throwIfAborted();
   return { records, components, main, triangles, meshes:records.length, bounds:boundsJSON(bounds), tiny, outliers,
     missingNormals, invalidNormals, inconsistentNormals, looseBounds, limited,
     status: limited ? 'Needs cleanup' : warnings>2 ? 'Poor scan quality' : warnings ? 'Needs cleanup' : 'Good' };

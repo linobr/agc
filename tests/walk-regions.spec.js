@@ -87,6 +87,7 @@ async function save(page) {
 }
 async function open(page,p) {
   await page.locator('#projectInput').setInputFiles({name:'walk.agc',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(p))});
+  await expect(page.locator('#projectStatus')).toContainText('Choose original GLB');
   await page.locator('#projectScanInput').setInputFiles(roomFile());
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
 }

@@ -237,12 +237,14 @@ AGC ist ein **MVP für die Szenenbearbeitung**. Im aktuellen Stand gelten unter 
 | Cleanup bis 600’000 Dreiecke | Für unterstützte statische Meshes; dichtere Scans sind eingeschränkt |
 | Walk-Eingabe bis 100’000 Dreiecke | Weitere Dichte-, Regions- und Spawn-Grenzen gelten zusätzlich |
 | `.agc` bis 2 MiB | Einstellungen und Rezepte, kein eingebetteter Scan |
-| Kein eigenständiger Spielexport | Game Test läuft im Editor |
+| Spielbares ZIP | Enthält eine einzelne `index.html` mit Original-GLB bis 16 MiB. Spielbar lokal oder als Link auf statischem HTTPS-Hosting. |
 | Keine vollständige Scan-Reparatur | Löcher, Texturen und fehlerhafte Geometrie benötigen eigene Prüfung |
 
 Animierte oder instanzierte Meshes, dünne Flächen, falsche Skalierung und dichte Vegetation können Analyse oder Begehbarkeit begrenzen. Die Zielzahlen der Optimierung sind keine garantierten Ergebnisse. Die tatsächliche Bildrate hängt von Gerät, Browser und Szene ab.
 
-Nächste technische Themen sind ein Spielbereitschafts-Check, ein eigenständiger Export und eine abbrechbare Analyse in einem Worker. Der dokumentierte Stand steht im [Arbeitsprotokoll](AGC_PROGRESS.md).
+**Game readiness** prüft den Startpunkt, die Siegbedingungen und die Erreichbarkeit von Pflichtobjekten anhand von Stichproben. Wähle eine Warnung, um das Objekt im Editor zu finden. **Export playable ZIP** liefert eine `index.html` mit Spielszene und Originalscan. Die [Beispielszene ist direkt spielbar](https://linobr.github.io/agc/play/example/).
+
+Beim Scanimport und Projektöffnen zeigt AGC den Fortschritt der Analyse. **Cancel analysis** bricht die Analyse ab und behält die aktuelle Szene. Die [technische Referenz](docs/TECHNICAL_GUIDE.md#share-a-playable-zip) beschreibt den Export.
 
 ## Dokumentation
 

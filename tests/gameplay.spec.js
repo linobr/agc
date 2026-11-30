@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { GameSession, validateGameplay } from '../src/gameplay.js';
 import { inspectGameReadiness } from '../src/game-readiness.js';
 import { parseProject } from '../src/project.js';
-import { roomFile } from './fixture.js';
+import { roomFile, scanFile } from './fixture.js';
 const object = (id,type,position=[0,1,0],extra={}) => ({id,name:id,type,position,size:[1,2,1],enabled:true,rules:[],...(type==='goal'?{requireAll:false}:{}),...extra});
 const rule = (event,type,extra={}) => ({event,action:{type,...extra}});
 const pos=(x=0,y=0,z=0)=>({x,y,z});
@@ -63,7 +63,7 @@ test('readiness rejects activation cycles without an entry route', () => {
   ];
   const blocked = inspectGameReadiness(definitions, spawn);
   expect(blocked.blockers).toHaveLength(1);
-  expect(blocked.notes).toEqual(['Enable “token” or add an activation rule from an active object.']);
+  expect(blocked.notes).toEqual([{ objectId: 'token', message: 'Enable “token” or add an activation rule from an active object.' }]);
   definitions[0].rules.push(rule('enter', 'finishGame'));
   const alternativeWin = inspectGameReadiness(definitions, spawn);
   expect(alternativeWin.blockers).toEqual([]);
@@ -107,6 +107,48 @@ test('readiness updates after editing rules, moving the spawn and removing the s
   await open(page, { ...saved, objects: [], editor: { ...saved.editor, selectedId: null } });
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
   await expect(panel).toContainText('Import a GLB scan');
+});
+
+test('readiness identifies and selects required objects outside the spawn region or contact height', async ({ page }) => {
+  const twoPlatforms = scanFile([
+    -8,0,-3, -8,0,3, -1,0,3, -1,0,-3,
+     2,0,-3,  2,0,3,  8,0,3,  8,0,-3,
+  ], [0,1,2,0,2,3,4,5,6,4,6,7]);
+  await page.goto('/');
+  await page.locator('#fileInput').setInputFiles(twoPlatforms);
+  await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+
+  const panel = page.getByRole('region', { name: 'Game readiness' });
+  const selected = page.locator('#gameObjectSelect');
+  await page.locator('#addGoal').click();
+  const goal = await selected.inputValue();
+  await page.locator('#gameRequireAll').check();
+  await page.locator('#addCollectible').click();
+  const collectible = await selected.inputValue();
+  await editPosition(page, [5, 0.7, 0]);
+  const disconnected = panel.getByRole('button', { name: /Collectible 2.*different surface region/ });
+  await expect(disconnected).toBeVisible();
+  await selected.selectOption(goal);
+  await disconnected.click();
+  await expect(selected).toHaveValue(collectible);
+  await expect(selected).toBeFocused();
+
+  await editPosition(page, [-4, 0.7, 0]);
+  await expect(disconnected).toHaveCount(0);
+  await selected.selectOption(goal);
+  await editPosition(page, [-4, 12, 0]);
+  const floating = panel.getByRole('button', { name: /Goal 1.*No standing position confirmed/ });
+  await expect(floating).toBeVisible();
+  await selected.selectOption(collectible);
+  await floating.click();
+  await expect(selected).toHaveValue(goal);
+
+  await editPosition(page, [-0.1, 1, 0]);
+  const width = page.locator('#game-size-x');
+  await width.fill('4');
+  await width.press('Tab');
+  await expect(floating).toHaveCount(0);
+  await expect(panel).toContainText('Ready for a playtest');
 });
 
 async function save(page) {
