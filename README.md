@@ -59,7 +59,7 @@ Die Aufnahmen zeigen einen früher dokumentierten Prototypstand. Sie sind keine 
 | **Scan-Aufbereitung** | Komponenten analysieren, getrennte Fragmente bereinigen und Crop-Schritte mit Vorschau und Undo anwenden. |
 | **Optimierung** | Original, Cleaned und Optimized vergleichen; einen eigenen Collision Proxy erzeugen oder abstimmen lassen. |
 | **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
-| **Game Test** | Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
+| **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
 | **Physics Test** | Statische und dynamische Objekte mit vereinfachten Cannon-Kollisionskörpern ausprobieren. |
 | **Projekte** | Einstellungen als `.agc` speichern und mit der ursprünglichen GLB-Datei wieder öffnen. |
 
@@ -75,10 +75,10 @@ Die Anwendung arbeitet im Browser. Es gibt keinen Upload-Endpunkt, keinen eigene
 
 Die Beispielszene enthält einen künstlich erzeugten Raum, ein Sammelobjekt und ein Ziel.
 
-1. Lade [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) und [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb) herunter. Speichere beide unter diesen Dateinamen.
-2. Öffne die [Browser-App](https://linobr.github.io/agc/). Wähle **Open Project** und öffne `production-game.agc`.
-3. Wähle **Choose original GLB** und öffne `generated-scan.glb`.
-4. Starte **Game Test**. Gehe mit **W** oder **↑** bis zur Anzeige **Collectibles: 1 / 1**. Gehe mit **S** oder **↓** zurück zum Ziel. Bei Erfolg erscheint **Game complete!**.
+1. Öffne die [Browser-App](https://linobr.github.io/agc/) und wähle **Try example**. Speichere deine aktuelle Szene vorher, wenn du sie behalten möchtest.
+2. Starte **Game Test**. Gehe mit **W** oder **↑** bis zur Anzeige **Collectibles: 1 / 1**. Gehe mit **S** oder **↓** zurück zum Ziel. Bei Erfolg erscheint **Game complete!**.
+
+Für den manuellen Import lade [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) und [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb) herunter. Behalte beide Dateinamen bei. Wähle **Open Project** für die `.agc` und dann **Choose original GLB** für den Scan.
 
 <a id="run-locally"></a>
 

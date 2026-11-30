@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { GameSession, validateGameplay } from '../src/gameplay.js';
+import { inspectGameReadiness } from '../src/game-readiness.js';
 import { parseProject } from '../src/project.js';
 import { roomFile } from './fixture.js';
 const object = (id,type,position=[0,1,0],extra={}) => ({id,name:id,type,position,size:[1,2,1],enabled:true,rules:[],...(type==='goal'?{requireAll:false}:{}),...extra});
@@ -50,6 +51,62 @@ test('strict gameplay schema rejects code, unknown events/actions, references an
     Array.from({length:101},(_,i)=>object(String(i),'collectible')),
   ]) expect(()=>validateGameplay(bad)).toThrow('Invalid AGC project: gameplay');
   expect(()=>validateGameplay([good],new Set(['t']))).toThrow('unique');
+});
+
+test('readiness rejects activation cycles without an entry route', () => {
+  const spawn = { hasScan: true, hasWalkData: true, hasSpawn: true };
+  const definitions = [
+    object('start', 'trigger'),
+    object('dormant', 'trigger', undefined, { enabled: false, rules: [rule('enter', 'activate', { targetId: 'token' })] }),
+    object('token', 'collectible', undefined, { enabled: false, rules: [rule('collected', 'activate', { targetId: 'dormant' })] }),
+    object('exit', 'goal', undefined, { requireAll: true }),
+  ];
+  const blocked = inspectGameReadiness(definitions, spawn);
+  expect(blocked.blockers).toHaveLength(1);
+  expect(blocked.notes).toEqual(['Enable “token” or add an activation rule from an active object.']);
+  definitions[0].rules.push(rule('enter', 'finishGame'));
+  const alternativeWin = inspectGameReadiness(definitions, spawn);
+  expect(alternativeWin.blockers).toEqual([]);
+  expect(alternativeWin.notes).toEqual(blocked.notes);
+  definitions[0].rules = [rule('enter', 'activate', { targetId: 'dormant' })];
+  expect(inspectGameReadiness(definitions, spawn)).toEqual({ blockers: [], notes: [] });
+});
+
+test('readiness updates after editing rules, moving the spawn and removing the scan', async ({ page }) => {
+  await page.goto('/');
+  const panel = page.getByRole('region', { name: 'Game readiness' });
+  await expect(panel).toContainText('Import a GLB scan');
+  await expect(panel).toContainText('Add an active goal');
+
+  await page.locator('#fileInput').setInputFiles(roomFile());
+  await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  await expect(panel).not.toContainText('Import a GLB scan');
+  await page.locator('#addGoal').click();
+  await page.locator('#gameRequireAll').check();
+  await page.locator('#addCollectible').click();
+  const collectible = await page.locator('#gameObjectSelect').inputValue();
+  await page.locator('#gameEnabled').uncheck();
+  await expect(panel).toContainText('Enable “Collectible 2”');
+  await expect(panel).toContainText('Review before testing');
+
+  await page.locator('#addTrigger').click();
+  await page.locator('#gameAddRule').click();
+  await page.getByLabel('Rule 1 action').selectOption('activate');
+  await page.getByLabel('Rule 1 target').selectOption(collectible);
+  await expect(panel).toContainText('Ready for a playtest');
+  await expect(panel).not.toContainText('Enable “Collectible 2”');
+
+  const spawnX = page.getByRole('spinbutton', { name: 'Spawn X' });
+  await spawnX.fill('999');
+  await spawnX.press('Tab');
+  await expect(panel).toContainText('Place a valid spawn');
+  await page.getByRole('button', { name: 'Auto Spawn / Reset' }).click();
+  await expect(panel).toContainText('Ready for a playtest');
+
+  const saved = await save(page);
+  await open(page, { ...saved, objects: [], editor: { ...saved.editor, selectedId: null } });
+  await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await expect(panel).toContainText('Import a GLB scan');
 });
 
 async function save(page) {

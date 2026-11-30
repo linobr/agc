@@ -74,7 +74,9 @@ This is an editor MVP, not a game engine. It handles one GLB at a time and uses 
 
 The user's Scaniverse palm is a local-only test file and is not included in this repository. Do not commit private uploads, derived assets, credentials, browser recordings or runtime data.
 
-Next recommended development step: a game validation/readiness panel (unreachable or inactive items, missing win condition), followed by a standalone playable export. Cancellable scan analysis in a worker and real-device scan tests remain performance priorities.
+AGC checks the GLB container, resource references, declared buffer and accessor sizes, and node hierarchy before decoding. A scan must carry its own textures and buffers. The production page restricts browser connections to its own origin and the `data:` and `blob:` URLs used for local assets. Development and preview servers listen on loopback by default.
+
+**Game readiness** checks the spawn and whether the configured rules allow a win. It follows activation chains from active objects and flags collectibles that no chain can enable. Use **Game Test** to verify routes, collisions and rule order. Standalone playable export, cancellable scan analysis in a worker and real-device scan tests are future work.
 
 ## Checks
 
