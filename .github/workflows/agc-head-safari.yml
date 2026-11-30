@@ -1,0 +1,239 @@
+name: AGC editor and direct game in Safari
+
+on:
+  push:
+    branches: [verification/agc-head-safari]
+
+permissions:
+  contents: read
+
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: "0d3f75aec8e2e299dc5f7e87520b0969b41d61b1"
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Play the editor example and the direct game
+        shell: bash
+        run: |
+          git rev-parse HEAD
+          sw_vers
+          /usr/bin/safaridriver --version
+          sudo /usr/bin/safaridriver --enable
+          npm run preview -- --host 127.0.0.1 --port 4189 --strictPort > "${RUNNER_TEMP}/agc-vite.log" 2>&1 &
+          preview_pid=$!
+          /usr/bin/safaridriver -p 4444 > "${RUNNER_TEMP}/agc-safari-driver.log" 2>&1 &
+          driver_pid=$!
+          trap 'kill "$preview_pid" "$driver_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 12 --retry-delay 1 --retry-connrefused http://127.0.0.1:4189/agc/ >/dev/null
+          curl -fsS --retry 12 --retry-delay 1 --retry-connrefused http://127.0.0.1:4444/status
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import time
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          server = "http://127.0.0.1:4444"
+          app = "http://127.0.0.1:4189/agc/"
+          evidence_path = Path(os.environ["RUNNER_TEMP"])
+
+          def webdriver(method, endpoint, data=None):
+              body = None if data is None else json.dumps(data).encode()
+              request = Request(server + endpoint, data=body, method=method,
+                                headers={"Content-Type": "application/json"})
+              try:
+                  with urlopen(request, timeout=25) as response:
+                      return json.load(response)["value"]
+              except HTTPError as error:
+                  raise RuntimeError(
+                      f"{method} {endpoint}: HTTP {error.code} "
+                      f"{error.read().decode(errors='replace')}"
+                  ) from error
+
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+
+          examples = Path("dist/examples").resolve()
+          scene = examples / "production-game.agc"
+          scan = examples / "generated-scan.glb"
+          for path in (scene, scan):
+              payload = path.read_bytes()
+              with urlopen(app + f"examples/{path.name}", timeout=10) as response:
+                  require(response.read() == payload, f"Preview bytes differ for {path.name}")
+              print(f"{path.name}: {len(payload)} bytes sha256={hashlib.sha256(payload).hexdigest()}",
+                    flush=True)
+
+          session = webdriver("POST", "/session", {
+              "capabilities": {"alwaysMatch": {
+                  "browserName": "safari",
+                  "strictFileInteractability": False,
+              }}
+          })
+          endpoint = "/session/" + session["sessionId"]
+          print(json.dumps(session["capabilities"]), flush=True)
+
+          def step(path, data):
+              return webdriver("POST", endpoint + path, data)
+
+          def evaluate(script, *args):
+              return step("/execute/sync", {"script": script, "args": args})
+
+          def element(selector):
+              result = step("/element", {"using": "css selector", "value": selector})
+              return next(iter(result.values()))
+
+          def click(selector):
+              step(f"/element/{element(selector)}/click", {})
+
+          def key(action, letter):
+              step("/actions", {"actions": [{
+                  "type": "key", "id": "movement",
+                  "actions": [{"type": action, "value": letter}],
+              }]})
+
+          def telemetry():
+              return evaluate("""
+                  return {
+                      events: window.agcInputEvents,
+                      focus: document.hasFocus(),
+                      player: document.querySelector('#walkTelemetry')?.textContent,
+                      hud: document.querySelector('#gameHudCount')?.textContent,
+                      message: document.querySelector('#gameMessage')?.textContent,
+                      project: document.querySelector('#projectStatus')?.textContent,
+                      offline: document.querySelector('#offlineGameStatus')?.textContent,
+                      errors: window.agcSmokeErrors,
+                  };
+              """)
+
+          def wait_for(label, script, timeout=15, *, required=True):
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if evaluate(script):
+                      print(label, flush=True)
+                      return True
+                  time.sleep(0.15)
+              if required:
+                  raise RuntimeError(f"Timed out: {label}; \n{json.dumps(telemetry(), ensure_ascii=False)}")
+              return False
+
+          def local_key(event_name, letter):
+              evaluate("""
+                  const [name, key] = arguments;
+                  window.dispatchEvent(new KeyboardEvent(name, {key, bubbles: true, cancelable: true}));
+                  return true;
+              """, event_name, letter)
+
+          def hold_until(letter, label, condition):
+              try:
+                  key("keyDown", letter)
+                  if wait_for(f"{label} via SafariDriver", condition, timeout=4, required=False):
+                      return "webdriver"
+              finally:
+                  key("keyUp", letter)
+              print(f"SafariDriver timeout before {label}: {json.dumps(telemetry(), ensure_ascii=False)}", flush=True)
+              for prior_key in ("w", "s", "ArrowUp", "ArrowDown"):
+                  local_key("keyup", prior_key)
+              local_key("keydown", letter)
+              try:
+                  wait_for(f"{label} via DOM KeyboardEvent", condition)
+                  return "dom-keyboard-event"
+              finally:
+                  local_key("keyup", letter)
+
+          def setup_observers():
+              evaluate("""
+                  window.agcSmokeErrors = [];
+                  window.agcInputEvents = [];
+                  window.addEventListener('error', e => window.agcSmokeErrors.push(e.message));
+                  window.addEventListener('unhandledrejection', e => window.agcSmokeErrors.push(String(e.reason)));
+                  for (const name of ['keydown', 'keyup', 'blur', 'focus', 'visibilitychange']) {
+                      window.addEventListener(name, e => {
+                          const rows = window.agcInputEvents;
+                          if (rows.length >= 40) rows.shift();
+                          rows.push({type: name, key: e.key, trusted: e.isTrusted, focus: document.hasFocus()});
+                      }, true);
+                  }
+                  return true;
+              """)
+
+          def screenshot(name):
+              payload = webdriver("GET", endpoint + "/screenshot")
+              (evidence_path / f"agc-safari-{name}.png").write_bytes(base64.b64decode(payload))
+
+          def navigate(url):
+              step("/url", {"url": url})
+              require(evaluate("return typeof window.agcDebug === 'undefined';"),
+                      "Expected production build")
+              setup_observers()
+
+          def complete_game(route):
+              wait_for(f"{route} started with 0 / 1 collectibles",
+                       "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1';")
+              pickup_input = hold_until(
+                  "w", f"{route} collected 1 / 1",
+                  "return document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1';")
+              goal_input = hold_until(
+                  "s", f"{route} reached Game complete!",
+                  "return !document.querySelector('#gameWin').hidden && document.querySelector('#gameWin').innerText.includes('Game complete!');")
+              require(evaluate("return document.querySelector('#gameWinStats').textContent.includes('Collectibles: 1 / 1');"),
+                      f"Unexpected completion totals: {route}")
+              result = telemetry()
+              require(not result["errors"], f"Safari reported an application error: {result['errors']}")
+              screenshot(route)
+              print(json.dumps({
+                  "route": route,
+                  "result": "Game complete",
+                  "pickupInput": pickup_input,
+                  "goalInput": goal_input,
+                  "telemetry": result,
+              }, ensure_ascii=False), flush=True)
+
+          try:
+              caps = session["capabilities"]
+              require(caps["browserName"].lower() == "safari", "Expected branded Safari")
+              step("/timeouts", {"script": 15_000, "pageLoad": 20_000, "implicit": 0})
+              navigate(app)
+              require(evaluate("return Boolean(document.createElement('canvas').getContext('webgl2'));"),
+                      "Safari runner does not expose WebGL 2")
+              click("#openExampleBtn")
+              wait_for("Editor loaded same-origin Try example",
+                       "return document.querySelector('#projectStatus').textContent.includes('Project opened');")
+              click("#gameBtn")
+              complete_game("editor-example")
+
+              navigate(app + "play/example/")
+              wait_for("Direct linked game prepared the embedded scene",
+                       "return !document.querySelector('#offlineGameIntro').hidden && !document.querySelector('#offlineGamePlay').disabled;")
+              click("#offlineGamePlay")
+              complete_game("direct-play")
+          except Exception:
+              try:
+                  screenshot("error")
+              except Exception as error:
+                  print(f"Could not capture Safari screenshot: {error}", flush=True)
+              raise
+          finally:
+              webdriver("DELETE", endpoint)
+          PY
+      - name: Upload Safari evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: agc-head-safari
+          path: ${{ runner.temp }}/agc-*
+          if-no-files-found: ignore
+          retention-days: 7
