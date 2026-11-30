@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { scanFile } from "./fixture.js";
+import { MAX_PROJECT_BYTES, parseProject } from "../src/project.js";
 
 async function exportProject(page) {
   const downloaded = page.waitForEvent("download");
@@ -98,7 +99,10 @@ test("primitive and empty projects open without a scan; malformed projects prese
     ["not json", "not valid JSON"],
     [JSON.stringify({ ...original, version: 99 }), "Unsupported AGC project version"],
     [JSON.stringify({ ...original, objects: [{}] }), "object IDs"],
+    [JSON.stringify({ ...original, objects: [{ ...original.objects[0], id: "" }] }), "object IDs"],
+    [JSON.stringify({ ...original, objects: [{ ...original.objects[0], color: ["#123456"] }] }), "primitive color"],
     [JSON.stringify({ ...original, editor: { ...original.editor, selectedId: "missing" } }), "selected object"],
+    [JSON.stringify({ ...original, editor: { ...original.editor, camera: { ...original.editor.camera, near: Number.MIN_VALUE } } }), "camera clipping planes"],
     [JSON.stringify({ ...original, objects: [{ ...original.objects[0], transform: { ...original.objects[0].transform, scale: [0, 1, 1] } }] }), "scale"],
     [JSON.stringify({ ...original, objects: [{ ...original.objects[0], collider: "mesh" }] }), "collider shape"],
   ];
@@ -122,6 +126,12 @@ test("wrong, modified or corrupt scans leave existing scene intact; opening can 
   const saved = await exportProject(page);
   await page.reload();
   await page.locator("#addBoxBtn").click();
+  const invalidChecksum = structuredClone(saved);
+  invalidChecksum.objects[0].source.sha256 = [invalidChecksum.objects[0].source.sha256];
+  await openProject(page, invalidChecksum);
+  await expect(page.locator("#projectStatus")).toContainText("scan checksum");
+  await expect(page.locator("#chooseProjectScan")).toBeHidden();
+  await expect(page.locator("#objectName")).toHaveValue("Test box 1");
   await openProject(page, saved);
   await page.locator("#projectScanInput").setInputFiles({ ...scanFile(), name: "wrong.glb" });
   await expect(page.locator("#projectStatus")).toContainText("Choose generated-scan.glb");
@@ -172,4 +182,19 @@ test("oversized settings and invalid transformed geometry are rejected before re
   await openProject(page, oversized);
   await expect(page.locator("#projectStatus")).toContainText("dimensions are invalid");
   expect((await exportProject(page)).objects).toEqual(saved.objects);
+});
+
+test("parser ignores unknown scene fields and bounds UTF-8 settings before migration", async () => {
+  const examplePath = new URL("../public/examples/production-game.agc", import.meta.url);
+  const original = parseProject(await readFile(examplePath, "utf8"));
+  const extended = structuredClone(original);
+  extended.extra = { extension: true };
+  extended.objects[0].source.extra = "exporter information";
+  extended.objects[0].transform.extra = 42;
+  extended.editor.camera.extra = true;
+  expect(parseProject(JSON.stringify(extended))).toEqual(original);
+
+  const overByteLimit = JSON.stringify({ ...original, extra: "é".repeat(MAX_PROJECT_BYTES / 2) });
+  expect(overByteLimit.length).toBeLessThan(MAX_PROJECT_BYTES);
+  expect(() => parseProject(overByteLimit)).toThrow("2 MB");
 });

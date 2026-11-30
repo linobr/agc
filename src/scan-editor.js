@@ -1,6 +1,7 @@
 import { presetSettings, recommendPreset, scanHealth, tuneProxy } from './scan-intelligence.js';
 import * as THREE from 'three';
-import { DEFAULT_CLEANUP, validateCleanup, analyzeScan, deriveScan, activateScan, groundOffset } from './scan-cleanup.js';
+import { DEFAULT_CLEANUP, validateCleanup, deriveScan, activateScan, groundOffset } from './scan-cleanup.js';
+import { analyzeScanInWorker } from './scan-analysis.js';
 import { optimizeVisual, buildCollisionProxy, disposeProxy, proxyForEntry } from './scan-optimize.js';
 
 function disposeVariants(scan) {
@@ -30,9 +31,18 @@ async function buildState(analysis, cleanup, progress, optimize=false, groundRoo
     return scan;
   } catch(error) {disposeVariants(scan);throw error;}
 }
-export async function prepareScan(root, config = DEFAULT_CLEANUP, progress) {
-  const analysis=await analyzeScan(root,progress);
-  const scan=await buildState(analysis,config,progress);
+export async function prepareScan(root, config = DEFAULT_CLEANUP, progress, { signal } = {}) {
+  const update = message => {
+    signal?.throwIfAborted();
+    progress?.(message);
+  };
+  const analysis=await analyzeScanInWorker(root,update,signal);
+  signal?.throwIfAborted();
+  const scan=await buildState(analysis,config,update);
+  if (signal?.aborted) {
+    disposeVariants(scan);
+    signal.throwIfAborted();
+  }
   activateScan(analysis,scan.derived,scan.cleanup.mode,scan.optimized);
   return scan;
 }

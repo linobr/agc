@@ -6,16 +6,21 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { localGlbResourceURL, readLocalGlb } from "./glb.js";
 import * as CANNON from "cannon-es";
 import "./style.css";
 import { analyzeWalk, WalkPlayer, triangleOverlay } from "./walk.js";
 import { GameSession } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
+import { inspectGameReadiness } from "./game-readiness.js";
+import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableHTML, makePlayableHTML, readPlayableData } from "./playable-export.js";
 import { DEFAULT_WALK, MAX_PROJECT_BYTES, MAX_GLB_BYTES, fileName, scanMetadata, parseProject, serializePose, restorePose } from "./project.js";
 
 const $ = (id) => document.getElementById(id);
+const offlineGame = $("agcOfflineGame");
 const canvas = $("sceneCanvas"),
   viewport = $("viewport");
+const helpDialog = $("helpDialog");
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#eef0ec");
 const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 500);
@@ -105,6 +110,7 @@ let objects = [],
   loadToken = 0,
   toastTimer,
   pendingProject = null;
+let activeScanAnalysis = null;
 let walkSettings = { ...DEFAULT_WALK }, spawnMode = false;
 let walkData = null, walkPlayer = null, walkSignature = '', walkView = null, walkAccumulator = 0;
 let gameSession = null, gameRespawnVersion = 0;
@@ -191,6 +197,7 @@ function updateStats() {
         : "Untitled scene";
   $("emptyState").style.display = objects.length || gameplayEditor.definitions.length ? "none" : "block";
   renderObjectList();
+  updateGameReadiness();
 }
 function boundsFor(root) {
   root.updateMatrixWorld(true);
@@ -327,20 +334,34 @@ function showLoading(message) {
   $("loadProgress").textContent = message;
   $("progressBar").style.width = "50%";
 }
-async function decodeGLB(bytes) {
-  // Local-only models must not fetch external textures or buffers.
-  const view = new DataView(bytes);
-  if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67 ||
-      view.getUint32(4, true) !== 2 || view.getUint32(8, true) !== bytes.byteLength ||
-      view.getUint32(16, true) !== 0x4e4f534a)
-    throw new Error("Expected a complete binary GLB version 2 file.");
-  const jsonLength = view.getUint32(12, true);
-  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, jsonLength)));
-  for (const resource of [...(json.buffers || []), ...(json.images || [])]) {
-    if (resource.uri && !resource.uri.startsWith("data:"))
-      throw new Error("GLB must contain its textures and buffers; external file references are unsupported.");
+async function prepareImportedScan(root, cleanup) {
+  const analysis = new AbortController();
+  activeScanAnalysis = analysis;
+  const cancel = $("cancelScanAnalysis");
+  cancel.hidden = false;
+  cancel.disabled = false;
+  $("loadProgress").textContent = "Preparing scan analysis…";
+  try {
+    return await prepareScan(root, cleanup, message => {
+      if (activeScanAnalysis === analysis && !analysis.signal.aborted) $("loadProgress").textContent = message;
+    }, { signal: analysis.signal });
+  } finally {
+    if (activeScanAnalysis === analysis) {
+      activeScanAnalysis = null;
+      cancel.hidden = true;
+    }
   }
-  const gltf = await new GLTFLoader().parseAsync(bytes, "");
+}
+function cancelScanAnalysis() {
+  if (!activeScanAnalysis || activeScanAnalysis.signal.aborted) return;
+  $("cancelScanAnalysis").disabled = true;
+  $("loadProgress").textContent = "Cancelling scan analysis…";
+  activeScanAnalysis.abort();
+}
+async function decodeGLB(bytes) {
+  const json = readLocalGlb(bytes);
+  const manager = new THREE.LoadingManager().setURLModifier(localGlbResourceURL);
+  const gltf = await new GLTFLoader(manager).parseAsync(bytes, "");
   gltf.scene.traverse(mesh => {
     const association = gltf.parser.associations.get(mesh);
     const primitive = json.meshes?.[association?.meshes]?.primitives?.[association?.primitives];
@@ -372,13 +393,14 @@ async function importFile(file) {
     if (token !== loadToken) return;
     root = await decodeGLB(bytes);
     if (token !== loadToken) { cleanNode(root); return; }
-    const scan = await prepareScan(root, undefined, message => { $("loadProgress").textContent=message; });
+    const scan = await prepareImportedScan(root);
     if (token !== loadToken) { disposeScan(scan); cleanNode(root); return; }
     resetTest();
     for (const old of [...objects].filter((o) => o.kind === "model")) removeEntry(old);
     const entry = addEntry(root, fileName(file.name).replace(/\.glb$/i, ""));
     entry.source = source;
     entry.scan = scan;
+    if (bytes.byteLength <= MAX_EMBEDDED_SCAN_BYTES) entry.exportScanBytes = bytes;
     scanEditor.update();
     walkSettings.spawnMode = "auto"; walkSettings.spawn = null;
     rebuildWalk();
@@ -387,7 +409,7 @@ async function importFile(file) {
     notify(`Imported ${source.fileName} · ${entry.meshes} meshes`);
   } catch (error) {
     if (root && !objects.some(entry => entry.root === root)) cleanNode(root);
-    if (token === loadToken) notify(`GLB decode failed: ${error.message}`);
+    if (token === loadToken) notify(error.name === "AbortError" ? "Scan analysis cancelled." : `GLB decode failed: ${error.message}`);
   } finally {
     if (token === loadToken) $("loadingOverlay").hidden = true;
   }
@@ -406,6 +428,39 @@ function addPrimitive() {
   addEntry(primitiveRoot(), `Test box ${objects.filter((o) => o.kind === "primitive").length + 1}`, "primitive");
   notify("Test box added. Select Physics to try it.");
 }
+function serializeProject() {
+  const project = {
+    format: "agc-project", version: 5,
+    presentation: { ...presentation },
+    gameplay: structuredClone(gameplayEditor.definitions),
+    walk: { ...walkSettings },
+    objects: objects.map((o) => ({
+      id: o.id, name: o.name, kind: o.kind,
+      bodyType: o.bodyType, collider: o.collider,
+      transform: serializePose(testMode ? o.initial : o.root),
+      initial: serializePose(o.initial),
+      ...(o.kind === "model" ? { cleanup: structuredClone(o.scan.cleanup), source: { fileName: o.source.fileName, byteLength: o.source.byteLength, sha256: o.source.sha256 } } : { color: `#${o.root.children[0].material.color.getHexString()}` }),
+    })),
+    editor: {
+      selectedId: selected?.id || null, tool, collidersVisible,
+      camera: { position: (walkView?.position || camera.position).toArray(), target: (walkView?.target || orbit.target).toArray(), near: walkView?.near ?? camera.near, far: walkView?.far ?? camera.far },
+    },
+  };
+  const text = JSON.stringify(project, null, 2);
+  parseProject(text); // Never export state this version cannot open.
+  if (new TextEncoder().encode(text).byteLength > MAX_PROJECT_BYTES) {
+    throw new Error("Project exceeds the 2 MB settings limit.");
+  }
+  return text;
+}
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function saveProject() {
   scanEditor.cancelPreview();
   if (!$("loadingOverlay").hidden || pendingProject) {
@@ -413,35 +468,42 @@ function saveProject() {
     return;
   }
   try {
-    const project = {
-      format: "agc-project", version: 5,
-      presentation: { ...presentation },
-      gameplay: structuredClone(gameplayEditor.definitions),
-      walk: { ...walkSettings },
-      objects: objects.map((o) => ({
-        id: o.id, name: o.name, kind: o.kind,
-        bodyType: o.bodyType, collider: o.collider,
-        transform: serializePose(testMode ? o.initial : o.root),
-        initial: serializePose(o.initial),
-        ...(o.kind === "model" ? { cleanup: structuredClone(o.scan.cleanup), source: { fileName: o.source.fileName, byteLength: o.source.byteLength, sha256: o.source.sha256 } } : { color: `#${o.root.children[0].material.color.getHexString()}` }),
-      })),
-      editor: {
-        selectedId: selected?.id || null, tool, collidersVisible,
-        camera: { position: (walkView?.position || camera.position).toArray(), target: (walkView?.target || orbit.target).toArray(), near: walkView?.near ?? camera.near, far: walkView?.far ?? camera.far },
-      },
-    };
-    const text = JSON.stringify(project, null, 2);
-    parseProject(text); // Never export state this version cannot open.
+    const text = serializeProject();
     const blob = new Blob([text], { type: "application/json" });
-    if (blob.size > MAX_PROJECT_BYTES) throw new Error("Project exceeds the 2 MB settings limit.");
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "scene.agc";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    download(blob, "scene.agc");
     projectMessage(`Project exported. ${objects.some((o) => o.kind === "model") ? "Keep the original GLB beside scene.agc; you will need it to reopen." : "Primitive geometry is included as settings."} No autosave.`);
   } catch (error) { projectMessage(`Could not save project: ${error.message}`); }
+}
+async function exportPlayable() {
+  if (!$("loadingOverlay").hidden || pendingProject) {
+    projectMessage("Finish or cancel opening the current file before exporting.");
+    return;
+  }
+  const button = $("exportPlayableBtn");
+  button.disabled = true;
+  try {
+    invalidateWalk();
+    const model = objects.find(entry => entry.kind === "model");
+    const { blockers } = inspectGameReadiness(gameplayEditor.definitions, {
+      hasScan: Boolean(model), hasWalkData: Boolean(walkData), hasSpawn: Boolean(walkData?.spawn),
+    });
+    if (blockers.length) throw new Error(blockers[0]);
+    if (!model.exportScanBytes) throw new Error("A playable HTML export supports an original GLB up to 16 MiB.");
+    if (!model.source?.sha256) throw new Error("Reopen your scan over HTTPS or localhost before exporting.");
+    const text = serializeProject();
+    const bytes = model.exportScanBytes;
+    const response = await fetch(`${import.meta.env.BASE_URL}assets/agc-playable-template.html`, {
+      mode: "same-origin", redirect: "error",
+    });
+    if (!response.ok) throw new Error("Open the production build to export a playable HTML file.");
+    const html = makePlayableHTML(await response.text(), text, bytes);
+    download(archivePlayableHTML(html), "agc-playable.zip");
+    projectMessage("Unzip and open index.html, or put it on a static website to share by link. The original GLB is embedded.");
+  } catch (error) {
+    projectMessage(`Could not export playable ZIP: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
 }
 async function openProject(file) {
   scanEditor.cancelPreview();
@@ -460,12 +522,57 @@ async function openProject(file) {
       $("cancelProject").hidden = false;
       projectMessage(`Choose original GLB: ${model.source.fileName} (${model.source.byteLength} bytes). The scan is not embedded. Your current scene remains until loading succeeds. ${model.source.sha256 ? "SHA-256 will verify the scan." : "Filename and size only: this project has no checksum."}`);
     } else await applyProject(project, null, token);
+    return token === loadToken;
   } catch (error) {
     if (token === loadToken) projectMessage(`Could not open project: ${error.message}`);
   } finally {
     if (token === loadToken) $("loadingOverlay").hidden = true;
   }
 }
+async function openExample() {
+  if (!$("loadingOverlay").hidden) return;
+  if ((objects.length || gameplayEditor.definitions.length || pendingProject) &&
+      !window.confirm("Open the example and replace the current scene? Save your project first to keep it.")) return;
+  const token = ++loadToken;
+  showLoading("Downloading the bundled example…");
+  async function readExampleFile(name, type) {
+    const response = await fetch(`${import.meta.env.BASE_URL}examples/${name}`, {
+      mode: "same-origin", redirect: "error",
+    });
+    if (!response.ok) throw new Error(`${name} returned HTTP ${response.status}.`);
+    return new File([await response.blob()], name, { type });
+  }
+  let sceneFile, scanFile;
+  try {
+    [sceneFile, scanFile] = await Promise.all([
+      readExampleFile("production-game.agc", "application/json"),
+      readExampleFile("generated-scan.glb", "model/gltf-binary"),
+    ]);
+  } catch (error) {
+    if (token === loadToken) projectMessage(`Could not download the example: ${error.message} The current scene is unchanged.`);
+    return;
+  } finally {
+    if (token === loadToken) $("loadingOverlay").hidden = true;
+  }
+  if (token === loadToken && await openProject(sceneFile) && pendingProject) {
+    await openProjectScan(scanFile);
+  }
+}
+
+function bindFileInput(id, onFile) {
+  const input = $(id);
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      await onFile(file);
+    } finally {
+      // Keep the browser's selected file alive until all asynchronous reads finish.
+      if (input.files?.[0] === file) input.value = "";
+    }
+  });
+}
+
 async function openProjectScan(file) {
   if (!file || !pendingProject || !$("loadingOverlay").hidden) return;
   const project = pendingProject;
@@ -486,14 +593,17 @@ async function openProjectScan(file) {
       throw new Error("The scan checksum does not match. Choose the original, unchanged GLB.");
     root = await decodeGLB(bytes);
     if (token !== loadToken) { cleanNode(root); return; }
-    await applyProject(project, root, token);
+    await applyProject(project, root, token, bytes);
+    return token === loadToken;
   } catch (error) {
-    if (token === loadToken) projectMessage(`Could not open project: ${error.message} The current scene is unchanged; retry or cancel.`);
+    if (token === loadToken) projectMessage(error.name === "AbortError"
+      ? "Scan analysis cancelled. Choose the original GLB to retry, or cancel opening."
+      : `Could not open project: ${error.message} The current scene is unchanged; retry or cancel.`);
   } finally {
     if (token === loadToken) $("loadingOverlay").hidden = true;
   }
 }
-async function applyProject(project, modelRoot = null, token = loadToken) {
+async function applyProject(project, modelRoot = null, token = loadToken, modelBytes = null) {
   const prepared = [];
   try {
     // Validate geometry and transformed bounds before replacing the current scene.
@@ -501,7 +611,7 @@ async function applyProject(project, modelRoot = null, token = loadToken) {
       const root = data.kind === "model" ? modelRoot : primitiveRoot(data.color);
       const preparedEntry = { data, root };
       prepared.push(preparedEntry);
-      if (data.kind === "model") preparedEntry.scan = await prepareScan(root, data.cleanup, message => { $("loadProgress").textContent=message; });
+      if (data.kind === "model") preparedEntry.scan = await prepareImportedScan(root, data.cleanup);
       restorePose(root, data.initial);
       boundsFor(root);
       restorePose(root, data.transform);
@@ -524,6 +634,9 @@ async function applyProject(project, modelRoot = null, token = loadToken) {
     entry.id = data.id;
     entry.source = data.source;
     entry.scan = scan;
+    if (!offlineGame && data.kind === "model" && modelBytes?.byteLength <= MAX_EMBEDDED_SCAN_BYTES) {
+      entry.exportScanBytes = modelBytes;
+    }
     entry.bodyType = data.bodyType;
     entry.collider = data.collider;
     entry.initial = {
@@ -950,12 +1063,49 @@ canvas.addEventListener("pointercancel", onPointerUp);
 function signature() {
   return JSON.stringify(objects.map(e => [e.id, ...e.root.position.toArray(), ...e.root.quaternion.toArray(), ...e.root.scale.toArray()]));
 }
+function updateGameReadiness() {
+  const { blockers, notes } = inspectGameReadiness(gameplayEditor.definitions, {
+    hasScan: objects.some(entry => entry.kind === 'model'),
+    hasWalkData: Boolean(walkData),
+    hasSpawn: Boolean(walkData?.spawn),
+    walkData,
+  });
+  const summary = $('gameReadinessSummary');
+  const status = blockers.length ? 'Review before testing' : notes.length ? 'Review object placement and rules' : 'Ready for a playtest';
+  summary.dataset.state = blockers.length || notes.length ? 'review' : 'ready';
+  if (summary.textContent !== status) summary.textContent = status;
+  const list = $('gameReadinessMessages');
+  const items = blockers.map(message => {
+    const item = document.createElement('li');
+    item.textContent = message;
+    return item;
+  });
+  for (const { objectId, message } of notes) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = message;
+    button.onclick = () => {
+      if (gameplayEditor.busy()) return notify('Return to the editor to inspect the object.');
+      const root = gameplayEditor.nodes.get(objectId);
+      if (!root) return;
+      gameplayEditor.select(objectId);
+      focus({ root });
+      $('gameObjectSelect').focus();
+    };
+    item.append(button);
+    items.push(item);
+  }
+  list.replaceChildren(...items);
+  list.hidden = !items.length;
+}
 function disposeWalk() {
   for (const node of [...walkHelpers.children]) { walkHelpers.remove(node); cleanNode(node); }
   walkData = null; walkSignature = '';
   $('walkRegions').textContent = 'Regions: not calculated';
   $('walkTiming').textContent = '';
   $('spawnStatus').textContent = 'Spawn unvalidated. Recalculate walk surfaces.';
+  updateGameReadiness();
 }
 function invalidateWalk() {
   if (walkData && !walkPlayer && signature() !== walkSignature) {
@@ -1020,6 +1170,7 @@ function updateSpawn() {
   $('spawnStatus').textContent = `${walkSettings.spawnMode === 'manual' ? 'Manual' : 'Auto'}: ${result.reason}${result.valid ? '' : ' Walk Test cannot start.'}`;
   showWalkHelpers();
   scanEditor.updateProxyStatus();
+  updateGameReadiness();
   return result.valid;
 }
 $('spawnPlace').onclick = () => { if (!walkPlayer && !testMode) setSpawnMode(!spawnMode); };
@@ -1108,6 +1259,7 @@ function updateGameHud() {
   $('gameWinStats').textContent = `${gameSession.elapsed.toFixed(1)} s · Collectibles: ${gameSession.collected.size} / ${gameSession.total}`;
 }
 $('gameBtn').onclick = () => startWalk(true);
+updateGameReadiness();
 for (const id of ['gameRestart','gameWinRestart']) $(id).onclick = respawnWalk;
 for (const id of ['gameExit','gameWinExit']) $(id).onclick = stopWalk;
 $('walkRebuild').onclick = rebuildWalk;
@@ -1122,12 +1274,18 @@ function respawnWalk() {
 $('walkRespawn').onclick = respawnWalk;
 for (const id of ['walkSurfaces','walkColliders','walkMarkers']) $(id).onchange = showWalkHelpers;
 for (const id of ['walkSlope','walkArea','walkStep']) $(id).onchange = rebuildWalk;
+function sceneShortcut(event) {
+  if (helpDialog.open || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return null;
+  const target = event.target;
+  if (target instanceof Element && (target.matches('input, textarea, select') || target.isContentEditable)) return null;
+  return event.key.toLowerCase();
+}
 window.addEventListener('keydown', e => {
-  if (!walkPlayer || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-  const k=e.key.toLowerCase();
+  if (!walkPlayer) return;
+  const k = sceneShortcut(e);
   if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) { e.preventDefault(); walkKeys.add(k); }
   if (k==='r') respawnWalk();
-  if (k==='escape') stopWalk();
+  if (k==='escape' && !offlineGame) stopWalk();
 });
 window.addEventListener('keyup', e => walkKeys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => walkKeys.clear());
@@ -1197,10 +1355,7 @@ $("objectName").addEventListener("change", (e) => {
   $("inspectorTitle").textContent = selected.name;
   updateStats();
 });
-$("fileInput").addEventListener("change", (e) => {
-  importFile(e.target.files?.[0]);
-  e.target.value = "";
-});
+bindFileInput("fileInput", importFile);
 for (const id of ["fileButton", "importEmptyBtn"])
   $(id).addEventListener("click", () => $("fileInput").click());
 $("addBoxBtn").addEventListener("click", addPrimitive);
@@ -1227,23 +1382,24 @@ $("uniformScale").addEventListener("click", () => {
   selected.root.scale.setScalar(n);
   syncInspector();
 });
-$("helpBtn").addEventListener("click", () => ($("helpDialog").hidden = false));
-$("closeHelp").addEventListener("click", () => ($("helpDialog").hidden = true));
-$("helpDialog").addEventListener("click", (e) => {
-  if (e.target === $("helpDialog")) $("helpDialog").hidden = true;
+$("helpBtn").addEventListener("click", () => {
+  walkKeys.clear();
+  helpDialog.showModal();
+});
+$("closeHelp").addEventListener("click", () => helpDialog.close());
+helpDialog.addEventListener("click", (e) => {
+  if (e.target === helpDialog) helpDialog.close();
 });
 $("exportBtn").addEventListener("click", saveProject);
+$("exportPlayableBtn").addEventListener("click", exportPlayable);
+$("openExampleBtn").addEventListener("click", openExample);
 $("openProjectBtn").addEventListener("click", () => $("projectInput").click());
-$("projectInput").addEventListener("change", (e) => {
-  openProject(e.target.files?.[0]);
-  e.target.value = "";
-});
+bindFileInput("projectInput", openProject);
 $("chooseProjectScan").addEventListener("click", () => $("projectScanInput").click());
-$("projectScanInput").addEventListener("change", (e) => {
-  openProjectScan(e.target.files?.[0]);
-  e.target.value = "";
-});
+bindFileInput("projectScanInput", openProjectScan);
+$("cancelScanAnalysis").addEventListener("click", cancelScanAnalysis);
 $("cancelProject").addEventListener("click", () => {
+  cancelScanAnalysis();
   ++loadToken;
   clearPendingProject();
   $("loadingOverlay").hidden = true;
@@ -1264,10 +1420,43 @@ viewport.addEventListener("drop", (e) => {
   importFile(e.dataTransfer.files?.[0]);
 });
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && spawnMode) setSpawnMode(false);
-  if (e.key === "Escape" && testMode) resetTest();
-  if (!walkPlayer && e.key.toLowerCase() === "f" && selected) focus();
+  const key = sceneShortcut(e);
+  if (key === "escape" && spawnMode) setSpawnMode(false);
+  if (key === "escape" && testMode) resetTest();
+  if (!walkPlayer && key === "f" && selected) focus();
 });
+async function prepareOfflineGame() {
+  const status = $("offlineGameStatus");
+  const start = $("offlineGamePlay");
+  try {
+    const files = readPlayableData(offlineGame.textContent, MAX_PROJECT_BYTES);
+    offlineGame.textContent = "";
+    if (!await openProject(new File([files.project], "scene.agc"))) {
+      throw new Error($("projectStatus").textContent);
+    }
+    const model = pendingProject?.objects.find(entry => entry.kind === "model");
+    if (!model || !await openProjectScan(new File([files.scan], model.source.fileName))) {
+      throw new Error($("projectStatus").textContent);
+    }
+    if (!walkData?.spawn) throw new Error("The game has no valid spawn.");
+    status.textContent = "Use WASD or the arrow keys to move. Press R to restart.";
+    start.disabled = false;
+    start.onclick = () => {
+      startWalk(true);
+      if (!gameSession) return;
+      $("offlineGameIntro").hidden = true;
+      canvas.tabIndex = -1;
+      canvas.focus();
+    };
+  } catch (error) {
+    status.textContent = `Could not open this game. ${error.message}`;
+  }
+}
+if (offlineGame) {
+  $("offlineLicenses").append($("agcPlayableLicenses").content.cloneNode(true));
+  $("offlineGameIntro").hidden = false;
+  prepareOfflineGame();
+}
 if (import.meta.env.DEV)
   window.agcDebug = {
     scanEditor,

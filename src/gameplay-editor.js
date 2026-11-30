@@ -49,6 +49,7 @@ export class GameplayEditor {
     this.nodes.clear(); this.definitions=structuredClone(definitions); this.selectedId=null;
     for(const o of this.definitions) this.createNode(o);
     this.render(); this.sync();
+    this.onChange();
   }
   select(id, announce=true) {
     if(this.busy()) return;
@@ -66,6 +67,7 @@ export class GameplayEditor {
     try { change(this.selected); validateGameplay(this.definitions); this.updateNode(this.selected); }
     catch(error) { Object.assign(this.selected,old); this.notify(error.message); }
     this.render(); this.sync();
+    this.onChange();
   }
   remove() {
     if(this.busy() || !this.selected) return;

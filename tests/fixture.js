@@ -19,16 +19,17 @@ export function scanFile(customPositions, customIndices) {
       { bufferView: 1, componentType: 5123, count: indices.length, type: "SCALAR" }],
   });
   const chunk = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4, " "));
+  const binaryPadding = Buffer.alloc((4 - binary.length % 4) % 4);
   const header = Buffer.alloc(20);
   header.writeUInt32LE(0x46546c67, 0);
   header.writeUInt32LE(2, 4);
-  header.writeUInt32LE(28 + chunk.length + binary.length, 8);
+  header.writeUInt32LE(28 + chunk.length + binary.length + binaryPadding.length, 8);
   header.writeUInt32LE(chunk.length, 12);
   header.writeUInt32LE(0x4e4f534a, 16);
   const binHeader = Buffer.alloc(8);
-  binHeader.writeUInt32LE(binary.length, 0);
+  binHeader.writeUInt32LE(binary.length + binaryPadding.length, 0);
   binHeader.writeUInt32LE(0x004e4942, 4);
-  return { name: "generated-scan.glb", mimeType: "model/gltf-binary", buffer: Buffer.concat([header, chunk, binHeader, binary]) };
+  return { name: "generated-scan.glb", mimeType: "model/gltf-binary", buffer: Buffer.concat([header, chunk, binHeader, binary, binaryPadding]) };
 }
 
 // Floor at y=2 (deliberately above the editor floor), wall across x=0.

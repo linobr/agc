@@ -164,8 +164,11 @@ never HTML interpretation.
 The original GLB is selected explicitly when reopening. No filesystem paths,
 object URLs, mesh data or textures are written into the project. Source filenames
 must be basenames ending in `.glb`. The GLB must contain its resources; external
-buffer/image references are rejected, so opening a project cannot trigger remote
-asset fetches through those references.
+buffer and image URLs are blocked both during preflight and in the loader.
+Preflight rejects malformed or duplicate container chunks, out-of-range buffer
+views and cyclic scene trees before decoding. The importer accepts up to 32 MiB
+of JSON metadata, 8,192 nodes and 128 levels of nesting. Declared buffers,
+buffer views and decoded accessor data each have a 256 MiB aggregate budget.
 
 The existing importer permits up to 250 MiB. Base64 embedding would turn that
 into about 333 MiB before JSON and additional in-memory string copies. No original

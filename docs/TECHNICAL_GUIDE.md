@@ -43,7 +43,7 @@ At most 100 gameplay objects and eight rules per object. Names/objective labels 
 
 Each fixed physics step first snapshots contacts/active flags and gathers enter, leave and collected events. It then executes matching actions in object/rule order, then checks goals. Actions do not emit events, so activation references (even self-references) cannot recursively execute. Activating a trigger while the player is already inside does not create an enter event: leave and re-enter to fire it. A player starting inside an active zone counts as entering on the first step. Pickups fire once per run, and reactivating a collected item does not uncollect it. A final pickup while already inside an active goal unlocks that goal immediately. Time measures wall-clock seconds since restart, including time while the tab is hidden, and freezes on success.
 
-This is a game-authoring MVP: no arbitrary scripting, object rotation for trigger volumes, nested objectives, moving platforms, inventory, enemies, scoring system or standalone game export. Invalid geometric spawn still blocks Game Test. The existing scan limits apply.
+The game editor supports the rule actions listed above. Trigger volumes remain axis-aligned. Invalid geometric spawn blocks Game Test.
 
 ## Save and reopen a project
 
@@ -68,13 +68,21 @@ There is no autosave. Export again after edits; keep both `.agc` and the GLB as
 your backup. See [the v5 format specification (with v1/v2/v3/v4 migration)](../AGC_PROJECT_FORMAT.md) for limits,
 validation and the decision against embedding large scans.
 
+### Share a playable ZIP
+
+In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP contains a standalone `index.html` that embeds the original GLB and scene settings. Export requires a valid spawn, a possible win condition and an original scan up to 16 MiB. Browser checksums require a secure context when exporting.
+
+Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. Choose **Play** and use WASD or the arrow keys. The game needs no editor or extra assets. Share the HTML only when you have permission to share the embedded scan. Save the separate `.agc` and GLB for future editing.
+
 ## Prototype limits
 
 This is an editor MVP, not a game engine. It handles one GLB at a time and uses Three.js rendering plus Cannon.js rigid-body boxes. The separate Physics Test retains its box/segment approximations. Walk Test uses static scan triangles; inspect its dedicated overlay. GLB material and texture data are preserved by the loader. Source and optimized assets can be compared later; this MVP does not silently downscale the source. WebGL speed depends on the user's GPU and scan complexity.
 
 The user's Scaniverse palm is a local-only test file and is not included in this repository. Do not commit private uploads, derived assets, credentials, browser recordings or runtime data.
 
-Next recommended development step: a game validation/readiness panel (unreachable or inactive items, missing win condition), followed by a standalone playable export. Cancellable scan analysis in a worker and real-device scan tests remain performance priorities.
+AGC checks the GLB container, resource references, declared buffer and accessor sizes, and node hierarchy before decoding. A scan must carry its own textures and buffers. The production page restricts browser connections to its own origin and the `data:` and `blob:` URLs used for local assets. Development and preview servers listen on loopback by default.
+
+**Game readiness** checks the spawn and whether the configured rules allow a win. It follows activation chains from active objects and flags collectibles that no chain can enable. It samples standing positions within required objects' contact areas and compares them with the spawn's walkable region. Select a warning to locate its object. Use **Game Test** to verify the full route, collisions and rule order.
 
 ## Checks
 
@@ -93,6 +101,8 @@ npm audit --audit-level=moderate
 ```
 
 Playwright tests cover the local editor flow with generated GLBs and primitives. They do not imply mobile-GPU performance or support for every malformed GLB.
+
+With the production preview running on port 4189, run `node scripts/verify-playable-export.js` with `unzip` installed. The script exports the example and completes the game from disk and from a static URL.
 
 ## Prototype preview
 
@@ -231,10 +241,12 @@ unusable for walking (dense cells, narrow surfaces, no headroom), even below the
 budget. Lower its target, crop, or author a collision mesh externally. Small scans below the
 proxy target use visual triangles directly. Proxy generation never alters the visual mesh. Cleanup supports static meshes up to 600k triangles; above that,
 counts/bounds remain available but connectivity and cleanup are explicitly disabled.
-Analysis runs at import/open and cleanup on user action, never per frame. Long geometry
-passes yield periodically and report status, though decoding, normals and buffer allocation
-may still briefly block on large files. Quality-analysis components remain per mesh; the
-position-only proxy can weld exact coincident positions across meshes. Cached visual variants
+Analysis runs at import/open and cleanup on user action, never per frame. Supported static
+scans with up to 64 MiB of analysis geometry use a Web Worker when available. Other scans
+use the same analysis with periodic yields. **Cancel analysis** discards a staged scan and
+keeps the active scene. Decoding, normals and buffer allocation can still briefly block on
+large files. Quality-analysis components remain per mesh. The position-only proxy can weld
+exact coincident positions across meshes. Cached visual variants
 and proxies require additional RAM while preserving the original for reversible comparison.
 
 Local visual verification: `node scripts/verify-scan.js http://127.0.0.1:4189/agc/ /absolute/path/to/scan.glb`

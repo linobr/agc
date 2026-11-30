@@ -59,7 +59,7 @@ Die Aufnahmen zeigen einen früher dokumentierten Prototypstand. Sie sind keine 
 | **Scan-Aufbereitung** | Komponenten analysieren, getrennte Fragmente bereinigen und Crop-Schritte mit Vorschau und Undo anwenden. |
 | **Optimierung** | Original, Cleaned und Optimized vergleichen; einen eigenen Collision Proxy erzeugen oder abstimmen lassen. |
 | **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
-| **Game Test** | Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
+| **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
 | **Physics Test** | Statische und dynamische Objekte mit vereinfachten Cannon-Kollisionskörpern ausprobieren. |
 | **Projekte** | Einstellungen als `.agc` speichern und mit der ursprünglichen GLB-Datei wieder öffnen. |
 
@@ -75,10 +75,10 @@ Die Anwendung arbeitet im Browser. Es gibt keinen Upload-Endpunkt, keinen eigene
 
 Die Beispielszene enthält einen künstlich erzeugten Raum, ein Sammelobjekt und ein Ziel.
 
-1. Lade [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) und [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb) herunter. Speichere beide unter diesen Dateinamen.
-2. Öffne die [Browser-App](https://linobr.github.io/agc/). Wähle **Open Project** und öffne `production-game.agc`.
-3. Wähle **Choose original GLB** und öffne `generated-scan.glb`.
-4. Starte **Game Test**. Gehe mit **W** oder **↑** bis zur Anzeige **Collectibles: 1 / 1**. Gehe mit **S** oder **↓** zurück zum Ziel. Bei Erfolg erscheint **Game complete!**.
+1. Öffne die [Browser-App](https://linobr.github.io/agc/) und wähle **Try example**. Speichere deine aktuelle Szene vorher, wenn du sie behalten möchtest.
+2. Starte **Game Test**. Gehe mit **W** oder **↑** bis zur Anzeige **Collectibles: 1 / 1**. Gehe mit **S** oder **↓** zurück zum Ziel. Bei Erfolg erscheint **Game complete!**.
+
+Für den manuellen Import lade [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) und [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb) herunter. Behalte beide Dateinamen bei. Wähle **Open Project** für die `.agc` und dann **Choose original GLB** für den Scan.
 
 <a id="run-locally"></a>
 
@@ -237,12 +237,14 @@ AGC ist ein **MVP für die Szenenbearbeitung**. Im aktuellen Stand gelten unter 
 | Cleanup bis 600’000 Dreiecke | Für unterstützte statische Meshes; dichtere Scans sind eingeschränkt |
 | Walk-Eingabe bis 100’000 Dreiecke | Weitere Dichte-, Regions- und Spawn-Grenzen gelten zusätzlich |
 | `.agc` bis 2 MiB | Einstellungen und Rezepte, kein eingebetteter Scan |
-| Kein eigenständiger Spielexport | Game Test läuft im Editor |
+| Spielbares ZIP | Enthält eine einzelne `index.html` mit Original-GLB bis 16 MiB. Spielbar lokal oder als Link auf statischem HTTPS-Hosting. |
 | Keine vollständige Scan-Reparatur | Löcher, Texturen und fehlerhafte Geometrie benötigen eigene Prüfung |
 
 Animierte oder instanzierte Meshes, dünne Flächen, falsche Skalierung und dichte Vegetation können Analyse oder Begehbarkeit begrenzen. Die Zielzahlen der Optimierung sind keine garantierten Ergebnisse. Die tatsächliche Bildrate hängt von Gerät, Browser und Szene ab.
 
-Nächste technische Themen sind ein Spielbereitschafts-Check, ein eigenständiger Export und eine abbrechbare Analyse in einem Worker. Der dokumentierte Stand steht im [Arbeitsprotokoll](AGC_PROGRESS.md).
+**Game readiness** prüft den Startpunkt, die Siegbedingungen und die Erreichbarkeit von Pflichtobjekten anhand von Stichproben. Wähle eine Warnung, um das Objekt im Editor zu finden. **Export playable ZIP** liefert eine `index.html` mit Spielszene und Originalscan. Die [Beispielszene ist direkt spielbar](https://linobr.github.io/agc/play/example/).
+
+Beim Scanimport und Projektöffnen zeigt AGC den Fortschritt der Analyse. **Cancel analysis** bricht die Analyse ab und behält die aktuelle Szene. Die [technische Referenz](docs/TECHNICAL_GUIDE.md#share-a-playable-zip) beschreibt den Export.
 
 ## Dokumentation
 

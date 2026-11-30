@@ -5,12 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f4f3ef" />
     <title>AGC — Scan editor</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
   </head>
   <body>
     <div class="shell">
@@ -25,9 +19,10 @@
           ><span class="saved-pill">LOCAL</span>
         </div>
         <div class="top-actions">
+          <button id="openExampleBtn" class="quiet-button">Try example</button>
           <button id="openProjectBtn" class="quiet-button">Open Project</button>
           <input id="projectInput" type="file" accept=".agc,.json,application/json" hidden />
-          <button id="helpBtn" class="icon-button" aria-label="Help">?</button
+          <button id="helpBtn" class="icon-button" aria-label="Help" aria-haspopup="dialog">?</button
           ><button
             id="exportBtn"
             class="quiet-button"
@@ -117,8 +112,9 @@
             <div id="loadingOverlay" class="loading-overlay" hidden>
               <div class="loader-ring"></div>
               <strong>Reading your model</strong
-              ><span id="loadProgress">Preparing local file…</span>
+              ><span id="loadProgress" role="status">Preparing local file…</span>
               <div class="progress-track"><i id="progressBar"></i></div>
+              <button id="cancelScanAnalysis" class="tool-button" type="button" hidden>Cancel analysis</button>
             </div>
             <div id="toast" class="toast" role="status"></div>
             <div class="axis-widget">
@@ -146,6 +142,14 @@
               <button id="gameWinRestart" class="primary-button">Restart game</button>
               <button id="gameWinExit" class="quiet-button">Back to Editor</button></div>
             </div>
+            <section id="offlineGameIntro" class="offline-game-intro" aria-labelledby="offlineGameTitle" hidden>
+              <div>
+                <h1 id="offlineGameTitle">AGC · Playable game</h1>
+                <p id="offlineGameStatus" role="status">Preparing the embedded game…</p>
+                <button id="offlineGamePlay" class="primary-button" disabled>Play</button>
+                <details id="offlineLicenses"><summary>Software licences</summary></details>
+              </div>
+            </section>
             <div id="testBanner" class="test-banner" hidden>
               <span class="live-dot"></span> PHYSICS TEST
               <small>Drag an object to grab · release to drop</small
@@ -382,7 +386,14 @@
                 </div>
               </fieldset>
               <p class="fine-print">Blue: trigger · Green: goal · Gold: collectible. Non-solid, axis-aligned volumes. Select here or click in the scene; edit position and size above.</p>
+              <section class="game-readiness" aria-labelledby="gameReadinessTitle">
+                <h3 id="gameReadinessTitle">Game readiness</h3>
+                <p id="gameReadinessSummary" role="status"></p>
+                <ul id="gameReadinessMessages" hidden></ul>
+                <p class="fine-print">Placement checks sample standing positions and surface regions. Use Game Test to verify routes and rule order.</p>
+              </section>
               <button id="gameBtn" class="primary-button">Game Test</button>
+              <button id="exportPlayableBtn" class="quiet-button" title="Export index.html in a ZIP with the original scan embedded">Export playable ZIP</button>
             </section>
             <section class="panel-section">
               <div class="section-title">WALK TEST · MVP</div>
@@ -432,11 +443,11 @@
           </div>
         </aside>
       </main>
-      <div id="helpDialog" class="dialog-backdrop" hidden>
+      <dialog id="helpDialog" class="help-dialog" aria-labelledby="helpTitle">
         <div class="dialog">
-          <button id="closeHelp" class="dialog-close">×</button
+          <button id="closeHelp" class="dialog-close" aria-label="Close help" autofocus>×</button
           ><span class="panel-eyebrow">QUICK GUIDE</span>
-          <h2>From scan to test.</h2>
+          <h2 id="helpTitle">From scan to test</h2>
           <ol>
             <li>
               <b>Import</b> a local GLB. It is parsed in your browser and never
@@ -447,19 +458,23 @@
               inspector.
             </li>
             <li>
-              <b>Inspect</b> its simplified collider overlay. Use a box for a
-              quick test.
+              <b>Walk Test</b> checks surfaces and spawn. Move with WASD or
+              arrow keys, use R to respawn, and press Esc to return.
             </li>
             <li>
-              <b>Test</b> physics, grab an object, release it, and reset to your
-              edited scene.
+              <b>Game Test</b> previews your goals, collectibles and triggers.
+              <b>Test scene</b> starts the separate physics test.
+            </li>
+            <li>
+              <b>Save Project</b> downloads the editor settings. Keep the
+              original GLB alongside the project file to reopen it.
             </li>
           </ol>
           <p>
             Scan colliders are approximations. Walk Test detects upward-facing triangles, with limited spawn clearance checks; it cannot reconstruct every scan.
           </p>
         </div>
-      </div>
+      </dialog>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>
