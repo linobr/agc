@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://linobr.github.io/agc/"><strong>App starten ↗</strong></a>
+  &nbsp;·&nbsp; <a href="#beispielszene-spielen">Beispielszene spielen</a>
   &nbsp;·&nbsp; <a href="#schnellstart">Lokal starten</a>
   &nbsp;·&nbsp; <a href="#geometrie-in-zahlen">Geometrie in Zahlen</a>
   &nbsp;·&nbsp; <a href="docs/TECHNICAL_GUIDE.md">Technische Referenz</a>
@@ -69,6 +70,15 @@ Die Anwendung arbeitet im Browser. Es gibt keinen Upload-Endpunkt, keinen eigene
 ![AGC-Datenfluss: Das unveränderte Original speist getrennte Darstellungsvarianten und einen Kollisionsproxy.](docs/assets/agc-workflow.svg)
 
 **Wichtig:** Ein kleineres sichtbares Mesh garantiert keine begehbare Szene. Walk Test und Game Test prüfen die ausgewählte Kollisionsgeometrie zusätzlich auf Regionen, Spawn und lokale Dichte. Der separate Physics Test verwendet vereinfachte Kollisionskörper.
+
+## Beispielszene spielen
+
+Die Beispielszene enthält einen künstlich erzeugten Raum, ein Sammelobjekt und ein Ziel.
+
+1. Lade [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) und [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb) herunter. Speichere beide unter diesen Dateinamen.
+2. Öffne die [Browser-App](https://linobr.github.io/agc/). Wähle **Open Project** und öffne `production-game.agc`.
+3. Wähle **Choose original GLB** und öffne `generated-scan.glb`.
+4. Starte **Game Test**. Gehe mit **W** oder **↑** bis zur Anzeige **Collectibles: 1 / 1**. Gehe mit **S** oder **↓** zurück zum Ziel. Bei Erfolg erscheint **Game complete!**.
 
 <a id="run-locally"></a>
 
@@ -243,4 +253,4 @@ Nächste technische Themen sind ein Spielbereitschafts-Check, ein eigenständige
 | Bisherige Prüfungen und Entwicklungsstand | [Arbeitsprotokoll](AGC_PROGRESS.md) |
 | Konkrete Daten hinter dem Diagramm | [Geometrie-Beispiel](docs/assets/geometry-sample.json) |
 
-Die private Scan-Quelldatei, Zugangsdaten und lokale Prüfartefakte gehören nicht ins Repository. Abhängigkeiten behalten ihre jeweiligen Lizenzen; `package.json` nennt für das Projekt ISC.
+Die private Scan-Quelldatei, Zugangsdaten und lokale Prüfartefakte gehören nicht ins Repository. AGC steht unter der [ISC-Lizenz](LICENSE). Abhängigkeiten behalten ihre jeweiligen Lizenzen.
