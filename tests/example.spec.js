@@ -16,6 +16,44 @@ test('the bundled example opens and is playable from the toolbar', async ({ page
   finally { await page.keyboard.up('s'); }
 });
 
+test('Game Test moves keyboard focus from the inspector to the game and back', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Try example' }).click();
+  await expect(page.locator('#projectStatus')).toContainText('Project opened');
+
+  const gameButton = page.locator('#gameBtn');
+  const canvas = page.locator('#sceneCanvas');
+  const count = page.locator('#gameHudCount');
+  const restart = page.locator('#gameWinRestart');
+  await page.locator('#objectList .object-chip').click();
+  const inspectorInput = page.locator('#objectName');
+  const objectName = await inspectorInput.inputValue();
+  await inspectorInput.focus();
+  await expect(inspectorInput).toBeFocused();
+  // Cover button activation without implicit pointer focus (a click need not focus its target).
+  await gameButton.evaluate(button => {
+    button.addEventListener('mousedown', event => event.preventDefault(), { once: true });
+  });
+  await gameButton.click();
+  await expect(count).toBeVisible();
+  await expect(canvas).toBeFocused();
+
+  await page.keyboard.down('w');
+  try { await expect(count).toHaveText('Collectibles: 1 / 1'); }
+  finally { await page.keyboard.up('w'); }
+  await expect(inspectorInput).toHaveValue(objectName);
+  await page.keyboard.down('s');
+  try { await expect(restart).toBeFocused(); }
+  finally { await page.keyboard.up('s'); }
+
+  await page.keyboard.press('Enter');
+  await expect(count).toHaveText('Collectibles: 0 / 1');
+  await expect(canvas).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(gameButton).toBeFocused();
+  await expect(page.locator('#sceneStatus')).toHaveText('EDITOR MODE');
+});
+
 test('cancelling or failing to download the example preserves the current scene', async ({ page }) => {
   await page.goto('./');
   await page.locator('#addBoxBtn').click();
