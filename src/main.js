@@ -1211,9 +1211,11 @@ function startWalk(withGame = false) {
   $("walkBtn").textContent = 'Back to Editor'; $("walkRespawn").hidden = false;
   $("sceneStatus").textContent = withGame ? 'GAME TEST' : 'WALK TEST';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = true;
+  canvas.focus({ preventScroll: true });
 }
 function stopWalk() {
   if (!walkPlayer) return;
+  const returnFocus = viewport.contains(document.activeElement) && (gameSession ? $('gameBtn') : $('walkBtn'));
   walkPlayer = null; walkKeys.clear(); gameSession = null;
   gameplayEditor.lock(false); gameplayEditor.sync();
   $('gameBtn').disabled = false; $('gameHud').hidden = true; $('gameWin').hidden = true;
@@ -1225,6 +1227,7 @@ function stopWalk() {
   $("sceneStatus").textContent = 'EDITOR MODE';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = false;
   select(selected); setTool(tool);
+  if (returnFocus) returnFocus.focus({ preventScroll: true });
 }
 function updateWalk(dt) {
   if (!walkPlayer) return;
@@ -1255,8 +1258,11 @@ function updateGameHud() {
   $('gameHudTime').textContent = `Time: ${gameSession.elapsed.toFixed(1)} s`;
   $('gameHudObjectives').textContent = gameSession.objectives.size ? `Objectives complete: ${[...gameSession.objectives].join(' · ')}` : 'Objectives complete: 0';
   $('gameMessage').textContent = gameSession.message;
-  $('gameWin').hidden = !gameSession.won;
+  const win = $('gameWin');
+  const justWon = gameSession.won && win.hidden;
+  win.hidden = !gameSession.won;
   $('gameWinStats').textContent = `${gameSession.elapsed.toFixed(1)} s · Collectibles: ${gameSession.collected.size} / ${gameSession.total}`;
+  if (justWon) $('gameWinRestart').focus({ preventScroll: true });
 }
 $('gameBtn').onclick = () => startWalk(true);
 updateGameReadiness();
@@ -1270,6 +1276,7 @@ function respawnWalk() {
   gameRespawnVersion = walkPlayer.respawnVersion;
   if (gameSession) { gameSession.restart(); gameplayEditor.sync(gameSession); $('gameWin').hidden = true; updateGameHud(); }
   updateWalk(0);
+  canvas.focus({ preventScroll: true });
 }
 $('walkRespawn').onclick = respawnWalk;
 for (const id of ['walkSurfaces','walkColliders','walkMarkers']) $(id).onchange = showWalkHelpers;
@@ -1407,7 +1414,7 @@ $("cancelProject").addEventListener("click", () => {
 });
 viewport.addEventListener("dragenter", (e) => {
   e.preventDefault();
-  $("dropOverlay").classList.add("show");
+  if (!offlineGame) $("dropOverlay").classList.add("show");
 });
 viewport.addEventListener("dragover", (e) => e.preventDefault());
 viewport.addEventListener("dragleave", (e) => {
@@ -1417,7 +1424,9 @@ viewport.addEventListener("dragleave", (e) => {
 viewport.addEventListener("drop", (e) => {
   e.preventDefault();
   $("dropOverlay").classList.remove("show");
-  importFile(e.dataTransfer.files?.[0]);
+  // A standalone export is play-only. Cancel the browser's default file drop
+  // without replacing the embedded scan or leaving the running game.
+  if (!offlineGame) importFile(e.dataTransfer.files?.[0]);
 });
 window.addEventListener("keydown", (e) => {
   const key = sceneShortcut(e);
@@ -1445,8 +1454,6 @@ async function prepareOfflineGame() {
       startWalk(true);
       if (!gameSession) return;
       $("offlineGameIntro").hidden = true;
-      canvas.tabIndex = -1;
-      canvas.focus();
     };
   } catch (error) {
     status.textContent = `Could not open this game. ${error.message}`;

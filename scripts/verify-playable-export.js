@@ -1,12 +1,13 @@
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const url = process.argv[2] || 'http://127.0.0.1:4189/agc/';
+const dropBytes = Array.from(await readFile(new URL('../public/examples/generated-scan.glb', import.meta.url)));
 const browser = await chromium.launch({
   executablePath: process.env.AGC_CHROMIUM_EXECUTABLE,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
@@ -26,7 +27,20 @@ async function verifyGame(gameURL, offline) {
   });
   await page.goto(gameURL);
   await page.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 15_000 });
+  await page.locator('#sceneCanvas:focus').waitFor();
   assert.equal(await page.getByRole('button', { name: 'Back to Editor' }).count(), 0);
+  const drop = await page.evaluate(bytes => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array(bytes)], 'drop-test.glb', { type: 'model/gltf-binary' }));
+    const viewport = document.querySelector('#viewport');
+    const dispatch = type => viewport.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    dispatch('dragenter');
+    const importPromptVisible = document.querySelector('#dropOverlay').classList.contains('show');
+    const browserDropCancelled = !dispatch('drop');
+    const loadingHidden = document.querySelector('#loadingOverlay').hidden;
+    return { importPromptVisible, browserDropCancelled, loadingHidden };
+  }, dropBytes);
+  assert.deepEqual(drop, { importPromptVisible: false, browserDropCancelled: true, loadingHidden: true });
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1');
   await page.keyboard.down('w');
@@ -36,7 +50,9 @@ async function verifyGame(gameURL, offline) {
   await page.getByRole('dialog', { name: 'Game complete' }).waitFor();
   await page.keyboard.up('s');
   assert.match(await page.locator('#gameWinStats').textContent(), /Collectibles: 1 \/ 1/);
-  await page.getByRole('button', { name: 'Restart game' }).click();
+  await page.locator('#gameWinRestart:focus').waitFor();
+  await page.keyboard.press('Enter');
+  await page.locator('#sceneCanvas:focus').waitFor();
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1');
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(networking, offline ? [] : [gameURL]);
