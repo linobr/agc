@@ -1258,8 +1258,11 @@ function updateGameHud() {
   $('gameHudTime').textContent = `Time: ${gameSession.elapsed.toFixed(1)} s`;
   $('gameHudObjectives').textContent = gameSession.objectives.size ? `Objectives complete: ${[...gameSession.objectives].join(' · ')}` : 'Objectives complete: 0';
   $('gameMessage').textContent = gameSession.message;
-  $('gameWin').hidden = !gameSession.won;
+  const win = $('gameWin');
+  const justWon = gameSession.won && win.hidden;
+  win.hidden = !gameSession.won;
   $('gameWinStats').textContent = `${gameSession.elapsed.toFixed(1)} s · Collectibles: ${gameSession.collected.size} / ${gameSession.total}`;
+  if (justWon) $('gameWinRestart').focus({ preventScroll: true });
 }
 $('gameBtn').onclick = () => startWalk(true);
 updateGameReadiness();
@@ -1418,7 +1421,7 @@ $("cancelProject").addEventListener("click", () => {
 });
 viewport.addEventListener("dragenter", (e) => {
   e.preventDefault();
-  $("dropOverlay").classList.add("show");
+  if (!offlineGame) $("dropOverlay").classList.add("show");
 });
 viewport.addEventListener("dragover", (e) => e.preventDefault());
 viewport.addEventListener("dragleave", (e) => {
@@ -1428,7 +1431,9 @@ viewport.addEventListener("dragleave", (e) => {
 viewport.addEventListener("drop", (e) => {
   e.preventDefault();
   $("dropOverlay").classList.remove("show");
-  importFile(e.dataTransfer.files?.[0]);
+  // A standalone export is play-only. Cancel the browser's default file drop
+  // without replacing the embedded scan or leaving the running game.
+  if (!offlineGame) importFile(e.dataTransfer.files?.[0]);
 });
 window.addEventListener("keydown", (e) => {
   const key = sceneShortcut(e);
