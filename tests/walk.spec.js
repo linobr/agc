@@ -11,9 +11,27 @@ test('scan walk: supported spawn, gravity, movement, wall, respawn and editor', 
   await page.locator('#walkColliders').check();
   await page.locator('#walkBtn').click();
   await expect(page.locator('#sceneStatus')).toHaveText('WALK TEST');
+  await expect(page.locator('#sceneCanvas')).toBeFocused();
   await expect(page.locator('#walkTelemetry')).toContainText('grounded');
   const start=await page.evaluate(()=>window.agcDebug.walk.player.position.toArray());
   expect(start[1]).toBeCloseTo(0,2); // import normalization grounds the scan, not an artificial plane
+  await page.keyboard.down('Space');
+  await expect.poll(() => page.evaluate(() => window.agcDebug.walk.player.position.y)).toBeGreaterThan(start[1] + 0.35);
+  await expect(page.locator('#walkTelemetry')).toContainText('grounded');
+  await page.keyboard.down('Space'); // A held key repeats even after landing.
+  const peakAfterRepeat = await page.evaluate(() => new Promise(resolve => {
+    const player = window.agcDebug.walk.player;
+    let peak = player.position.y;
+    let frames = 0;
+    function sample() {
+      peak = Math.max(peak, player.position.y);
+      if (++frames < 5) requestAnimationFrame(sample);
+      else resolve(peak);
+    }
+    requestAnimationFrame(sample);
+  }));
+  await page.keyboard.up('Space');
+  expect(peakAfterRepeat).toBeCloseTo(start[1], 2);
   await page.keyboard.down('d');
   await expect.poll(async()=>page.evaluate(()=>window.agcDebug.walk.player.position.x)).toBeGreaterThan(start[0]+0.5);
   await expect.poll(async()=>page.evaluate(()=>window.agcDebug.walk.player.position.x), {timeout:30000}).toBeGreaterThan(-0.4);
@@ -24,7 +42,9 @@ test('scan walk: supported spawn, gravity, movement, wall, respawn and editor', 
   expect(blocked[0]).toBeLessThan(-0.28);
   expect(blocked[0]).toBeGreaterThan(-0.4);
   expect(blocked[1]).toBeCloseTo(start[1],2);
-  await page.locator('#walkRespawn').click();
+  await page.locator('#walkRespawn').focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#sceneCanvas')).toBeFocused();
   await expect(page.locator('#walkTelemetry')).toContainText('grounded');
   const reset=await page.evaluate(()=>window.agcDebug.walk.player.position.toArray());
   expect(reset[0]).toBeCloseTo(start[0],2);

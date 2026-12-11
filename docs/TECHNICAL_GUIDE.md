@@ -72,7 +72,7 @@ validation and the decision against embedding large scans.
 
 In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP contains a standalone `index.html` that embeds the original GLB and scene settings. Export requires a valid spawn, a possible win condition and an original scan up to 16 MiB. Browser checksums require a secure context when exporting.
 
-Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. Choose **Play** and use WASD or the arrow keys. The game needs no editor or extra assets. Share the HTML only when you have permission to share the embedded scan. Save the separate `.agc` and GLB for future editing.
+Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. Choose **Play**, then use WASD or the arrow keys to move and Space to jump. The game needs no editor or extra assets. Share the HTML only when you have permission to share the embedded scan. Save the separate `.agc` and GLB for future editing.
 
 ## Prototype limits
 
@@ -118,7 +118,7 @@ The private source GLB is intentionally absent. See [AGC_PROGRESS.md](../AGC_PRO
 
 Import and project opening analyze the scene once. Slope, step-height and region-area input changes recalculate when committed (blur/Enter); no scan analysis runs per frame. Move/Rotate/Scale and added objects invalidate the derived data; click **Recalculate walk surfaces** afterwards. Original GLB geometry and the separate Cannon Physics Test remain unchanged.
 
-**WASD / arrows** move along world X/Z (W = −Z, D = +X), **R / Respawn** resets, **Esc / Back to Editor** restores the editor camera. One scene unit is assumed to be one metre; align Y up and scale the scan before analysis. The fixed chase camera does not collide with walls. There is no jump.
+**WASD / arrows** move along world X/Z (W = −Z, D = +X). **Space** jumps when grounded, **R / Respawn** resets, and **Esc / Back to Editor** restores the editor camera. One scene unit is assumed to be one metre; align Y up and scale the scan before analysis. The fixed chase camera does not collide with walls.
 
 ### Connected regions and slope
 

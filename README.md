@@ -153,11 +153,12 @@ Exakte Kontaktregeln, Reihenfolge und Validierung: [Gameplay-Referenz](docs/TECH
 | Editor | Move / Rotate / Scale | Gewähltes Objekt bearbeiten |
 | Editor | Focus / Ground / Reset | Kamera fokussieren, Objekt absetzen oder Import-Transform wiederherstellen |
 | Walk / Game Test | WASD oder Pfeiltasten | Auf der X/Z-Ebene bewegen |
+| Walk / Game Test | Leertaste | Vom Boden abspringen |
 | Walk / Game Test | R / Respawn | Zum Start zurückkehren; im Game Test auch den Lauf zurücksetzen |
 | Walk / Game Test | Esc / Back to Editor | Zur Bearbeitung zurückkehren |
 | Physics Test | Objekt anklicken und ziehen | Dynamisches Objekt bewegen und loslassen |
 
-Walk Test und Game Test haben derzeit keine Sprungfunktion. Gameplay-Bearbeitung ist während eines Tests gesperrt.
+Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 ## Projekte speichern
 

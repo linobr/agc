@@ -29,6 +29,13 @@ async function verifyGame(gameURL, offline) {
   assert.equal(await page.getByRole('button', { name: 'Back to Editor' }).count(), 0);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1');
+  await page.waitForFunction(() => document.querySelector('#walkTelemetry').textContent.includes('grounded'));
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => {
+    const height = document.querySelector('#walkTelemetry').textContent.match(/^Player: [^,]+, ([^,]+), /)?.[1];
+    return Number(height) > 0.35;
+  });
+  await page.waitForFunction(() => document.querySelector('#walkTelemetry').textContent.includes('grounded'));
   await page.keyboard.down('w');
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1');
   await page.keyboard.up('w');
@@ -76,7 +83,7 @@ try {
   });
   await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
   await verifyGame(`http://127.0.0.1:${host.address().port}/index.html`, false);
-  console.log('ZIP integrity verified. The game finished and restarted offline from disk, from a standalone hosted ZIP and at the production example URL.');
+  console.log('ZIP integrity verified. Jump, finish and restart passed offline from disk, from a standalone hosted ZIP and at the production example URL.');
 } finally {
   await browser.close();
   host?.close();
