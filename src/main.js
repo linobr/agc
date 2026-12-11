@@ -1211,9 +1211,11 @@ function startWalk(withGame = false) {
   $("walkBtn").textContent = 'Back to Editor'; $("walkRespawn").hidden = false;
   $("sceneStatus").textContent = withGame ? 'GAME TEST' : 'WALK TEST';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = true;
+  canvas.focus({ preventScroll: true });
 }
 function stopWalk() {
   if (!walkPlayer) return;
+  const returnFocus = viewport.contains(document.activeElement) && (gameSession ? $('gameBtn') : $('walkBtn'));
   walkPlayer = null; walkKeys.clear(); gameSession = null;
   gameplayEditor.lock(false); gameplayEditor.sync();
   $('gameBtn').disabled = false; $('gameHud').hidden = true; $('gameWin').hidden = true;
@@ -1225,6 +1227,7 @@ function stopWalk() {
   $("sceneStatus").textContent = 'EDITOR MODE';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = false;
   select(selected); setTool(tool);
+  if (returnFocus) returnFocus.focus({ preventScroll: true });
 }
 function updateWalk(dt) {
   if (!walkPlayer) return;
@@ -1234,7 +1237,7 @@ function updateWalk(dt) {
   const length = Math.hypot(x,z) || 1; x/=length; z/=length;
   walkAccumulator += dt;
   while (walkAccumulator >= 1/120) {
-    walkPlayer.step(1/120,x,z); walkAccumulator -= 1/120;
+    walkPlayer.step(1/120,x,z,walkKeys.delete('jump')); walkAccumulator -= 1/120;
     if (gameSession) {
       if (gameRespawnVersion !== walkPlayer.respawnVersion) { gameSession.restart(); gameRespawnVersion = walkPlayer.respawnVersion; }
       gameSession.tick(walkPlayer.position);
@@ -1270,6 +1273,7 @@ function respawnWalk() {
   gameRespawnVersion = walkPlayer.respawnVersion;
   if (gameSession) { gameSession.restart(); gameplayEditor.sync(gameSession); $('gameWin').hidden = true; updateGameHud(); }
   updateWalk(0);
+  canvas.focus({ preventScroll: true });
 }
 $('walkRespawn').onclick = respawnWalk;
 for (const id of ['walkSurfaces','walkColliders','walkMarkers']) $(id).onchange = showWalkHelpers;
@@ -1283,6 +1287,13 @@ function sceneShortcut(event) {
 window.addEventListener('keydown', e => {
   if (!walkPlayer) return;
   const k = sceneShortcut(e);
+  if (k === ' ') {
+    if (gameSession?.won || (e.target instanceof Element && e.target.closest('button, summary'))) return;
+    e.preventDefault();
+    // A quick tap can end before the next physics step consumes it.
+    if (!e.repeat) walkKeys.add('jump');
+    return;
+  }
   if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) { e.preventDefault(); walkKeys.add(k); }
   if (k==='r') respawnWalk();
   if (k==='escape' && !offlineGame) stopWalk();
@@ -1439,14 +1450,12 @@ async function prepareOfflineGame() {
       throw new Error($("projectStatus").textContent);
     }
     if (!walkData?.spawn) throw new Error("The game has no valid spawn.");
-    status.textContent = "Use WASD or the arrow keys to move. Press R to restart.";
+    status.textContent = "Use WASD or the arrow keys to move, Space to jump, and R to restart.";
     start.disabled = false;
     start.onclick = () => {
       startWalk(true);
       if (!gameSession) return;
       $("offlineGameIntro").hidden = true;
-      canvas.tabIndex = -1;
-      canvas.focus();
     };
   } catch (error) {
     status.textContent = `Could not open this game. ${error.message}`;

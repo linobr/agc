@@ -69,6 +69,35 @@ test('step-up refuses low headroom and cannot ascend while airborne', () => {
   airborne.step(1/120,1,0); expect(airborne.climb).toBeNull();
 });
 
+test('jump requires ground, stops at a low ceiling, and lands again', () => {
+  for (const withCeiling of [false, true]) {
+    const entries = scanEntries(floorMesh());
+    if (withCeiling) {
+      const ceiling = new THREE.Mesh(new THREE.BoxGeometry(8, 0.1, 8));
+      ceiling.position.y = 2.3;
+      entries[0].root.add(ceiling);
+    }
+    const data = analyzeWalk(entries);
+    data.spawn = new THREE.Vector3(0, 0.04, 0);
+    const player = new WalkPlayer(data);
+    const dt = 1 / 120;
+    for (let i = 0; i < 60; i++) player.step(dt);
+    expect(player.grounded).toBe(true);
+
+    player.step(dt, 0, 0, true);
+    expect(player.grounded).toBe(false);
+    let peak = player.position.y;
+    for (let i = 0; i < 119; i++) {
+      player.step(dt, 0, 0, i === 9);
+      peak = Math.max(peak, player.position.y);
+    }
+    expect(peak).toBeGreaterThan(withCeiling ? 0.4 : 0.8);
+    expect(peak).toBeLessThan(withCeiling ? 0.46 : 0.9);
+    expect(player.grounded).toBe(true);
+    expect(player.position.y).toBeCloseTo(0, 2);
+  }
+});
+
 test('10k, 50k and 100k synthetic triangles retain one region with measured bounded structures', () => {
   test.setTimeout(120000);
   for(const count of [10000,50000,100000]) {

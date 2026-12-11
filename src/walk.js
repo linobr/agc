@@ -5,6 +5,7 @@ import { buildRegions } from './walk-regions.js';
 // Hard budgets: never silently drop collision triangles. Units are metres.
 export const LIMITS = { triangles: 100000, references: 500000, perCell: 4000, cell: 2 };
 const radius = 0.3;
+const jumpSpeed = 4.2;
 const offsets = [0.3, 0.6, 0.9, 1.2, 1.5];
 const key = (x, y, z) => `${x},${y},${z}`;
 function cells(box, visit) {
@@ -129,7 +130,12 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
 export class WalkPlayer {
   constructor(data) { this.data=data; this.position=data.spawn.clone(); this.velocity=new THREE.Vector3(); this.grounded=false; this.respawn(); }
   respawn() { this.respawnVersion = (this.respawnVersion || 0) + 1; this.position.copy(this.data.spawn).y += 0.35; this.velocity.set(0,0,0); this.grounded=false; this.climb=null; }
-  step(dt, x=0, z=0) {
+  step(dt, x=0, z=0, jump=false) {
+    if (jump && this.grounded) {
+      this.climb = null;
+      this.grounded = false;
+      this.velocity.y = jumpSpeed;
+    }
     const moving = Math.hypot(x,z)>0;
     // Probe across the capsule radius, but never move horizontally farther than speed*dt.
     // A step is a bounded, clearance-checked lift over several frames, not a position snap.

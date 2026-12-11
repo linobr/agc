@@ -85,7 +85,7 @@
             </div>
           </div>
           <div id="viewport" class="viewport" aria-label="3D scene viewport">
-            <canvas id="sceneCanvas"></canvas>
+            <canvas id="sceneCanvas" tabindex="-1" aria-label="3D scene"></canvas>
             <div class="viewport-vignette"></div>
             <div id="emptyState" class="empty-state">
               <div class="empty-kicker">
@@ -417,7 +417,7 @@
               <label class="walk-toggle"><input id="walkSurfaces" type="checkbox" /> Show Walkable</label>
               <label class="walk-toggle"><input id="walkColliders" type="checkbox" /> Show Collision</label>
               <label class="walk-toggle"><input id="walkMarkers" type="checkbox" checked /> Show Spawn / Player</label>
-              <p class="fine-print">WASD / arrows: move · R: respawn · Esc: editor. World axes: W = −Z, D = +X. Units assumed metres. Small steps use the configured height. No jump. Spawn and walk settings are saved in the project.</p>
+              <p class="fine-print">WASD / arrows: move · Space: jump · R: respawn · Esc: editor. World axes: W = −Z, D = +X. Units assumed metres. Small steps use the configured height. Spawn and walk settings are saved in the project.</p>
               <label><input id="performanceToggle" type="checkbox"> Performance HUD</label>
               <output id="walkTelemetry" class="fine-print"></output>
             </section>
@@ -459,7 +459,7 @@
             </li>
             <li>
               <b>Walk Test</b> checks surfaces and spawn. Move with WASD or
-              arrow keys, use R to respawn, and press Esc to return.
+              arrow keys, jump with Space, use R to respawn, and press Esc to return.
             </li>
             <li>
               <b>Game Test</b> previews your goals, collectibles and triggers.
