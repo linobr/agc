@@ -1504,7 +1504,7 @@ function stopWalk() {
   if (returnFocus) returnFocus.focus({ preventScroll: true });
 }
 function updateWalk(dt) {
-  if (!walkPlayer || $('replaceDialog').open || gameSession?.won) return;
+  if (!walkPlayer || $('replaceDialog').open || $('aiDialog').open || gameSession?.won) return;
   let x = moving('d', 'arrowright') - moving('a', 'arrowleft');
   let z = moving('s', 'arrowdown') - moving('w', 'arrowup');
   const length = Math.hypot(x,z) || 1; x/=length; z/=length;
@@ -1570,7 +1570,7 @@ $('walkRespawn').onclick = respawnWalk;
 for (const id of ['walkSurfaces','walkColliders','walkMarkers']) $(id).onchange = showWalkHelpers;
 for (const id of ['walkSlope','walkArea','walkStep']) $(id).onchange = rebuildWalk;
 function sceneShortcut(event) {
-  if (helpDialog.open || $('replaceDialog').open || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return null;
+  if (document.querySelector('dialog[open]') || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return null;
   const target = event.target;
   if (target instanceof Element && (target.matches('input, textarea, select') || target.isContentEditable)) return null;
   return event.key.toLowerCase();

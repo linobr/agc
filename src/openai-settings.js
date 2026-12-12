@@ -1,0 +1,164 @@
+import { unsupported, validKey } from './prompt-plan.mjs';
+
+const $ = id => document.getElementById(id);
+const endpoint = import.meta.env.BASE_URL + 'api/openai';
+const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) && window === window.top;
+const dismissed = 'agc.openai.dismissed';
+const options = { mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store' };
+
+function post(body, signal, keepalive = false) {
+  if (!local) throw new Error('OpenAI requires AGC Local.');
+  return fetch(endpoint, {
+    ...options, method: 'POST', signal, keepalive,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+}
+
+// No login state or credentials in browser storage, projects or game exports.
+export function initOpenAiSettings(onChange) {
+  const dialog = $('aiDialog'), key = $('aiKey'), file = $('aiFile'), enable = $('aiEnable');
+  const settings = $('aiSettings'), welcome = $('aiWelcome'), error = $('aiError');
+  let token = null, generation = 0;
+  try { welcome.hidden = localStorage.getItem(dismissed) === '1'; } catch { welcome.hidden = false; }
+  function skip() {
+    welcome.hidden = true;
+    try { localStorage.setItem(dismissed, '1'); } catch { /* Private browsing. */ }
+  }
+  function showError(text = '') {
+    error.textContent = text;
+    error.hidden = !text;
+  }
+  function clear() {
+    generation++;
+    key.value = file.value = '';
+    key.disabled = true;
+    showError();
+  }
+  function close() {
+    clear();
+    dialog.close();
+  }
+  function render() {
+    const active = !!token;
+    settings.textContent = active ? 'OpenAI' : 'AI';
+    settings.title = active ? 'OpenAI enabled · AI settings' : 'AI settings';
+    settings.classList.toggle('connected', active);
+    $('aiTitle').textContent = active ? 'OpenAI is on' : 'Use OpenAI';
+    $('aiActive').hidden = $('aiDisconnect').hidden = $('aiDone').hidden = !active;
+    $('aiImport').hidden = enable.hidden = $('aiDownload').hidden = true;
+    $('aiLater').hidden = active;
+  }
+  async function open() {
+    if (dialog.open) return;
+    clear();
+    render();
+    dialog.showModal();
+    if (token) return $('aiDone').focus();
+    if (!local) {
+      $('aiDownload').hidden = false;
+      return;
+    }
+    const version = generation;
+    try {
+      const res = await fetch(endpoint, { ...options, signal: AbortSignal.timeout(4000) });
+      if (!res.ok || (await res.json()).available !== true) throw new Error();
+      if (generation !== version || !dialog.open) return;
+      $('aiImport').hidden = enable.hidden = false;
+      key.disabled = enable.disabled = $('aiChoose').disabled = false;
+      key.focus();
+    } catch {
+      if (generation === version) showError('Local AI service unavailable. Start AGC Local and try again.');
+    }
+  }
+  function revoke(id) {
+    if (id) post({ token: id, disconnect: true }, AbortSignal.timeout(3000), true).catch(() => {});
+  }
+  function disconnect() {
+    close();
+    if (!token) return;
+    revoke(token);
+    token = null;
+    render();
+    onChange();
+  }
+  enable.onclick = async () => {
+    if (key.disabled) return;
+    if (!validKey(key.value.trim())) {
+      showError('Paste one OpenAI project key starting with sk- or import a plain text file.');
+      key.select();
+      return;
+    }
+    const version = ++generation;
+    key.disabled = enable.disabled = $('aiChoose').disabled = true;
+    showError();
+    try {
+      const request = post({ key: key.value.trim() }, AbortSignal.timeout(5000));
+      key.value = '';
+      const res = await request;
+      const id = res.ok && (await res.json()).token;
+      if (!id || typeof id !== 'string') throw new Error();
+      if (generation !== version || !dialog.open) return revoke(id);
+      token = id;
+      close();
+      skip();
+      render();
+      onChange();
+    } catch {
+      if (generation !== version) return;
+      key.disabled = enable.disabled = $('aiChoose').disabled = false;
+      showError('Could not start a session. Check your local server and try again.');
+    }
+  };
+  $('aiChoose').onclick = () => file.click();
+  file.onchange = async () => {
+    const selected = file.files[0];
+    file.value = '';
+    if (!selected || key.disabled) return;
+    const version = ++generation;
+    key.value = '';
+    try {
+      if (selected.size > 1024 || !/\.txt$/i.test(selected.name)) throw new Error();
+      const value = (await selected.text()).trim();
+      if (generation !== version) return;
+      if (!validKey(value)) throw new Error();
+      key.value = value;
+      showError();
+      enable.focus();
+    } catch {
+      if (generation === version) showError('Choose a .txt file under 1 KB containing only your API key.');
+    }
+  };
+  key.oninput = () => { generation++; showError(); };
+  key.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) enable.click(); };
+  dialog.oncancel = clear;
+  $('aiClose').onclick = $('aiDone').onclick = close;
+  $('aiSetup').onclick = settings.onclick = $('promptMode').onclick = open;
+  $('aiLater').onclick = () => { close(); skip(); };
+  $('aiSkip').onclick = () => { skip(); settings.focus(); };
+  $('aiDisconnect').onclick = disconnect;
+  window.addEventListener('pagehide', disconnect);
+
+  async function plan(prompt, signal) {
+    const id = token;
+    let res, data;
+    try {
+      res = await post({ token: id, prompt }, signal);
+      data = await res.json();
+    } catch { throw new Error('Local AI service unavailable. Check your connection and try again.'); }
+    if (signal.aborted || token !== id) throw new Error('Preview cancelled.');
+    if (res.ok && data?.plan) return { plan: data.plan, source: 'OpenAI' };
+    if (res.status === 401) {
+      token = null;
+      render();
+      onChange(data?.error === 'key' ? 'OpenAI rejected this API key. Open AI settings to enter a new key.'
+        : 'OpenAI session expired. Reconnect in AI settings.');
+    }
+    if (res.status === 422) throw new Error(unsupported);
+    if (res.status === 403) throw new Error('Check API key permissions and GPT-6 Luna access in your OpenAI project.');
+    if (res.status === 429) throw new Error(data?.error === 'quota'
+      ? 'Check your OpenAI API credits and spending limit.' : 'OpenAI is busy. Wait and try again.');
+    if (res.status === 504) throw new Error('OpenAI timed out. Try a shorter prompt.');
+    throw new Error('OpenAI is unavailable. Retry or disconnect in AI settings to use local commands.');
+  }
+  return { get active() { return !!token; }, plan };
+}

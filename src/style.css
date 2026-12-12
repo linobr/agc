@@ -399,7 +399,7 @@ button {
   .empty-kicker, #previewCaption { display: none; }
   .empty-state h1 { font-size: clamp(27px, 7.4cqw, 35px); margin: 0.3em 0; }
   .empty-state h1 br { display: none; }
-  .empty-state h1 span::before { content: " "; }
+  .empty-state h1 span { margin-inline-start: .2em; }
   .empty-state p { font-size: 13px; line-height: 1.4; margin: 0 auto 12px; }
   .intro-actions { justify-content: center; }
   .intro-copy small { margin-top: 10px; font-size: 11px; }
@@ -1549,4 +1549,45 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
   position: absolute; top: 14px; left: 14px; padding: 8px 12px; font-size: 12px; font-weight: 600;
   color: white; background: #165444; border: 1px solid #76ae98; border-radius: 8px;
   box-shadow: 0 3px 9px #1123181c;
+}
+
+/* Optional, per-tab OpenAI setup */
+#aiWelcome {
+  display: inline-flex; align-items: center; gap: 10px; margin-top: 20px; pointer-events: auto;
+  border-top: 1px solid #cbded1; padding-top: 10px; color: #526e61; font-size: 12px;
+}
+#aiWelcome button { padding: 5px 0; background: none; border: 0; color: #165e45; }
+#aiSetup { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+#aiSkip { margin-left: 8px; }
+#aiWelcome button:hover, #aiSkip { text-decoration: underline; text-underline-offset: 3px; }
+#aiSettings { width: auto; min-width: 30px; font-weight: 700; font-size: 12px; color: #205b45; }
+#aiSettings.connected { background: #e2f6ea; border-color: #a6d3ba; }
+#promptMode { border: 1px solid transparent; border-radius: 6px; }
+#promptMode::after { content: ' ▾'; }
+#promptMode:hover, #aiSettings:hover { border-color: #7eb794; }
+#aiDialog { width: min(420px, calc(100vw - 24px)); color: var(--ink); }
+#aiDialog .dialog { padding: 26px; }
+#aiDialog h2 { margin-bottom: 9px; }
+#aiPrivacy { color: #435a50; font-size: 13px; line-height: 1.55; }
+#aiDialog p, #aiDialog li { font-size: 12px; line-height: 1.5; color: #445e52; }
+#aiDialog a:not(.primary-button) { color: #14674e; text-underline-offset: 3px; }
+#aiDialog .primary-button { display: inline-block; text-decoration: none; }
+.ai-key-label, .ai-key-row, .ai-actions { display: flex; align-items: center; gap: 8px; }
+.ai-key-label { margin: 20px 0 7px; justify-content: space-between; font-size: 12px; }
+.ai-key-label label { font-weight: 650; }
+.ai-actions { justify-content: flex-end; margin-top: 18px; flex-wrap: wrap; }
+#aiDialog .quiet-button { font-size: 12px; color: #205b45; }
+#aiChoose, #aiKey { border: 1px solid #bfd3c7; border-radius: 7px; height: 38px; }
+#aiKey { min-width: 0; flex: 1; font-size: 16px; padding: 0 10px; }
+#aiDialog #aiError { color: #824109; background: #fff0d5; }
+#aiDialog #aiDisconnect { color: #963c2d; margin-right: auto; }
+@container scene (max-width: 600px) or (max-height: 460px) {
+  #aiWelcome { margin-top: 8px; padding-top: 4px; font-size: 11px; }
+}
+@media (max-width: 370px) {
+  .top-actions .quiet-button .icon { display: none; }
+  .top-actions .quiet-button { padding-inline: 6px; }
+}
+@container scene (max-height: 420px) {
+  .empty-state:has(#aiWelcome:not([hidden])) .intro-copy small { display: none; }
 }

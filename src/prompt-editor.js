@@ -1,3 +1,5 @@
+import { initOpenAiSettings } from './openai-settings.js';
+import { containsKey } from './prompt-plan.mjs';
 import { commandPlan, proposeGame } from './game-prompt.js';
 
 const $ = id => document.getElementById(id);
@@ -32,6 +34,20 @@ export function initPromptEditor({ read, write, busy, display }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
   let pending = null, proposal = null, previous = null, availability = null, shown = null;
+  const help = $('promptHelp'), defaultHelp = help.textContent;
+  let apple = false;
+  const openAi = initOpenAiSettings(reason => {
+    discard();
+    updateMode();
+    refresh();
+    if (reason) message(reason, true);
+  });
+  function updateMode() {
+    $('promptMode').textContent = openAi.active ? 'OpenAI' : apple ? 'On-device AI' : 'Commands';
+    help.textContent = openAi.active
+      ? 'Preview changes sends your text to OpenAI using your API credits. Your scan stays here.'
+      : apple ? 'German or English. Only your text goes to the local model on this Mac.' : defaultHelp;
+  }
   const snapshot = () => {
     const { walk, definitions, route } = read();
     return { walk, key: JSON.stringify([walk?.spawn, definitions, route]) };
@@ -53,12 +69,11 @@ export function initPromptEditor({ read, write, busy, display }) {
   }
   function refresh(playing = false) {
     if (playing && (proposal || pending)) discard('Preview closed. Your game is unchanged.');
-    if (!availability && !$('promptPanel').hidden) {
+    if (!openAi.active && !availability && !$('promptPanel').hidden) {
       availability = localModelAvailable();
       availability.then(enabled => {
-        if (!enabled) return;
-        $('promptMode').textContent = 'On-device AI';
-        $('promptHelp').textContent = 'German or English. Only your text goes to the local model on this Mac.';
+        apple = enabled;
+        updateMode();
       });
     }
     if (previous && !current(previous)) {
@@ -86,7 +101,14 @@ export function initPromptEditor({ read, write, busy, display }) {
     discard();
     refresh();
   }
-  input.oninput = () => { discard(); refresh(); };
+  input.oninput = () => {
+    discard();
+    if (containsKey(input.value)) {
+      input.value = '';
+      message('That looks like an API key. Enter it only in AI settings in AGC Local.', true);
+    }
+    refresh();
+  };
   for (const button of document.querySelectorAll('[data-prompt]')) button.onclick = () => {
     input.value = button.dataset.prompt;
     input.oninput();
@@ -100,14 +122,17 @@ export function initPromptEditor({ read, write, busy, display }) {
   preview.onclick = async () => {
     const text = input.value.trim();
     if (busy() || pending || !text || text.length > 400) return;
+    if (containsKey(text)) return input.oninput();
     const request = pending = { ...snapshot(), controller: new AbortController() };
     const timer = setTimeout(() => request.controller.abort(), 45000);
-    message('Checking your idea against the map…');
+    message(openAi.active ? 'Asking OpenAI for a game edit…' : 'Checking your idea against the map…');
     refresh();
     try {
-      const useModel = await availability;
+      const useModel = !openAi.active && await availability;
       if (pending !== request) return;
-      const { plan, source } = await readPlan(text, useModel, request.controller.signal);
+      const { plan, source } = openAi.active
+        ? await openAi.plan(text, request.controller.signal)
+        : await readPlan(text, useModel, request.controller.signal);
       if (pending !== request) return;
       if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
       proposal = { ...snapshot(), ...proposeGame(plan, read(), text) };

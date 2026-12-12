@@ -66,7 +66,7 @@ Die Aufnahmen zeigen einen früher dokumentierten Prototypstand. Sie sind keine 
 | **Physics Test** | Statische und dynamische Objekte mit vereinfachten Cannon-Kollisionskörpern ausprobieren. |
 | **Projekte** | Einstellungen als `.agc` speichern und mit der ursprünglichen GLB-Datei wieder öffnen. |
 
-Der Scan bleibt im Browser. Die optionale KI läuft auf dem eigenen Mac und erhält nur den eingegebenen Text. Ein exportiertes Spiel enthält eine Kopie des Scans. Teile es nur, wenn du auch die Geometrie und Texturen weitergeben möchtest.
+Der Scan bleibt im Browser. Standardmässig verarbeitet AGC deine Befehle lokal. Wenn du OpenAI aktivierst, geht bei jeder Vorschau dein Prompt an OpenAI. Ein exportiertes Spiel enthält eine Kopie des Scans. Teile es nur, wenn du auch die Geometrie und Texturen weitergeben möchtest.
 
 ## Workflow
 
@@ -145,7 +145,19 @@ Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste vora
 
 ![KI-Vorschau mit drei Kristallen und einer Patrouille auf Pine Island](artifacts/agc-prompt.png)
 
-**On-device AI** nutzt auf unterstützten Macs das lokale Systemmodell von Apple. Starte AGC mit `npm run dev` oder nach dem Build mit `npm run preview`. Dafür müssen das Modell und die Swift-Entwicklerwerkzeuge auf dem Gerät verfügbar sein. Auf statischem Hosting und ohne lokales Modell zeigt **Commands** den regelbasierten Modus an. Probiere die Beispielschaltflächen oder kurze Befehle. Beide Modi bearbeiten Sammelspiele und Gegner. Sie erzeugen weder frei programmierte Spiellogik noch neue 3D-Modelle.
+**On-device AI** nutzt auf unterstützten Macs das lokale Systemmodell von Apple. Starte AGC mit `npm run dev` oder nach dem Build mit `npm run preview`. Dafür müssen das Modell und die Swift-Entwicklerwerkzeuge auf dem Gerät verfügbar sein. Auf statischem Hosting und ohne lokales Modell zeigt **Commands** den regelbasierten Modus an. Probiere die Beispielschaltflächen oder kurze Befehle. Alle drei Modi bearbeiten Sammelspiele und Gegner. Eigene Spiellogik und neue 3D-Modelle können sie bisher nicht erzeugen.
+
+### OpenAI mit eigenem Schlüssel (optional)
+
+1. Wähle **Set up OpenAI** oder überspringe den Schritt mit **Skip**. Über **AI** oben rechts kommst du später wieder zur Einrichtung.
+2. Auf der öffentlichen Website führt **Download AGC Local** zum lokalen Editor. Entpacke das ZIP, starte im entpackten Ordner `node agc.mjs` mit [Node.js 22 oder neuer](https://nodejs.org/) und öffne die angezeigte Adresse. Wer AGC mit `npm run dev` oder `npm run preview` startet, kann diesen Schritt überspringen.
+3. Klicke im lokalen Editor auf **Set up OpenAI**. Füge deinen [eigenen OpenAI-Projektschlüssel](https://platform.openai.com/api-keys) ein oder wähle über **Import .txt** eine kleine Datei, die nur den Schlüssel enthält. Bestätige mit **Use OpenAI**. Halte Schlüsseldateien ausserhalb des Projektordners.
+4. Wähle **Try example → Prompt** und beschreibe dein Spiel. Erst **Preview changes** sendet deinen Text zur Verarbeitung an [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Jede Vorschau kann [API-Guthaben](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) kosten, auch wenn du den Vorschlag verwirfst. Die Abrechnung ist vom ChatGPT-Abo getrennt.
+5. Über **OpenAI → Disconnect** entfernst du den Schlüssel. Auch nach einem Neuladen musst du ihn neu eingeben.
+
+Der lokale Dienst hält den Schlüssel im Arbeitsspeicher. Jeder Tab erhält eine eigene zufällige Sitzungskennung. Nach 30 Minuten ohne Anfrage löscht der Dienst die Sitzung automatisch. AGC merkt sich im Browser nur, ob du die Einführung erledigt hast. Speichere den Schlüssel auch im Passwortmanager nur, wenn du das ausdrücklich möchtest.
+
+Nur der lokale Dienst spricht mit der OpenAI Responses API. Er sendet den Prompt mit festen Anweisungen und einem Antwortformat, ohne Scan, Projektdatei oder bisherigen Chatverlauf. AGC setzt `store: false`. Für die Verarbeitung bei OpenAI gelten die [Hinweise zur API-Datennutzung](https://developers.openai.com/api/docs/guides/your-data). AGC prüft die fünf erlaubten Felder des Vorschlags und berechnet Positionen und Wege auf deinem Gerät. Bei einem Fehler erfolgt kein automatischer weiterer API-Aufruf. Projekt und spielbares ZIP enthalten weder Schlüssel noch Prompt.
 
 ### Selbst gestalten
 
@@ -241,6 +253,8 @@ Die Vorschau liegt normalerweise unter **http://localhost:4173/agc/**. Der [Page
 | `src/starter-game.js`, `src/player-model.js` | Wegprüfung, automatisches Minispiel und Spielfigur |
 | `src/game-prompt.js`, `src/prompt-editor.js` | Spielvorschläge, Vorschau und Rückgängig |
 | `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optionales Sprachmodell auf dem Mac |
+| `src/openai-settings.js`, `scripts/openai-prompt.mjs` | Optionale OpenAI-Sitzung im lokalen Editor |
+| `scripts/portable-editor.js`, `scripts/portable-server.mjs` | Download für den lokalen Editor |
 | `src/enemies.js`, `src/enemy-model.js` | Platzierung, Verhalten und Darstellung der Gegner |
 | `src/project.js` | Projektformat und Validierung |
 | `tests/`, `scripts/` | Regressionstests, Produktionsprüfungen und Benchmarks |

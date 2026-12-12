@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { playableTemplate } from "./scripts/playable-template.js";
+import { portableEditor } from "./scripts/portable-editor.js";
 import { localPrompt } from "./scripts/local-prompt.js";
 
 // GitHub Pages serves static HTML. Keep policy in the production document.
@@ -18,8 +19,8 @@ const contentSecurityPolicy = [
 
 export default defineConfig({
   base: "/agc/",
-  server: { host: "127.0.0.1", strictPort: true },
-  preview: { host: "127.0.0.1", strictPort: true },
+  server: { host: "127.0.0.1", strictPort: true, headers: { "X-Frame-Options": "DENY" } },
+  preview: { host: "127.0.0.1", strictPort: true, headers: { "X-Frame-Options": "DENY" } },
   plugins: [{
     name: "agc-content-security-policy",
     apply: "build",
@@ -31,5 +32,5 @@ export default defineConfig({
         injectTo: "head-prepend",
       }],
     },
-  }, playableTemplate(), localPrompt()],
+  }, playableTemplate(), portableEditor(), localPrompt()],
 });

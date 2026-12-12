@@ -2,9 +2,9 @@ import { createStarterGame } from './starter-game.js';
 import { GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy, findEnemyPosition } from './enemies.js';
 
-const speeds = { slow: 0.65, normal: 1.2, fast: 2.4 };
-const behaviors = { guard: 'stand guard', patrol: 'patrol', chase: 'chase you' };
-const unsupported = 'Try “3 gems and a guard”, “Add a patrol”, “Make all enemies chase me” or “Remove all enemies”.';
+import { speeds, behaviors, unsupported, checkPlan } from './prompt-plan.mjs';
+export { checkPlan };
+
 const words = new Map(Object.entries({
   a: 1, an: 1, ein: 1, eine: 1, einen: 1, eins: 1, one: 1, two: 2, zwei: 2, three: 3, drei: 3,
   four: 4, vier: 4, five: 5, funf: 5, six: 6, sechs: 6, seven: 7, sieben: 7,
@@ -12,7 +12,7 @@ const words = new Map(Object.entries({
 }));
 
 // Static hosting and unsupported Macs have a small, explicit command vocabulary.
-// The same finite plan is used by both the optional model and the command parser.
+// The same finite plan is used by the optional models and the command parser.
 function tokenize(text) {
   return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[a-z]+|-?\d+(?:[.,]\d+)?/g) || [];
 }
@@ -57,19 +57,6 @@ export function commandPlan(text) {
 function checkScope(action, tokens) {
   if (['remove', 'tune'].includes(action) && quantified(tokens))
     throw new Error('This command changes every enemy. Select a single enemy in Gameplay to edit it individually.');
-}
-
-export function checkPlan(plan) {
-  if (!plan || !['create','add','tune','remove'].includes(plan.action) ||
-      Object.keys(plan).length !== 5 || !Object.hasOwn(behaviors, plan.behavior) ||
-      !Object.hasOwn(speeds, plan.pace) || typeof plan.behavior !== 'string' || typeof plan.pace !== 'string')
-    throw new Error(unsupported);
-  const { action, gems, enemies } = plan;
-  if (!Number.isInteger(gems) || gems < 0 || gems > 5 || !Number.isInteger(enemies) || enemies < 0 || enemies > 4)
-    throw new Error('Use 1–5 gems and up to 4 enemies per request.');
-  if ((action === 'create') !== (gems > 0) || (action === 'add' && !enemies) ||
-      (action === 'remove' || action === 'tune') && enemies) throw new Error(unsupported);
-  return plan;
 }
 
 // No generated code, coordinates, IDs or rules are accepted from the model.

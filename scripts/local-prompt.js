@@ -1,46 +1,11 @@
 import { execFile, spawnSync } from "node:child_process";
+import { createOpenAiHandler } from "./openai-prompt.mjs";
+import { isLocalRequest, readJson, validPrompt } from "./loopback.mjs";
 import { release } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("./game-prompt.swift", import.meta.url));
-const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const unsupported = { action: "unsupported", gems: 0, enemies: 0, behavior: "patrol", pace: "normal" };
-const maxBytes = 2048;
-
-function isLocalRequest({ socket, headers, method }) {
-  if (!loopback.has(socket.remoteAddress) || !loopback.has(socket.localAddress)) return false;
-  const port = socket.localPort === (socket.encrypted ? 443 : 80) ? "" : `:${socket.localPort}`;
-  if (!["localhost", "127.0.0.1", "[::1]"].some(name => headers.host === name + port)) return false;
-  const site = headers["sec-fetch-site"];
-  if (site && site !== "same-origin") return false;
-  // Browsers normally omit Origin on same-origin fetch GET requests.
-  if (method === "GET" && headers.origin === undefined) return site === "same-origin";
-  return headers.origin === `${socket.encrypted ? "https" : "http"}://${headers.host}`;
-}
-
-async function readPrompt(req) {
-  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers["content-type"] ?? "")) return 415;
-  if (Number(req.headers["content-length"]) > maxBytes) return 413;
-  const chunks = [];
-  let size = 0;
-  const timer = setTimeout(() => req.destroy(), 5000);
-  try {
-    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-      size += chunk.length;
-      if (size > maxBytes) return 413;
-      chunks.push(chunk);
-    }
-    const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
-    if (typeof body?.prompt !== "string" || Object.keys(body).length !== 1 ||
-        !body.prompt.trim() || [...body.prompt].length > 400 || !body.prompt.isWellFormed()) return 400;
-    return body.prompt.trim();
-  } catch {
-    return 400;
-  } finally {
-    clearTimeout(timer);
-    req.resume();
-  }
-}
 
 // Fixed executable and script. Only the prompt text goes to stdin, never shell
 // arguments, the scan, or application state. Keep Swift diagnostics private.
@@ -75,6 +40,7 @@ function readPlan(output, prompt) {
 }
 
 function install(server) {
+  const openAi = createOpenAiHandler();
   const path = `${server.config.base}api/game-prompt`;
   // The /usr/bin/swift shim can prompt to install developer tools. Avoid that
   // on Macs without a selected toolchain, even for the first availability probe.
@@ -83,6 +49,7 @@ function install(server) {
   let busy = false;
   let availableUntil = 0;
   server.middlewares.use(async (req, res, next) => {
+    if (req.url === server.config.base + "api/openai") return openAi(req, res);
     if (req.url !== path) return next();
     function send(status, data = { available: false }) {
       if (res.destroyed) return;
@@ -94,8 +61,10 @@ function install(server) {
     }
     if (!isLocalRequest(req)) return send(403);
     if (!["GET", "POST"].includes(req.method)) return send(405);
-    const prompt = req.method === "POST" ? await readPrompt(req) : undefined;
-    if (typeof prompt === "number") return send(prompt);
+    const body = req.method === "POST" ? await readJson(req) : undefined;
+    if (typeof body === "number") return send(body);
+    if (body && (Object.keys(body).length !== 1 || !validPrompt(body.prompt))) return send(400);
+    const prompt = body?.prompt.trim();
     const unavailable = () => send(prompt ? 503 : 200);
     if (!supported || res.destroyed) return unavailable();
     if (!prompt && Date.now() < availableUntil) return send(200, { available: true });

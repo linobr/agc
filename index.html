@@ -30,6 +30,7 @@
           <button id="openProjectBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Open Project</button>
           <input id="projectInput" type="file" accept=".agc,.json,application/json" hidden />
           <button id="exportBtn" class="quiet-button" title="Save editor settings as .agc and keep the original GLB to reopen"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Save Project</button>
+          <button id="aiSettings" class="icon-button" aria-label="AI settings" aria-haspopup="dialog" title="AI settings">AI</button>
           <button id="helpBtn" class="icon-button" aria-label="Help" aria-haspopup="dialog">?</button>
         </div>
       </header>
@@ -96,6 +97,11 @@
                   <button id="tryIslandBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Try example</button>
                 </div>
                 <small>Or drop a GLB here · Up to 250 MB</small>
+                <div id="aiWelcome" hidden>
+                  <button id="aiSetup" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="m10 4 2 6 6 2-6 2-2 6-2-6-6-2 6-2Zm9-2v6m-3-3h6"/></svg> Set up OpenAI</button>
+                  <span>Optional</span>
+                  <button id="aiSkip">Skip</button>
+                </div>
               </div>
               <div class="intro-art">
                 <div id="islandPreview" role="img" aria-label="Pine Island, a playable 3D island with a lighthouse and footbridge"></div>
@@ -214,7 +220,7 @@
               <button id="repairBtn" class="quiet-button" hidden></button>
             </section>
             <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
-              <div class="section-title"><label for="gamePrompt">DESCRIBE YOUR GAME</label><span class="type-chip" id="promptMode">Commands</span></div>
+              <div class="section-title"><label for="gamePrompt">DESCRIBE YOUR GAME</label><button class="type-chip" id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button></div>
               <textarea id="gamePrompt" rows="3" maxlength="400" placeholder="Create a game with 3 gems and a patrolling enemy" aria-describedby="promptHelp" spellcheck="false"></textarea>
               <div class="prompt-examples" aria-label="Try a prompt">
                 <button data-prompt="Setze zwei Kristalle und ein Ziel">2 gems</button>
@@ -490,7 +496,7 @@
             </section>
           </div>
           <div class="inspector-footer">
-            <div class="local-lock">Local session · No uploads or autosave</div>
+            <div class="local-lock">Local files · Save your project manually</div>
             <button id="downloadScan" class="file-button" hidden>Download original GLB</button>
             <button id="fileButton" class="file-button">＋ Import GLB</button
             ><input
@@ -502,6 +508,43 @@
           </div>
         </aside>
       </main>
+      <dialog id="aiDialog" class="help-dialog" aria-labelledby="aiTitle">
+        <div class="dialog">
+          <button id="aiClose" class="dialog-close" aria-label="Close AI settings">×</button>
+          <div class="empty-kicker">OPTIONAL · GAME PROMPTS</div>
+          <h2 id="aiTitle">Use OpenAI</h2>
+          <div id="aiPrivacy">Only <b>Preview changes</b> sends your prompt to OpenAI (GPT-6 Luna). Your scan stays here. Usage is billed to your API account.</div>
+          <div id="aiImport" hidden>
+            <div class="ai-key-label">
+              <label for="aiKey">Your OpenAI API key</label>
+              <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Get a key ↗</a>
+            </div>
+            <div class="ai-key-row">
+              <input id="aiKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste key" aria-describedby="aiNote" disabled />
+              <button id="aiChoose" class="quiet-button">Import .txt</button>
+              <input id="aiFile" type="file" accept=".txt,text/plain" hidden />
+            </div>
+            <p id="aiNote">The first preview checks your key. AGC keeps it in memory on this computer for this tab. Reload, disconnect or leave it idle for 30 minutes to end the session.</p>
+          </div>
+          <div id="aiDownload" hidden>
+            <p>Use your own key in the local editor. It runs on your computer and keeps your key off this website.</p>
+            <ol>
+              <li>Download and unzip <b>AGC Local</b>.</li>
+              <li>With <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node.js 22+</a>, run <code>node agc.mjs</code> in that folder.</li>
+              <li>Open the link it prints and choose <b>Set up OpenAI</b>.</li>
+            </ol>
+            <a class="primary-button" href="./agc-local.zip" download>Download AGC Local ↓</a>
+          </div>
+          <p id="aiActive" hidden>Choose <b>Prompt</b> after opening a scene. Your key is removed on disconnect or after 30 minutes of inactivity.</p>
+          <p id="aiError" role="alert" hidden></p>
+          <div class="ai-actions">
+            <button id="aiLater" class="quiet-button">Skip for now</button>
+            <button id="aiEnable" class="primary-button" hidden>Use OpenAI</button>
+            <button id="aiDisconnect" class="quiet-button" hidden>Disconnect</button>
+            <button id="aiDone" class="primary-button" hidden>Done</button>
+          </div>
+        </div>
+      </dialog>
       <dialog id="replaceDialog" class="help-dialog" aria-labelledby="replaceTitle">
         <div class="dialog">
           <h2 id="replaceTitle">Replace the scan?</h2>
@@ -533,7 +576,7 @@
             </li>
             <li>
               <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. For small scans, Fit scan to map scales the scene while keeping the source file unchanged.
-              <br><b>Prompt</b> accepts German or English. Preview a new game, add enemies, change their behaviour or remove them. Apply confirms the preview. Undo is available until the next edit.
+              <br><b>Prompt</b> accepts German or English. Preview a new game, add enemies, change their behaviour or remove them. Apply confirms the preview. Undo is available until the next edit. Choose <b>AI</b> to set up or disconnect your personal OpenAI key in the local editor.
               <br><b>Enemies</b> can patrol an axis, stand guard or chase you. Contact returns you to the start with your gems. Restart resets the entire game.
               <b>Game Test</b> previews your goals, collectibles and triggers.
               <b>Physics Test</b> starts the separate physics test.
