@@ -12,12 +12,17 @@ test('Pine Island opens from the welcome screen with a playable route', async ({
   await expect(page.locator('.inspector')).toBeHidden();
   await expect(page.locator('#gameHudCount')).toHaveText('Collectibles: 0 / 1');
 
+  // Simulation time per frame is capped. Wait for touchdown, then observe
+  // each leg on animation frames so a slow runner can release the key on time.
+  await page.waitForFunction(() => window.agcDebug.walk.player?.grounded);
   await page.keyboard.down('w');
-  try { await expect(page.locator('#gameHudCount')).toHaveText('Collectibles: 1 / 1'); }
-  finally { await page.keyboard.up('w'); }
+  try {
+    await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1');
+  } finally { await page.keyboard.up('w'); }
   await page.keyboard.down('s');
-  try { await expect(page.getByRole('heading', { name: 'Game complete!' })).toBeVisible(); }
-  finally { await page.keyboard.up('s'); }
+  try {
+    await expect(page.getByRole('heading', { name: 'Game complete!' })).toBeVisible({ timeout: 30_000 });
+  } finally { await page.keyboard.up('s'); }
   await page.locator('#gameWinExit').click();
   await expect(page.locator('.inspector')).toBeVisible();
   await expect(page.locator('#exportPlayableBtn')).toBeInViewport();
