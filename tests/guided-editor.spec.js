@@ -36,6 +36,8 @@ test('an imported scan can become a game, win, save, reopen and undo safely', as
   await page.locator('#projectInput').setInputFiles({ name:'saved.agc', mimeType:'application/json', buffer });
   await expect(page.locator('#chooseProjectScan')).toBeVisible();
   await page.locator('#projectScanInput').setInputFiles(roomFile());
+  await expect(page.locator('#unsavedDialog')).toBeVisible();
+  await page.locator('#discardChange').click();
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
   await expect(page.locator('#playState')).toHaveText('Ready to play');
   await expect(page.locator('#undoStarterBtn')).toBeHidden();

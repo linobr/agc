@@ -1,27 +1,92 @@
-import { createStarterGame } from './starter-game.js';
-import { GAME_LIMITS, validateGameplay } from './gameplay.js';
+import { createStarterGame, matchesRoute } from './starter-game.js';
+import { COLLECTIBLE_SHAPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy, findEnemyPosition } from './enemies.js';
-
 import { speeds, behaviors, unsupported, checkPlan } from './prompt-plan.mjs';
 export { checkPlan };
 
 const words = new Map(Object.entries({
-  a: 1, an: 1, ein: 1, eine: 1, einen: 1, eins: 1, one: 1, two: 2, zwei: 2, three: 3, drei: 3,
+  a: 1, an: 1, ein: 1, eine: 1, einen: 1, einer: 1, einem: 1, eins: 1, one: 1, two: 2, zwei: 2, three: 3, drei: 3,
   four: 4, vier: 4, five: 5, funf: 5, six: 6, sechs: 6, seven: 7, sieben: 7,
   eight: 8, acht: 8, nine: 9, neun: 9, ten: 10, zehn: 10, zero: 0, null: 0,
 }));
+const ordinals = ['first','second','third','fourth','fifth','sixth','seventh','eighth'];
+const german = ['erst','zweit','dritt','viert','funft','sechst','siebt','acht'];
+const gem = /^(?:gems?|crystals?|collectibles?|kristall(?:e|en)?|edelstein(?:e|en)?|munzen?|coins?|stars?|stern(?:e|en)?|chests?|(?:schatz)?truhen?)$/;
+const enemy = /^(?:enem(?:y|ies)|guards?|sentr(?:y|ies)|patrols?|chasers?|pursuers?|gegner\w*|wachter\w*|wachen?|feinde?n?|verfolger\w*|patrouillen?)$/;
+const remove = /^(?:remove|delete|clear|entfern\w*|losch\w*|weg)$/;
+const scopeError = 'To change every enemy, say “all enemies”. For one, try “the second enemy” or select it in Gameplay.';
+const oneGroup = 'Use one enemy group per edit. Try “Add a guard”, then “Add two chasers”.';
+const roleOf = noun => /^(guard|sentr|wach)/.test(noun) ? 'guard'
+  : /^(chaser|pursuer|verfolger)/.test(noun) ? 'chase' : /^patro/.test(noun) ? 'patrol' : null;
 
-// Static hosting and unsupported Macs have a small, explicit command vocabulary.
-// The same finite plan is used by the optional models and the command parser.
-function tokenize(text) {
-  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[a-z]+|-?\d+(?:[.,]\d+)?/g) || [];
+function ordinal(token = '') {
+  if (ordinals.includes(token)) return ordinals.indexOf(token) + 1;
+  if (/^\d+(st|nd|rd|th)$/.test(token)) return parseInt(token, 10);
+  return german.indexOf(token.replace(/e[nmrs]?$/, '')) + 1 || null;
 }
-const quantified = tokens => tokens.some(token => words.has(token) || /\d/.test(token));
-export function commandPlan(text) {
-  const tokens = tokenize(text);
+
+// Both the command parser and model proposals must pass the same language guards.
+function inspect(text) {
+  const tokens = text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/['’]/g, '').replace(/ß/g, 'ss')
+    .match(/-?\d+(?:[.,]\d+)?(?:st|nd|rd|th)?|[a-z]+/g) || [];
   const has = expression => tokens.some(word => expression.test(word));
-  const gem = /^(?:gems?|crystals?|collectibles?|kristall(?:e|en)?|edelstein(?:e|en)?|munzen?|coins?)$/;
-  const enemy = /^(?:enem(?:y|ies)|guards?|sentr(?:y|ies)|patrols?|gegner\w*|wachter\w*|wachen?|feinde?n?|verfolger\w*|patrouillen?)$/;
+  const removes = has(remove);
+  const adds = has(/^(?:add\w*|extra|another|additional|noch|fug\w*|hinzu\w*|weitere\w*|zusatzlich\w*|erganz\w*)$/) ||
+    has(gem) && has(/^more$/);
+  const tunes = has(/^(?:change|set|switch|tune|make|mach\w*|ander\w*|stell\w*|soll\w*|let|lass\w*|speed|slow|beschleunig\w*)$/);
+  if (has(/^(?:nicht|nie|not|dont|doesnt|kein\w*|no|never|without|ohne|except|excluding|ausser|weder|avoid|keinesfalls)$/))
+    throw new Error(unsupported);
+  const pickups = tokens.filter(word => gem.test(word));
+  if (pickups.length > 1) throw new Error('Request one type of collectible at a time.');
+  const shape = /^(?:munz|coin)/.test(pickups[0]) ? 'coin'
+    : /^(?:star|stern)/.test(pickups[0]) ? 'star' : /(?:chest|truhe)/.test(pickups[0]) ? 'chest' : null;
+  if (shape && has(/^(?:near|beside|next|behind|above|below|neben|hinter|vor|unter|uber|bei|eingang|entrance)$/))
+    throw new Error('Use Gameplay to position collectibles manually. Prompts place them on the route.');
+  const nouns = tokens.filter(word => enemy.test(word));
+  if (nouns.length > 1 && !(nouns.length === 2 && tunes && !adds && !removes &&
+      !has(/^(?:and|und|plus|with|mit)$/) && /^(?:guard|patrol)$/.test(nouns[1]))) throw new Error(oneGroup);
+  if (removes && (adds || has(gem) || !has(enemy))) throw new Error(unsupported);
+  const pace = has(/^(?:slow\w*|langsam\w*)$/) ? 'slow'
+    : has(/^(?:fast\w*|quick\w*|schnell\w*|beschleunig\w*)$/) || has(/^speed$/) && has(/^up$/) ? 'fast'
+    : has(/^normal\w*$/) ? 'normal' : null;
+  return { tokens, has, removes, adds, tunes, pace, noun: nouns[0], shape };
+}
+
+// Resolve references in the editor. No names, IDs, positions or scene data
+// are sent to the model. Never widen an unclear target into a bulk edit.
+function scope(intent, action) {
+  const { tokens, has, noun, removes } = intent;
+  if (!noun || (action === 'remove') !== removes || has(gem) ||
+      has(/^(?:left\w*|right\w*|link\w*|recht\w*|near\w*|nah\w*|closest|last|letzt\w*|selected|ausgewahlt\w*|other|bis|but|aber|in|am|im|mit|bei|on|at|by|inside|around|except|vor|hinter|neben|behind)$/))
+    throw new Error(scopeError);
+  const i = tokens.indexOf(noun);
+  const before = tokens[i - 1], after = tokens[i + 1];
+  if (ordinal(before) && /^\d+$/.test(after)) throw new Error(scopeError);
+  const index = ordinal(before) ?? (/^\d+$/.test(after) ? Number(after) : null);
+  const role = roleOf(noun);
+  const all = /^(?:alle[nmrs]?|all|every|samtliche[nmrs]?)$/.test(before) ||
+    before === 'the' && tokens[i - 2] === 'all' ||
+    action === 'tune' && (noun === 'enemies' && (!before || /^(?:the|make|let|set|change|speed|up|slow|down)$/.test(before)) ||
+      noun === 'gegner' && (before === 'die' || before === 'der' && has(/^geschwindigkeit$/)));
+  const singular = /^(?:the|den)$/.test(before) && /^(?:enemy|gegner|feind)$/.test(noun);
+  if (tokens.some((word, j) => words.has(word) ||
+      ((/\d/.test(word) || ordinal(word)) && !(index && (j === i - 1 || j === i + 1)))) ||
+      (index !== null && (!index || all)) || (!index && !role && !all && !singular)) throw new Error(scopeError);
+  if (action === 'remove' && tokens.some(word => word !== noun && !remove.test(word) &&
+      !/^(?:please|bitte|all|every|alle[nmrs]?|samtliche[nmrs]?|the|den|die|der|das|nur|only|ich|mochte|will|loschen|du|kannst|can|you)$/.test(word)
+      && !ordinal(word) && !/^\d+$/.test(word))) throw new Error(scopeError);
+  return { index, role, all };
+}
+
+function behaviorFor(tokens) {
+  return tokens.some(t => /^(?:chase\w*|chasing|pursu\w*|folg\w*|verfolg\w*|jag\w*)$/.test(t)) ? 'chase'
+    : tokens.some(t => /^(?:guards?|stationary|still|wachter\w*|wache\w*|steh\w*)$/.test(t)) ? 'guard'
+    : tokens.some(t => /^patro/.test(t)) ? 'patrol' : null;
+}
+
+export function commandPlan(text) {
+  const intent = inspect(text);
+  const { tokens, has, removes, adds, tunes, pace, noun } = intent;
   const count = type => {
     const i = tokens.findIndex(word => type.test(word));
     if (i < 0) return 0;
@@ -33,80 +98,131 @@ export function commandPlan(text) {
     }
     return 1;
   };
-  const removes = has(/^(?:remove|delete|clear|entfern\w*|losch\w*|weg)$/);
-  const tunes = has(/^(?:change|set|switch|tune|make|mach\w*|ander\w*|stell\w*|soll\w*|let|lass\w*)$/);
-  const behavior = has(/^(?:chase\w*|chasing|pursu\w*|folg\w*|verfolg\w*|jag\w*)$/) ? 'chase'
-    : has(/^(?:guards?|stationary|still|wachter\w*|wache\w*|steh\w*)$/) ? 'guard' : 'patrol';
-  const pace = has(/^(?:slow\w*|langsam\w*)$/) ? 'slow' : has(/^(?:fast\w*|quick\w*|schnell\w*)$/) ? 'fast' : 'normal';
   const newGame = has(/^(?:spiel|game|runde)$/) && has(/^(?:create|build|make|new|design|erstell\w*|mach\w*|bau\w*|neu\w*)$/);
   let gems = count(gem), enemies = count(enemy);
-  if (has(/^(?:nicht|not|kein\w*|no|never|without|ohne)$/) || removes && (has(gem) || !has(enemy)))
-    throw new Error(unsupported);
   if (newGame && !has(gem)) gems = enemies ? 1 : 3;
-  if (has(gem) && !gems || has(enemy) && !enemies) throw new Error('Use 1–5 gems and 1–4 enemies per request.');
-  const adding = has(/^(?:add|create|place|fug\w*|setz\w*|erstell\w*)$/)
-    || quantified(tokens) && has(/^(?:make|mach\w*|lass\w*)$/);
+  if (has(gem) && !gems || noun && !enemies) throw new Error('Use 1–5 gems and 1–4 enemies per request.');
+  const adding = adds || has(/^(?:create|place|setz\w*|erstell\w*)$/) ||
+    tokens.slice(0, tokens.indexOf(noun)).some(t => words.has(t) || /^\d+$/.test(t));
   const action = removes ? 'remove' : gems ? 'create'
-    : enemies ? (tunes && !adding ? 'tune' : 'add') : 'unsupported';
-  if (action === 'remove' || action === 'tune') checkScope(action, tokens);
-  if (action === 'remove' || action === 'tune') enemies = 0;
-  return { action, gems, enemies, behavior, pace };
+    : enemies ? ((tunes || pace) && !adding ? 'tune' : 'add') : 'unsupported';
+  if (action === 'remove' || action === 'tune') {
+    scope(intent, action);
+    enemies = 0;
+  }
+  const behavior = behaviorFor(action === 'tune' ? tokens.filter(t => t !== noun) : tokens);
+  const editing = action === 'tune';
+  return { action, gems, enemies, behavior: behavior || (editing ? 'keep' : 'patrol'), pace: pace || (editing ? 'keep' : 'normal') };
 }
 
-// A request about an individual enemy must never become a bulk edit.
-function checkScope(action, tokens) {
-  if (['remove', 'tune'].includes(action) && quantified(tokens))
-    throw new Error('This command changes every enemy. Select a single enemy in Gameplay to edit it individually.');
+// Precise follow-up edits are local even if a provider is enabled.
+export function localEditPlan(text, state) {
+  const intent = inspect(text);
+  if (intent.shape) return commandPlan(text);
+  if (intent.removes || intent.adds && intent.has(gem) && state.definitions.length ||
+      intent.noun && !intent.adds && !intent.has(gem) && (intent.tunes || intent.pace)) {
+    const plan = commandPlan(text);
+    if (plan.action === 'remove' || plan.action === 'tune' && (plan.behavior !== 'keep' || plan.pace !== 'keep') ||
+        intent.adds && intent.has(gem)) return plan;
+  }
+  return null;
+}
+
+// Extend only a compatible generated round trip. Retain every previous object,
+// including IDs, rules, custom names, and the old pickup positions.
+function extendRoute(state, definitions, count) {
+  const first = definitions.filter(o => o.type === 'collectible').length;
+  const help = 'Cannot extend this route safely. Add a collectible in Gameplay or create a new game with up to five gems.';
+  const game = createStarterGame(state.walk, first + count, state);
+  if (!game) throw new Error(help);
+  const added = game.definitions.filter(o => o.type === 'collectible').slice(first);
+  if (!matchesRoute(game.route, state.walk.spawn, [...definitions, ...added])) throw new Error(help);
+  definitions.push(...added);
+  return game.route;
+}
+
+function editEnemies(plan, intent, definitions, { role, index, all }) {
+  const existing = definitions.filter(o => o.type === 'enemy');
+  const candidates = existing.filter(o => !role || o.behavior === role);
+  const targets = index ? candidates.slice(index - 1, index) : candidates;
+  if (!existing.length) throw new Error('This game has no enemies yet. Try “Add a patrolling enemy”.');
+  if (!targets.length) throw new Error('No matching enemy. Check the list in Gameplay.');
+  if (!all && targets.length !== 1) throw new Error(scopeError);
+  const label = targets.length === 1 ? targets[0].name : 'all matching enemies (' + targets.length + ')';
+  if (plan.action === 'remove') {
+    if (definitions.some(o => o.rules.some(rule => targets.some(e => e.id === rule.action.targetId))))
+      throw new Error('A rule targets an enemy. Edit that rule in Gameplay before removing enemies.');
+    return { definitions: definitions.filter(o => !targets.includes(o)), summary: 'Remove ' + label + '. Keep the rest of the game.' };
+  }
+  const behavior = behaviorFor(intent.tokens.filter(t => t !== intent.noun)) ||
+    (intent.pace ? 'keep' : plan.behavior);
+  const pace = intent.pace || (behavior === 'keep' ? plan.pace : 'keep');
+  if (behavior === 'keep' && pace === 'keep') throw new Error(unsupported);
+  for (const target of targets) {
+    if (behavior !== 'keep' && target.behavior !== behavior)
+      Object.assign(target, { behavior, radius: behavior === 'chase' ? 5 : 1.5 });
+    if (pace !== 'keep' && target.behavior !== 'guard') target.speed = speeds[pace];
+  }
+  if (behavior === 'keep' && targets.every(o => o.behavior === 'guard'))
+    throw new Error('Guards stay still. Change their behavior to patrol or chase first.');
+  const edits = [];
+  if (behavior !== 'keep') edits.push(behaviors[behavior]);
+  if (pace !== 'keep' && behavior !== 'guard') edits.push('move at ' + speeds[pace] + ' m/s');
+  const note = pace !== 'keep' && targets.some(o => o.behavior === 'guard') ? ' Guards stay still.' : '';
+  return { definitions, summary: 'Set ' + label + ' to ' + edits.join(' and ') + '.' + note };
 }
 
 // No generated code, coordinates, IDs or rules are accepted from the model.
 // Build and validate a separate proposal before mutating any editor state.
 export function proposeGame(plan, state, prompt = '') {
   checkPlan(plan);
-  checkScope(plan.action, tokenize(prompt));
+  const intent = inspect(prompt);
+  const target = ['remove', 'tune'].includes(plan.action) ? scope(intent, plan.action) : null;
+  if (!target && intent.removes) throw new Error(unsupported);
   // Even the first “+ Patrol” on a fresh scan should produce a winnable objective.
   const { action, gems, enemies, behavior, pace } = plan.action === 'add' && !state.definitions.length
     ? { ...plan, action: 'create', gems: 1 } : plan;
   if (!state.walk?.spawn) throw new Error('Recalculate the floor and check the start position first.');
   let definitions = structuredClone(state.definitions), route = state.route;
-  const existing = definitions.filter(o => o.type === 'enemy');
-  const replace = action === 'create' && definitions.length > 0;
+  const extend = action === 'create' && definitions.length > 0 && intent.adds;
+  const replace = action === 'create' && definitions.length > 0 && !extend;
   const speed = speeds[pace];
   const radius = behavior === 'chase' ? 5 : 1.5;
   const behaviorText = behaviors[behavior] + (behavior === 'guard' ? '' : ' at ' + speed + ' m/s');
+  const pickup = intent.shape ? COLLECTIBLE_SHAPES[intent.shape].toLowerCase() : 'gem';
+  const targetCount = gems + ' ' + pickup + (gems === 1 ? '' : 's');
   let summary;
-  if (action === 'create') {
+  if (extend) {
+    if (!intent.has(gem)) throw new Error(unsupported);
+    route = extendRoute(state, definitions, gems);
+    summary = 'Add ' + targetCount + ' and extend the route. Keep existing objects and rules. ';
+  } else if (action === 'create') {
     const game = createStarterGame(state.walk, gems);
     if (!game) throw new Error('No verified round trip for that many gems. Try fewer gems or move the start.');
     ({ definitions, route } = game);
     summary = (replace ? 'Replace all ' + state.definitions.length + ' gameplay objects and their rules with ' : 'Create ') +
-      gems + (gems === 1 ? ' gem' : ' gems') + ' and a return goal. ';
+      targetCount + ' and a return goal. ';
   } else if (action === 'add') {
     summary = '';
-  } else if (!existing.length) {
-    throw new Error('This game has no enemies yet. Try “Add a patrolling enemy”.');
-  } else if (action === 'remove') {
-    if (definitions.some(o => o.rules.some(rule => existing.some(e => e.id === rule.action.targetId))))
-      throw new Error('A rule targets an enemy. Edit that rule in Gameplay before removing enemies.');
-    definitions = definitions.filter(o => o.type !== 'enemy');
-    summary = 'Remove all enemies (' + existing.length + '). Keep the rest of the game.';
   } else {
-    const tokens = tokenize(prompt);
-    const speedOnly = pace !== 'normal' && behavior === 'patrol' && !tokens.some(t => t.startsWith('patro'));
-    for (const enemy of existing) {
-      if (behavior !== 'guard') enemy.speed = speed;
-      if (!speedOnly && enemy.behavior !== behavior) Object.assign(enemy, { behavior, radius });
-    }
-    summary = speedOnly ? 'Set enemy speed to ' + speed + ' m/s. Stationary guards stay still.'
-      : 'Set all enemies (' + existing.length + ') to ' + behaviorText + '.';
+    ({ definitions, summary } = editEnemies(plan, intent, definitions, target));
   }
-  const startCount = action === 'create' ? 0 : existing.length;
+  if (intent.shape && action === 'create') {
+    // Apply shapes only to new pickups, retaining prior names and rule targets.
+    const pickups = definitions.filter(o => o.type === 'collectible');
+    const name = COLLECTIBLE_SHAPES[intent.shape];
+    for (let i = pickups.length - gems; i < pickups.length; i++)
+      Object.assign(pickups[i], { shape: intent.shape, name: name + ' ' + (i + 1) });
+  }
+  const startCount = definitions.filter(o => o.type === 'enemy').length;
   if (startCount + enemies > GAME_LIMITS.enemies) throw new Error('A game supports up to 8 enemies.');
   for (let i = 1; i <= enemies; i++) {
     const position = findEnemyPosition(state.walk, definitions, route);
     if (!position) throw new Error('No clear position for every enemy. Try fewer enemies or move the start.');
     const enemy = createEnemy(position, behavior, speed, radius);
-    enemy.name = 'Enemy ' + (startCount + i);
+    let number = startCount + i;
+    while (definitions.some(o => o.name === 'Enemy ' + number)) number++;
+    enemy.name = 'Enemy ' + number;
     definitions.push(enemy);
   }
   if (enemies) summary += 'Add ' + enemies + (enemies === 1 ? ' enemy' : ' enemies') + ' to ' + behaviorText + '.';

@@ -22,7 +22,7 @@
         <div class="project-title">
           <span class="status-dot"></span
           ><span id="projectName">Untitled scene</span
-          ><span class="saved-pill">LOCAL</span>
+          ><span id="saveState" class="saved-pill">LOCAL</span>
         </div>
         <div class="top-actions">
           <button id="newSceneBtn" class="quiet-button" hidden>New scene</button>
@@ -35,7 +35,9 @@
         </div>
       </header>
       <div class="project-notice">
-        <span id="projectStatus" role="status">Files stay on this device. Save your project before leaving.</span>
+        <span id="projectStatus" role="status">Drafts save settings locally. Keep your original GLB to reopen a scene.</span>
+        <button id="recoverDraft" aria-haspopup="dialog" hidden>Recover draft</button>
+        <button id="draftsBtn" aria-haspopup="dialog" aria-label="Local drafts" title="Local drafts and autosave settings">Drafts</button>
         <button id="chooseProjectScan" hidden>Choose original GLB</button>
         <button id="cancelProject" hidden>Cancel opening</button>
         <input id="projectScanInput" type="file" accept=".glb,model/gltf-binary" hidden />
@@ -148,10 +150,11 @@
             <div id="gameHud" class="game-hud" hidden>
               <strong>GAME TEST</strong><span id="gameHudCount"></span><span id="gameHudTime"></span>
               <span id="gameHudObjectives"></span><p id="gameMessage" role="status"></p>
+              <button id="gameSound" class="quiet-button" aria-pressed="false">Sound off</button>
               <button id="gameRestart" class="quiet-button">Restart</button><button id="gameExit" class="quiet-button">Back to Editor</button>
             </div>
-            <div id="gameWin" class="game-win" hidden role="dialog" aria-label="Game complete">
-              <div><h2>Game complete!</h2><p id="gameWinStats"></p>
+            <div id="gameWin" class="game-win" hidden role="dialog" aria-labelledby="gameResult">
+              <div><h2 id="gameResult">Game complete!</h2><p id="gameWinStats"></p>
               <button id="gameWinRestart" class="primary-button">Restart game</button>
               <button id="gameWinExit" class="quiet-button">Back to Editor</button></div>
             </div>
@@ -159,6 +162,9 @@
               <div>
                 <h1 id="offlineGameTitle">AGC · Playable game</h1>
                 <p id="offlineGameStatus" role="status">Preparing the embedded game…</p>
+                <button id="offlineChoose" class="primary-button" hidden>Choose scan.glb</button>
+                <input id="offlineScan" type="file" accept=".glb,model/gltf-binary" hidden />
+                <label class="game-mode">Play mode<select id="offlineMode"></select></label>
                 <button id="offlineGamePlay" class="primary-button" disabled>Play</button>
                 <details id="offlineLicenses"><summary>Software licences</summary></details>
               </div>
@@ -188,7 +194,15 @@
               <button id="gameBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Game Test</button>
               <button id="walkBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M14 6a2 2 0 1 1 0-4 2 2 0 1 1 0 4ZM5 14l1-4 6-2 4 5 4 1m-8-6-2 7 5 2 1 5M10 15l-2 4-4 2"/></svg> <span id="walkLabel">Walk Test</span></button>
             </div>
-            <button id="exportPlayableBtn" class="quiet-button" title="Export the game with the original scan embedded" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Export playable ZIP</button>
+            <label id="gameModeRow" class="game-mode" hidden>Play mode
+              <select id="gameMode">
+                <option value="0">Classic</option>
+                <option value="30">Time trial · 30 s</option>
+                <option value="60">Time trial · 60 s</option>
+                <option value="120">Time trial · 120 s</option>
+              </select>
+            </label>
+            <button id="exportPlayableBtn" class="quiet-button" title="Export the game and its original scan" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Export playable ZIP</button>
             <p id="exportNote" class="fine-print" hidden></p>
           </div>
           <nav class="panel-nav" aria-label="Inspector sections">
@@ -227,6 +241,8 @@
                 <button data-prompt="Add a patrolling enemy">+ Patrol</button>
                 <button data-prompt="Make all enemies chase me slowly">Slow chase</button>
                 <button data-prompt="Remove all enemies">No enemies</button>
+                <button data-prompt="Add a treasure chest">+ Chest</button>
+                <button data-prompt="Switch to moonlight">Night</button>
               </div>
               <p class="fine-print" id="promptHelp">Use a short German or English command. Your scan stays on this device.</p>
               <p id="promptStatus" role="status" hidden></p>
@@ -439,6 +455,7 @@
                   <label class="field-label">Name<input id="gameName" maxlength="100" /></label>
                   <div class="vector-field"><label>Position (world axes)</label><div><span>X</span><input id="game-position-x" type="number" step="0.1" aria-label="Gameplay position x" /><span>Y</span><input id="game-position-y" type="number" step="0.1" aria-label="Gameplay position y" /><span>Z</span><input id="game-position-z" type="number" step="0.1" aria-label="Gameplay position z" /></div></div>
                   <div class="vector-field"><label>Size (world axes)</label><div><span>X</span><input id="game-size-x" type="number" step="0.1" aria-label="Gameplay size x" /><span>Y</span><input id="game-size-y" type="number" step="0.1" aria-label="Gameplay size y" /><span>Z</span><input id="game-size-z" type="number" step="0.1" aria-label="Gameplay size z" /></div></div>
+                  <label class="field-label" id="collectibleOptions" hidden>Appearance<select id="collectibleShape"></select></label>
                   <label class="walk-toggle"><input id="gameEnabled" type="checkbox" /> Active at start</label>
                   <div id="enemyOptions" hidden>
                     <label class="field-label">Behaviour<select id="enemyBehavior"><option value="patrol">Patrol</option><option value="guard">Guard</option><option value="chase">Chase</option></select></label>
@@ -489,14 +506,14 @@
             </section>
             <section class="panel-section lighting-section">
               <div class="section-title">VIEWPORT</div>
-              <label>Lighting <select id="lightingMode"><option value="studio">Studio</option><option value="neutral">Neutral</option><option value="original">Original</option></select></label>
+              <label>Lighting <select id="lightingMode"><option value="studio">Studio</option><option value="moonlight">Moonlight</option><option value="neutral">Neutral</option><option value="original">Original</option></select></label>
               <label>Exposure <input id="exposure" type="number" min="0.2" max="3" step="0.05" value="1.05"></label>
               <label>Background <select id="backgroundMode"><option value="light">Light</option><option value="dark">Dark</option></select></label>
               <p>Original uses the previous editor light rig. Embedded material and texture colors are preserved; baked shadows cannot be repaired by lighting.</p>
             </section>
           </div>
           <div class="inspector-footer">
-            <div class="local-lock">Local files · Save your project manually</div>
+            <div class="local-lock">Save Project downloads a portable .agc file</div>
             <button id="downloadScan" class="file-button" hidden>Download original GLB</button>
             <button id="fileButton" class="file-button">＋ Import GLB</button
             ><input
@@ -508,12 +525,37 @@
           </div>
         </aside>
       </main>
+      <dialog id="unsavedDialog" class="help-dialog" aria-labelledby="unsavedTitle">
+        <div class="dialog">
+          <div class="empty-kicker">UNSAVED CHANGES</div>
+          <h2 id="unsavedTitle">Keep your current scene?</h2>
+          <p>Download the current settings before opening the next scene. Keep the original GLB with your project.</p>
+          <p id="changeConfirm" role="status" hidden>Check that scene.agc was saved. If the download was cancelled, try again or keep editing this scene.</p>
+          <p id="changeError" role="alert" hidden>Could not save. Cancel and check the project first.</p>
+          <div class="replace-actions">
+            <button id="saveChange" class="primary-button">Save a copy</button>
+            <button id="finishChange" class="primary-button" hidden>Copy saved, continue</button>
+            <button id="discardChange" class="quiet-button">Discard changes</button>
+            <button id="cancelChange" class="quiet-button" autofocus>Cancel</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="draftsDialog" class="help-dialog" aria-labelledby="draftsTitle">
+        <div class="dialog">
+          <button id="draftsClose" class="dialog-close" aria-label="Close drafts" autofocus>×</button>
+          <div class="empty-kicker">THIS BROWSER</div>
+          <h2 id="draftsTitle">Local drafts</h2>
+          <label><input type="checkbox" id="draftsEnabled" /> Save unsaved changes automatically</label>
+          <p>Drafts contain project settings and object names. Keep your GLB separately. Saving or discarding a scene clears its draft. Turning this off removes the active draft.</p>
+          <div id="draftList"></div>
+        </div>
+      </dialog>
       <dialog id="aiDialog" class="help-dialog" aria-labelledby="aiTitle">
         <div class="dialog">
           <button id="aiClose" class="dialog-close" aria-label="Close AI settings">×</button>
           <div class="empty-kicker">OPTIONAL · GAME PROMPTS</div>
           <h2 id="aiTitle">Use OpenAI</h2>
-          <div id="aiPrivacy">Only <b>Preview changes</b> sends your prompt to OpenAI (GPT-6 Luna). Your scan stays here. Usage is billed to your API account.</div>
+          <div id="aiPrivacy"><b>Preview changes</b> can send your prompt to OpenAI (GPT-6 Luna) and use API credits. Direct edits run locally. Your scan stays here.</div>
           <div id="aiImport" hidden>
             <div class="ai-key-label">
               <label for="aiKey">Your OpenAI API key</label>
@@ -524,17 +566,23 @@
               <button id="aiChoose" class="quiet-button">Import .txt</button>
               <input id="aiFile" type="file" accept=".txt,text/plain" hidden />
             </div>
-            <p id="aiNote">The first preview checks your key. AGC keeps it in memory on this computer for this tab. Reload, disconnect or leave it idle for 30 minutes to end the session.</p>
+            <p id="aiNote">The first OpenAI request checks your key. AGC keeps it in memory on this computer for this tab. Reload, disconnect or leave it idle for 30 minutes to end the session.</p>
           </div>
           <div id="aiDownload" hidden>
             <p>Use your own key in the local editor. It runs on your computer and keeps your key off this website.</p>
+            <div id="aiTransfer" hidden>
+              <p>AGC Local starts with an empty scene. Save your settings, keep the original GLB and use <b>Open Project</b> there.</p>
+              <button id="aiSaveScene" class="quiet-button">Save Project</button>
+              <button id="aiSaveScan" class="quiet-button">Save original GLB</button>
+            </div>
             <ol>
               <li>Download and unzip <b>AGC Local</b>.</li>
-              <li>With <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node.js 22+</a>, run <code>node agc.mjs</code> in that folder.</li>
-              <li>Open the link it prints and choose <b>Set up OpenAI</b>.</li>
+              <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node.js 22+</a> if needed. Open <b>Start AGC.command</b> on Mac or <b>Start AGC.cmd</b> on Windows.</li>
+              <li>Choose <b>Set up OpenAI</b> in the local editor. You can also start it with <code>node agc.mjs</code> in the extracted folder.</li>
             </ol>
             <a class="primary-button" href="./agc-local.zip" download>Download AGC Local ↓</a>
           </div>
+          <p id="aiKeyStatus" role="status" hidden></p>
           <p id="aiActive" hidden>Choose <b>Prompt</b> after opening a scene. Your key is removed on disconnect or after 30 minutes of inactivity.</p>
           <p id="aiError" role="alert" hidden></p>
           <div class="ai-actions">
@@ -550,6 +598,7 @@
           <h2 id="replaceTitle">Replace the scan?</h2>
           <p>Start fresh to remove existing objects and rules, or keep them in their current positions. The old scene stays intact if the new scan cannot be opened.</p>
           <div class="replace-actions">
+            <button id="saveBeforeScan" type="button" class="quiet-button">Save current project</button>
             <button class="primary-button" value="fresh">Start fresh</button>
             <button class="quiet-button" value="keep">Keep objects and rules</button>
             <button class="quiet-button" value="cancel" autofocus>Cancel</button>
@@ -583,7 +632,7 @@
             </li>
             <li>
               <b>Save Project</b> downloads the editor settings. Keep the
-              original GLB alongside the project file to reopen it. <b>Export playable ZIP</b> includes the GLB (up to 16 MiB).
+              original GLB alongside the project file to reopen it. <b>Export playable ZIP</b> embeds scans up to 16 MiB. Larger scans ship alongside the game as <b>scan.glb</b>.
             </li>
           </ol>
           <p>

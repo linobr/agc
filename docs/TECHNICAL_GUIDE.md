@@ -81,21 +81,21 @@ opening** keeps the current scene. Empty and primitive-only projects open direct
 Transforms, object names, primitive colors, body behavior, collider shape and
 visibility, reset transforms, selection, active tool and camera are restored.
 Project v5 stores slope limit, step height, minimum region area, spawn mode/coordinates,
-gameplay definitions/rules and scan cleanup recipes. Versions 1–4 migrate to v5. A project with enemies or a generated route saves as version 6.
+gameplay definitions/rules and scan cleanup recipes. Versions 1–4 migrate to v5. A project with enemies or a generated route saves as version 6. A custom collectible shape requires version 7.
 Collected items, completed objectives, enabled overrides, time and win state are
 never saved; opening always restores the authored starting state.
 Export during a physics test saves the edited starting transforms, not a transient
 simulation position. Opening always returns to editor mode. Leaving the physics test restores the edited start. Reset Transform restores the imported pose.
 
-There is no autosave. Export again after edits; keep both `.agc` and the GLB as
-your backup. See [the v5 and v6 format specification](../AGC_PROJECT_FORMAT.md) for limits,
+Browser drafts recover unsaved settings. Keep both `.agc` and the GLB as
+your backup. See [the project format specification](../AGC_PROJECT_FORMAT.md) for limits,
 validation and the decision against embedding large scans.
 
 ### Share a playable ZIP
 
-In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP contains a standalone `index.html` that embeds the original GLB and scene settings. Export requires a valid spawn, a possible win condition and an original scan up to 16 MiB. Browser checksums require a secure context when exporting.
+In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP embeds scans up to 16 MiB in `index.html`. For larger scans up to 250 MiB it bundles `scan.glb` next to the HTML. Export requires a valid spawn and a possible win condition. Browser checksums require a secure context when exporting.
 
-Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. Choose **Play**, then use WASD or the arrow keys to move and Space to jump. On touch devices, hold the on-screen arrows and tap **Jump**. The game needs no editor or extra assets. Share the HTML only when you have permission to share the embedded scan. Save the separate `.agc` and GLB for future editing.
+Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. For larger exports, extract both files and select the bundled `scan.glb` when prompted. Choose a play mode, select **Play**, then use WASD or the arrow keys to move and Space to jump. On touch devices, hold the on-screen arrows and tap **Jump**. The game runs offline. Share the ZIP only when you have permission to share the scan. Save the separate `.agc` and GLB for future editing.
 
 ## Prototype limits
 

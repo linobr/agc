@@ -13,12 +13,14 @@ import { analyzeWalk, WalkPlayer, triangleOverlay } from "./walk.js";
 import { makePlayer } from './player-model.js';
 import { createStarterGame, matchesRoute, routeHint } from './starter-game.js';
 import { findEnemyPosition } from './enemies.js';
+import { initGameAudio } from './game-audio.js';
+import { initDrafts } from './drafts.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { islandPreview } from './island-preview.js';
 import { GameSession, simpleGameHint } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
 import { inspectGameReadiness } from "./game-readiness.js";
-import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableHTML, makePlayableHTML, readPlayableData } from "./playable-export.js";
+import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableGame, readPlayableData } from "./playable-export.js";
 import { DEFAULT_WALK, MAX_PROJECT_BYTES, MAX_GLB_BYTES, fileName, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +28,7 @@ const offlineGame = $("agcOfflineGame");
 const canvas = $("sceneCanvas"),
   viewport = $("viewport");
 const helpDialog = $("helpDialog");
+const gameAudio = initGameAudio($('gameSound'), canvas);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#eef0ec");
 const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 500);
@@ -88,6 +91,11 @@ world.addBody(floor);
 let presentation = { ...DEFAULT_PRESENTATION };
 function applyPresentation(value = presentation) {
   presentation = validatePresentation(value);
+  renderLighting(presentation);
+  $("lightingMode").value=value.lighting; $("exposure").value=value.exposure; $("backgroundMode").value=value.background;
+}
+// Preview the lights without changing the authored settings used for saving.
+function renderLighting(value) {
   const original = value.lighting === "original", neutral = value.lighting === "neutral";
   hemisphere.color.set(original ? 0xf5f8ff : 0xffffff);
   hemisphere.groundColor.set(original ? 0x879083 : 0xb3bcc4);
@@ -97,10 +105,16 @@ function applyPresentation(value = presentation) {
   renderer.toneMappingExposure = value.exposure;
   scene.background.set(value.background === "dark" ? "#252b32" : "#eef0ec");
   ground.material.color.set(value.background === "dark" ? "#343c43" : "#e6e8e3");
-  $("lightingMode").value=value.lighting; $("exposure").value=value.exposure; $("backgroundMode").value=value.background;
+  if (value.lighting === 'moonlight') {
+    hemisphere.color.set(0x8198fa); hemisphere.groundColor.set(0x54427a); hemisphere.intensity = 0.84;
+    key.color.set(0xa4caff); key.intensity = 1.45;
+    fill.color.set(0xb693f7); fill.intensity = 0.65;
+    scene.background.set(value.background === 'dark' ? '#0a1531' : '#344e73');
+    ground.material.color.set('#1f3454');
+  }
 }
 for (const id of ["lightingMode","exposure","backgroundMode"]) $(id).onchange=()=> {
-  try { applyPresentation({lighting:$("lightingMode").value, exposure:Number($("exposure").value), background:$("backgroundMode").value}); }
+  try { applyPresentation({lighting:$("lightingMode").value, exposure:Number($("exposure").value), background:$("backgroundMode").value}); prompts?.refresh(); }
   catch(error) { notify(error.message); applyPresentation(); }
 };
 applyPresentation();
@@ -114,11 +128,13 @@ let objects = [],
   dragOffset = new THREE.Vector3(),
   loadToken = 0,
   toastTimer,
-  pendingProject = null;
+  pendingProject = null, pendingDraft = null, pendingApproval = null;
+let drafts, exporting = false;
 let activeScanAnalysis = null;
 let walkSettings = { ...DEFAULT_WALK }, spawnMode = false;
 let walkData = null, walkPlayer = null, walkSignature = '', walkView = null, walkAccumulator = 0;
 let gameSession = null, gameRespawnVersion = 0, starter = null;
+let trialSeconds = 0, trialLost = false;
 let gameRoute = null, routeKey = '', mapFit = null;
 const preview = offlineGame ? null : islandPreview(renderer, $('islandPreview'), async () => {
   const response = await fetch(`${import.meta.env.BASE_URL}examples/pine-island.glb`, { mode: 'same-origin', redirect: 'error' });
@@ -128,16 +144,25 @@ const preview = offlineGame ? null : islandPreview(renderer, $('islandPreview'),
 const gameplayEditor = new GameplayEditor(scene, {
   busy: () => !!walkPlayer || testMode || !$("loadingOverlay").hidden,
   select: () => select(null, true),
+  walk: () => walkData,
   position: () => walkData?.spawn || new THREE.Vector3(0,0,0),
   enemyPosition: () => findEnemyPosition(walkData, gameplayEditor.definitions, gameRoute),
   notify,
   change: updateStats,
 });
 const prompts = offlineGame ? null : initPromptEditor({
-  display: proposal => gameplayEditor.showPreview(proposal),
+  display: proposal => {
+    renderLighting(proposal?.presentation || presentation);
+    gameplayEditor.showPreview(proposal?.presentation ? null : proposal);
+  },
   busy: () => gameplayEditor.busy() || !!pendingProject,
-  read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, route: gameRoute, starter }),
+  read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, route: gameRoute, starter, presentation }),
   write: state => {
+    if (state.presentation) {
+      applyPresentation(state.presentation);
+      drafts?.schedule();
+      return;
+    }
     setSpawnMode(false);
     starter = state.starter || null;
     gameplayEditor.load(state.definitions);
@@ -355,7 +380,7 @@ function projectMessage(message) {
   $("projectStatus").textContent = message;
 }
 function clearPendingProject() {
-  pendingProject = null;
+  pendingProject = pendingDraft = pendingApproval = null;
   $("chooseProjectScan").hidden = true;
   $("cancelProject").hidden = true;
 }
@@ -424,12 +449,16 @@ function chooseReplacement() {
   const dialog = $('replaceDialog');
   clearWalkInput();
   return new Promise(resolve => {
+    $('saveBeforeScan').textContent = 'Save current project';
     dialog.returnValue = '';
     dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
     dialog.showModal();
   });
 }
-for (const button of $('replaceDialog').querySelectorAll('button')) {
+$('saveBeforeScan').onclick = () => {
+  if (saveProject(true)) $('saveBeforeScan').textContent = 'Check scene.agc in Downloads';
+};
+for (const button of $('replaceDialog').querySelectorAll('button[value]')) {
   button.onclick = () => $('replaceDialog').close(button.value);
 }
 async function importFile(file) {
@@ -444,7 +473,8 @@ async function importFile(file) {
     notify("AGC supports GLB files up to 250 MB.");
     return;
   }
-  const hasGame = gameplayEditor.definitions.length && objects.some(o => o.kind === 'model');
+  const replacing = objects.some(o => o.kind === 'model');
+  const hasGame = gameplayEditor.definitions.length && replacing;
   const choice = hasGame && !offlineGame ? await chooseReplacement() : 'keep';
   if (choice !== 'fresh' && choice !== 'keep') return;
   scanEditor.cancelPreview();
@@ -461,6 +491,12 @@ async function importFile(file) {
     if (token !== loadToken) { cleanNode(root); return; }
     const scan = await prepareImportedScan(root);
     if (token !== loadToken) { disposeScan(scan); cleanNode(root); return; }
+    if (replacing && !hasGame && drafts && !await drafts.confirmReplacement()) {
+      disposeScan(scan);
+      cleanNode(root);
+      projectMessage('Scan change cancelled. Your current scene is unchanged.');
+      return;
+    }
     resetTest();
     starter = null;
     mapFit = null;
@@ -471,12 +507,17 @@ async function importFile(file) {
     entry.source = source;
     entry.scan = scan;
     if (bytes.byteLength <= MAX_EMBEDDED_SCAN_BYTES) entry.exportScanBytes = bytes;
+    else entry.exportScanFile = file;
     scanEditor.update();
     walkSettings.spawnMode = "auto"; walkSettings.spawn = null;
     rebuildWalk();
     if(scan.cleanup.autoTune && scan.analysis.triangles>scan.cleanup.proxy.target) await scanEditor.autoTune(true);
     document.querySelector('.inspector-scroll').scrollTop = 0;
-    projectMessage("Scan imported. Save Project downloads settings only. Keep the original GLB to reopen.");
+    if (objects.length === 1 && !gameplayEditor.definitions.length) drafts?.saved();
+    else drafts?.schedule();
+    projectMessage(entry.exportScanFile
+      ? "Scan imported. Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
+      : "Scan imported. Save Project downloads settings only. Keep the original GLB to reopen.");
     notify(`Imported ${source.fileName} · ${entry.meshes} meshes`);
   } catch (error) {
     if (root && !objects.some(entry => entry.root === root)) cleanNode(root);
@@ -500,12 +541,9 @@ function addPrimitive() {
   addEntry(primitiveRoot(), `Test box ${objects.filter((o) => o.kind === "primitive").length + 1}`, "primitive");
   notify("Test box added. Select Physics to try it.");
 }
-function serializeProject() {
-  // The parser cannot check world bounds without the mesh. Check gizmo edits
-  // before downloading a file we could not reopen.
-  for (const entry of objects) if (!testMode) boundsFor(entry.root);
-  const project = {
-    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute),
+function projectData() {
+  return {
+    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute, presentation),
     ...(gameRoute ? { route: gameRoute } : {}),
     presentation: { ...presentation },
     gameplay: structuredClone(gameplayEditor.definitions),
@@ -522,6 +560,11 @@ function serializeProject() {
       camera: { position: (walkView?.position || camera.position).toArray(), target: (walkView?.target || orbit.target).toArray(), near: walkView?.near ?? camera.near, far: walkView?.far ?? camera.far },
     },
   };
+}
+
+function serializeProject(project = projectData()) {
+  // The parser cannot check world bounds without the mesh.
+  for (const entry of objects) if (!testMode) boundsFor(entry.root);
   const text = JSON.stringify(project, null, 2);
   parseProject(text); // Never export state this version cannot open.
   if (new TextEncoder().encode(text).byteLength > MAX_PROJECT_BYTES) {
@@ -537,9 +580,9 @@ function download(blob, name) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function saveProject() {
+function saveProject(duringSwitch = false) {
   scanEditor.cancelPreview();
-  if (!$("loadingOverlay").hidden || pendingProject) {
+  if (!duringSwitch && (!$("loadingOverlay").hidden || pendingProject)) {
     projectMessage("Finish or cancel opening the current file before saving.");
     return;
   }
@@ -547,7 +590,11 @@ function saveProject() {
     const text = serializeProject();
     const blob = new Blob([text], { type: "application/json" });
     download(blob, "scene.agc");
-    projectMessage(`Project exported. ${objects.some((o) => o.kind === "model") ? "Keep the original GLB beside scene.agc; you will need it to reopen." : "Primitive geometry is included as settings."} No autosave.`);
+    if (!duringSwitch) drafts?.saved();
+    projectMessage(objects.some(o => o.kind === 'model')
+      ? "Project exported. Keep the original GLB beside scene.agc to reopen it."
+      : "Project exported. Primitive geometry is included.");
+    return true;
   } catch (error) { projectMessage(`Could not save project: ${error.message}`); }
 }
 function reviewBeforePlay() {
@@ -563,7 +610,8 @@ async function exportPlayable() {
     return;
   }
   const button = $("exportPlayableBtn");
-  button.disabled = true;
+  if (exporting) return;
+  exporting = button.disabled = true;
   try {
     invalidateWalk();
     const model = objects.find(entry => entry.kind === "model");
@@ -571,24 +619,28 @@ async function exportPlayable() {
       hasScan: Boolean(model), hasWalkData: Boolean(walkData), hasSpawn: Boolean(walkData?.spawn),
     });
     if (blockers.length) throw new Error(blockers[0]);
-    if (!model.exportScanBytes) throw new Error("A playable HTML export supports an original GLB up to 16 MiB.");
+    const scan = model.exportScanBytes || model.exportScanFile;
+    if (!scan) throw new Error("Reopen your original scan to export this game.");
     if (!model.source?.sha256) throw new Error("Reopen your scan over HTTPS or localhost before exporting.");
     const text = serializeProject();
-    const bytes = model.exportScanBytes;
+    projectMessage("Preparing the game and original GLB…");
     const response = await fetch(`${import.meta.env.BASE_URL}assets/agc-playable-template.html`, {
       mode: "same-origin", redirect: "error",
     });
     if (!response.ok) throw new Error("Open the production build to export a playable HTML file.");
-    const html = makePlayableHTML(await response.text(), text, bytes);
-    download(archivePlayableHTML(html), "agc-playable.zip");
-    projectMessage("Unzip and open index.html, or put it on a static website to share by link. The original GLB is embedded.");
+    const zip = await archivePlayableGame(await response.text(), text, scan);
+    download(zip, "agc-playable.zip");
+    projectMessage(model.exportScanFile
+      ? "Extract both files. Open index.html and choose scan.glb from the same folder to play offline."
+      : "Unzip and open index.html, or put it on a static website to share by link. The original GLB is embedded.");
   } catch (error) {
     projectMessage(`Could not export playable ZIP: ${error.message}`);
   } finally {
-    button.disabled = false;
+    exporting = false;
+    button.disabled = !objects.find(o => o.kind === "model")?.source?.sha256;
   }
 }
-async function openProject(file) {
+async function openProject(file, recovered = null, approval = null) {
   scanEditor.cancelPreview();
   if (!file || !$("loadingOverlay").hidden) return;
   const token = ++loadToken;
@@ -601,10 +653,12 @@ async function openProject(file) {
     const model = project.objects.find((o) => o.kind === "model");
     if (model) {
       pendingProject = project;
+      pendingDraft = recovered;
+      pendingApproval = approval;
       $("chooseProjectScan").hidden = false;
       $("cancelProject").hidden = false;
       projectMessage(`Choose original GLB: ${model.source.fileName} (${model.source.byteLength} bytes). The scan is not embedded. Your current scene remains until loading succeeds. ${model.source.sha256 ? "SHA-256 will verify the scan." : "Filename and size only: this project has no checksum."}`);
-    } else await applyProject(project, null, token);
+    } else if (!await applyProject(project, { token, recovered, approval })) return false;
     return token === loadToken;
   } catch (error) {
     if (token === loadToken) projectMessage(`Could not open project: ${error.message}`);
@@ -614,9 +668,10 @@ async function openProject(file) {
 }
 async function openExample() {
   if (!$("loadingOverlay").hidden) return;
-  if ((objects.length || gameplayEditor.definitions.length || pendingProject) &&
+  if ((drafts?.check() || pendingProject) &&
       !window.confirm("Open the example and replace the current scene? Save your project first to keep it.")) return;
   const token = ++loadToken;
+  const approval = drafts?.fingerprint();
   showLoading("Downloading the bundled example…");
   async function readExampleFile(name, type) {
     const response = await fetch(`${import.meta.env.BASE_URL}examples/${name}`, {
@@ -637,7 +692,7 @@ async function openExample() {
   } finally {
     if (token === loadToken) $("loadingOverlay").hidden = true;
   }
-  if (token === loadToken && await openProject(sceneFile) && pendingProject) {
+  if (token === loadToken && await openProject(sceneFile, null, approval) && pendingProject) {
     await openProjectScan(scanFile);
   }
 }
@@ -681,8 +736,9 @@ async function openProjectScan(file) {
       ...project,
       objects: project.objects.map(o => o.kind === 'model' ? { ...o, source: metadata } : o),
     };
-    await applyProject(verifiedProject, root, token, bytes);
-    return token === loadToken;
+    return await applyProject(verifiedProject, {
+      modelRoot: root, token, modelBytes: bytes, file, recovered: pendingDraft, approval: pendingApproval,
+    });
   } catch (error) {
     if (token === loadToken) projectMessage(error.name === "AbortError"
       ? "Scan analysis cancelled. Choose the original GLB to retry, or cancel opening."
@@ -691,7 +747,9 @@ async function openProjectScan(file) {
     if (token === loadToken) $("loadingOverlay").hidden = true;
   }
 }
-async function applyProject(project, modelRoot = null, token = loadToken, modelBytes = null) {
+async function applyProject(project, {
+  modelRoot = null, token = loadToken, modelBytes = null, file = null, recovered = null, approval = null,
+} = {}) {
   const prepared = [];
   try {
     // Validate geometry and transformed bounds before replacing the current scene.
@@ -711,7 +769,16 @@ async function applyProject(project, modelRoot = null, token = loadToken, modelB
     if (modelRoot && !prepared.some(({ root }) => root === modelRoot)) cleanNode(modelRoot);
     throw error;
   }
-  if (token !== loadToken) { for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); } return; }
+  // Wait until both the project and its scan have validated. A failed import
+  // should not cost the current scene, or even ask whether to replace it.
+  if (token !== loadToken || (drafts && approval !== drafts.fingerprint() && !await drafts.confirmReplacement())) {
+    for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); }
+    if (token === loadToken) {
+      clearPendingProject();
+      projectMessage("Opening cancelled. Your scene is unchanged.");
+    }
+    return false;
+  }
   resetTest();
   starter = null;
   mapFit = null;
@@ -725,8 +792,9 @@ async function applyProject(project, modelRoot = null, token = loadToken, modelB
     entry.id = data.id;
     entry.source = data.source;
     entry.scan = scan;
-    if (!offlineGame && data.kind === "model" && modelBytes?.byteLength <= MAX_EMBEDDED_SCAN_BYTES) {
-      entry.exportScanBytes = modelBytes;
+    if (!offlineGame && data.kind === "model") {
+      if (modelBytes?.byteLength <= MAX_EMBEDDED_SCAN_BYTES) entry.exportScanBytes = modelBytes;
+      else entry.exportScanFile = file;
     }
     entry.bodyType = data.bodyType;
     entry.collider = data.collider;
@@ -760,7 +828,10 @@ async function applyProject(project, modelRoot = null, token = loadToken, modelB
   setGameRoute(project.route);
   updateGameReadiness();
   document.querySelector('.inspector-scroll').scrollTop = 0;
-  projectMessage("Project opened. Keep the original GLB and save your changes before leaving.");
+  drafts?.saved(recovered);
+  projectMessage(recovered ? "Draft restored. Save Project to keep a copy."
+    : "Project opened. Keep the original GLB and save your changes before leaving.");
+  return true;
 }
 function select(entry, keepGameplay = false) {
   if (!keepGameplay) gameplayEditor.select(null, false);
@@ -1207,15 +1278,19 @@ function updateGuide(blockers, notes) {
   title.dataset.ready = String(ready || (!hasRules && !!walkData?.spawn));
   $('gameBtn').disabled = playing || !hasScan || !hasRules;
   $('testBtn').disabled = !!walkPlayer || !objects.length;
+  $('gameModeRow').hidden = !hasScan || !hasRules || playing;
   $('exportPlayableBtn').hidden = !hasScan || !hasRules;
   $('welcomeGuide').hidden = !empty;
   $('openExampleBtn').hidden = empty;
   $('newSceneBtn').hidden = empty;
-  $('downloadScan').hidden = !model?.exportScanBytes;
+  $('aiTransfer').hidden = empty;
+  $('aiSaveScan').hidden = !hasScan;
+  $('downloadScan').hidden = !model?.exportScanBytes && !model?.exportScanFile;
+  $('exportPlayableBtn').disabled = exporting || !model?.source?.sha256 || $('downloadScan').hidden;
   const exportNote = $('exportNote');
-  exportNote.hidden = !hasScan || !hasRules || Boolean(model.exportScanBytes && model.source?.sha256);
-  if (!exportNote.hidden) exportNote.textContent = !model.exportScanBytes
-    ? 'ZIP export needs an original GLB up to 16 MiB. You can still save the project.'
+  exportNote.hidden = !hasScan || !!(model.source?.sha256 && model.exportScanBytes);
+  if (!exportNote.hidden) exportNote.textContent = model.source?.sha256
+    ? 'Large ZIP · Extract both files and choose scan.glb when the game opens.'
     : 'Reopen the original GLB over HTTPS or localhost to enable ZIP export.';
   document.querySelector('[data-panel="scanPanel"]').disabled = !hasScan;
   $('nextStep').hidden = !hasScan || playing;
@@ -1250,7 +1325,7 @@ function updateGuide(blockers, notes) {
     repair.textContent = 'Check walk settings';
     repair.onclick = () => showPanel('walkPanel');
   } else if (hasRules && !ready) {
-    hint = blockers[0] || 'Check the placement of gameplay objects before exporting.';
+    hint = blockers[0] || notes[0]?.message || 'Check the placement of gameplay objects before exporting.';
     repair.textContent = 'Review gameplay';
     repair.onclick = () => showPanel('gamePanel');
   } else {
@@ -1317,6 +1392,7 @@ $('undoStarterBtn').onclick = () => {
 };
 
 function updateGameReadiness() {
+  drafts?.schedule();
   const { blockers, notes } = inspectGameReadiness(gameplayEditor.definitions, {
     hasScan: objects.some(entry => entry.kind === 'model'),
     hasWalkData: Boolean(walkData),
@@ -1463,6 +1539,8 @@ function startWalk(withGame = false) {
   setSpawnMode(false);
   walkView = { position: camera.position.clone(), target: orbit.target.clone(), near: camera.near, far: camera.far };
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
+  trialSeconds = withGame ? Number($(offlineGame ? 'offlineMode' : 'gameMode').value) : 0;
+  trialLost = false;
   walkPlayer = new WalkPlayer(walkData); walkAccumulator = 0; clearWalkInput();
   gameRespawnVersion = walkPlayer.respawnVersion;
   gameplayEditor.lock(true); gameplayEditor.sync(gameSession);
@@ -1487,6 +1565,7 @@ function startWalk(withGame = false) {
 function stopWalk() {
   if (!walkPlayer) return;
   const returnFocus = viewport.contains(document.activeElement) && (gameSession ? $('gameBtn') : $('walkBtn'));
+  gameAudio.stop();
   walkPlayer = null; clearWalkInput(); gameSession = null;
   gameplayEditor.lock(false); gameplayEditor.sync();
   $('gameBtn').disabled = false; $('gameHud').hidden = true; $('gameWin').hidden = true;
@@ -1504,13 +1583,21 @@ function stopWalk() {
   if (returnFocus) returnFocus.focus({ preventScroll: true });
 }
 function updateWalk(dt) {
-  if (!walkPlayer || $('replaceDialog').open || $('aiDialog').open || gameSession?.won) return;
+  if (!walkPlayer || gameSession?.won || trialLost || document.querySelector('dialog[open]')) return;
+  if (gameSession && trialSeconds && performance.now() - gameSession.started >= trialSeconds * 1000) {
+    trialLost = true;
+    clearWalkInput();
+    updateGameHud();
+    return;
+  }
   let x = moving('d', 'arrowright') - moving('a', 'arrowleft');
   let z = moving('s', 'arrowdown') - moving('w', 'arrowup');
   const length = Math.hypot(x,z) || 1; x/=length; z/=length;
   walkAccumulator += dt;
   while (walkAccumulator >= 1/120) {
-    walkPlayer.step(1/120,x,z,walkKeys.delete('jump')); walkAccumulator -= 1/120;
+    const jump = walkKeys.delete('jump');
+    if (jump && walkPlayer.grounded && gameSession) gameAudio.jump();
+    walkPlayer.step(1/120,x,z,jump); walkAccumulator -= 1/120;
     if (gameSession) {
       if (gameRespawnVersion !== walkPlayer.respawnVersion) { gameSession.restart(); gameRespawnVersion = walkPlayer.respawnVersion; }
       if (gameSession.tick(walkPlayer.position, 1/120, walkData) === 'caught') {
@@ -1539,18 +1626,24 @@ function setHudText(id, value) {
 }
 function updateGameHud() {
   if (!gameSession) return;
+  gameAudio.sync(gameSession);
   const count = `Collectibles: ${gameSession.collected.size} / ${gameSession.total}`;
   const elapsed = `${gameSession.elapsed.toFixed(1)} s`;
   setHudText('gameHudCount', count);
-  setHudText('gameHudTime', `Time: ${elapsed}`);
+  const remaining = Math.max(0, trialSeconds - gameSession.elapsed);
+  setHudText('gameHudTime', trialSeconds ? (trialLost ? '0.0' : remaining.toFixed(1)) + ' s left' : `Time: ${elapsed}`);
+  $('gameHudTime').classList.toggle('hurry', trialSeconds > 0 && remaining <= 10);
   setHudText('gameHudObjectives', `Objectives complete: ${[...gameSession.objectives].join(' · ')}`);
   $('gameHudObjectives').hidden = !gameSession.objectives.size;
   const message = gameSession.showingGoalHint || !gameSession.message
     ? routeHint(gameRoute, gameSession, walkPlayer.position) || simpleGameHint(gameSession, walkPlayer.position) || gameSession.message
     : gameSession.message;
   setHudText('gameMessage', message);
-  $('gameWin').hidden = !gameSession.won;
-  if (gameSession.won) $('gameWinStats').textContent = `${elapsed} · ${count}`;
+  $('gameWin').hidden = !gameSession.won && !trialLost;
+  if (trialLost || gameSession.won) {
+    setHudText('gameResult', trialLost ? 'Time’s up!' : 'Game complete!');
+    setHudText('gameWinStats', trialLost ? trialSeconds + ' s · ' + count : elapsed + ' · ' + count);
+  }
 }
 $('gameBtn').onclick = () => startWalk(true);
 updateGameReadiness();
@@ -1562,6 +1655,7 @@ function respawnWalk() {
   if (!walkPlayer) return;
   walkPlayer.respawn(); clearWalkInput(); walkAccumulator = 0;
   gameRespawnVersion = walkPlayer.respawnVersion;
+  trialLost = false;
   if (gameSession) { gameSession.restart(); gameplayEditor.sync(gameSession); $('gameWin').hidden = true; updateGameHud(); }
   updateWalk(0);
   canvas.focus({ preventScroll: true });
@@ -1579,7 +1673,7 @@ window.addEventListener('keydown', e => {
   if (!walkPlayer) return;
   const k = sceneShortcut(e);
   if (k === ' ') {
-    if (gameSession?.won || (e.target instanceof Element && e.target.closest('button, summary'))) return;
+    if (gameSession?.won || trialLost || (e.target instanceof Element && e.target.closest('button, summary'))) return;
     e.preventDefault();
     // A quick tap can end before the next physics step consumes it.
     if (!e.repeat) walkKeys.add('jump');
@@ -1698,15 +1792,16 @@ $("closeHelp").addEventListener("click", () => helpDialog.close());
 helpDialog.addEventListener("click", (e) => {
   if (e.target === helpDialog) helpDialog.close();
 });
-$("exportBtn").addEventListener("click", saveProject);
+$("exportBtn").addEventListener("click", () => saveProject());
 $("exportPlayableBtn").addEventListener("click", exportPlayable);
 $("downloadScan").onclick = () => {
   const model = objects.find(o => o.kind === 'model');
-  if (!model?.exportScanBytes) return;
-  download(new Blob([model.exportScanBytes], { type: 'model/gltf-binary' }), model.source.fileName);
+  if (!model?.exportScanBytes && !model?.exportScanFile) return;
+  download(model.exportScanFile || new Blob([model.exportScanBytes], { type: 'model/gltf-binary' }), model.source.fileName);
 };
 $("newSceneBtn").onclick = async () => {
-  if (!$("loadingOverlay").hidden || !window.confirm("Start a new scene? Unsaved changes will be lost.")) return;
+  if (!$("loadingOverlay").hidden || (drafts?.check() &&
+      !window.confirm("Discard unsaved changes and start a new scene? Cancel to save the current project first."))) return;
   await resetScene();
   projectMessage("New scene. Files stay on this device. Save your project before leaving.");
   $("importEmptyBtn").focus();
@@ -1717,7 +1812,7 @@ function resetScene() {
     presentation: DEFAULT_PRESENTATION, walk: DEFAULT_WALK, objects: [], gameplay: [],
     editor: { selectedId: null, tool: 'select', collidersVisible: false,
       camera: { position: [5.5,4.2,7.5], target: [0,1,0], near: 0.02, far: 500 } },
-  });
+  }, { approval: drafts?.fingerprint() });
 }
 $("openExampleBtn").addEventListener("click", openExample);
 $("tryIslandBtn").addEventListener("click", openExample);
@@ -1731,7 +1826,7 @@ $("cancelProject").addEventListener("click", () => {
   ++loadToken;
   clearPendingProject();
   $("loadingOverlay").hidden = true;
-  projectMessage("Opening cancelled. Current scene kept. No autosave; use Save Project to keep changes.");
+  projectMessage("Opening cancelled. Current scene kept.");
 });
 viewport.addEventListener("dragenter", (e) => {
   e.preventDefault();
@@ -1755,6 +1850,16 @@ window.addEventListener("keydown", (e) => {
   if (key === "escape" && testMode) resetTest();
   if (!walkPlayer && key === "f" && selected) focus();
 });
+if (!offlineGame) {
+  drafts = initDrafts({
+    read: projectData, serialize: serializeProject, open: openProject, save: () => saveProject(true),
+    newId: THREE.MathUtils.generateUUID, busy: () => !$('loadingOverlay').hidden || !!walkPlayer || testMode,
+  });
+  $('aiSaveScene').onclick = () => {
+    if (saveProject()) $('aiSaveScene').textContent = 'Check Downloads';
+  };
+  $('aiSaveScan').onclick = () => $('downloadScan').click();
+}
 async function prepareOfflineGame() {
   const status = $("offlineGameStatus");
   const start = $("offlineGamePlay");
@@ -1765,7 +1870,31 @@ async function prepareOfflineGame() {
       throw new Error($("projectStatus").textContent);
     }
     const model = pendingProject?.objects.find(entry => entry.kind === "model");
-    if (!model || !await openProjectScan(new File([files.scan], model.source.fileName))) {
+    if (!model) throw new Error('The game is missing its original scan.');
+    if (files.externalScan) {
+      if (model.source.fileName !== files.externalScan || !model.source.sha256)
+        throw new Error('This game needs a verified scan.glb.');
+      const choose = $('offlineChoose');
+      $('offlineGameTitle').textContent = model.name || 'AGC · Playable game';
+      status.textContent = 'Extract the ZIP, then choose scan.glb from the same folder. It stays on this device.';
+      start.hidden = true;
+      choose.hidden = false;
+      await new Promise(resolve => {
+        choose.onclick = () => $('offlineScan').click();
+        bindFileInput('offlineScan', async file => {
+          choose.disabled = true;
+          status.textContent = 'Verifying scan.glb and preparing the game…';
+          if (await openProjectScan(file)) {
+            choose.hidden = true;
+            start.hidden = false;
+            resolve();
+          } else {
+            status.textContent = $('projectStatus').textContent;
+            choose.disabled = false;
+          }
+        });
+      });
+    } else if (!await openProjectScan(new File([files.scan], model.source.fileName))) {
       throw new Error($("projectStatus").textContent);
     }
     if (!walkData?.spawn) throw new Error("The game has no valid spawn.");
@@ -1786,6 +1915,7 @@ async function prepareOfflineGame() {
   }
 }
 if (offlineGame) {
+  for (const option of $('gameMode').options) $('offlineMode').append(option.cloneNode(true));
   $("offlineLicenses").append($("agcPlayableLicenses").content.cloneNode(true));
   $("offlineGameIntro").hidden = false;
   prepareOfflineGame();

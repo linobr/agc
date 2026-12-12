@@ -69,6 +69,9 @@ test('a local text key is imported once and cleared on reload without a paid tes
   await page.keyboard.press('Enter');
   await expect(page.locator('#aiSettings')).toHaveText('OpenAI');
   await expect(page.locator('#aiKey')).toHaveValue('');
+  await page.locator('#aiSettings').click();
+  await expect(page.locator('#aiKeyStatus')).toContainText('Not verified');
+  await page.locator('#aiDone').click();
   expect(requests).toEqual([{ key: fake }]);
   await page.reload();
   await expect(page.locator('#aiSettings')).toHaveText('AI');
@@ -101,6 +104,7 @@ test('OpenAI preview is explicit, isolated, reversible and keeps secrets out of 
     expect(stored.includes(privateText)).toBe(false);
   }
   await page.locator('#promptMode').click();
+  await expect(page.locator('#aiKeyStatus')).toHaveText('API connection verified');
   await page.locator('#aiDisconnect').click();
   await expect(page.locator('#promptMode')).toHaveText('Commands');
   await expect.poll(() => posts.at(-1)).toEqual({ token, disconnect: true });

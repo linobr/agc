@@ -18,7 +18,14 @@ function post(body, signal, keepalive = false) {
 export function initOpenAiSettings(onChange) {
   const dialog = $('aiDialog'), key = $('aiKey'), file = $('aiFile'), enable = $('aiEnable');
   const settings = $('aiSettings'), welcome = $('aiWelcome'), error = $('aiError');
-  let token = null, generation = 0;
+  let token = null, generation = 0, verified = false, expiry;
+  function renewExpiry() {
+    clearTimeout(expiry);
+    expiry = setTimeout(() => {
+      if (!token) return;
+      disconnect('OpenAI session expired. Reconnect in AI settings.');
+    }, 30 * 60 * 1000);
+  }
   try { welcome.hidden = localStorage.getItem(dismissed) === '1'; } catch { welcome.hidden = false; }
   function skip() {
     welcome.hidden = true;
@@ -41,9 +48,12 @@ export function initOpenAiSettings(onChange) {
   function render() {
     const active = !!token;
     settings.textContent = active ? 'OpenAI' : 'AI';
-    settings.title = active ? 'OpenAI enabled · AI settings' : 'AI settings';
+    settings.title = active ? (verified ? 'OpenAI connected' : 'OpenAI key loaded · Unverified') : 'AI settings';
+    settings.classList.toggle('unverified', active && !verified);
+    $('aiKeyStatus').textContent = active ? (verified ? 'API connection verified' : 'Key loaded · Not verified yet') : '';
+    $('aiKeyStatus').hidden = !active;
     settings.classList.toggle('connected', active);
-    $('aiTitle').textContent = active ? 'OpenAI is on' : 'Use OpenAI';
+    $('aiTitle').textContent = active ? (verified ? 'OpenAI connected' : 'Key loaded') : 'Use OpenAI';
     $('aiActive').hidden = $('aiDisconnect').hidden = $('aiDone').hidden = !active;
     $('aiImport').hidden = enable.hidden = $('aiDownload').hidden = true;
     $('aiLater').hidden = active;
@@ -55,6 +65,7 @@ export function initOpenAiSettings(onChange) {
     dialog.showModal();
     if (token) return $('aiDone').focus();
     if (!local) {
+      $('aiSaveScene').textContent = 'Save Project';
       $('aiDownload').hidden = false;
       return;
     }
@@ -73,13 +84,15 @@ export function initOpenAiSettings(onChange) {
   function revoke(id) {
     if (id) post({ token: id, disconnect: true }, AbortSignal.timeout(3000), true).catch(() => {});
   }
-  function disconnect() {
+  function disconnect(reason) {
     close();
     if (!token) return;
+    clearTimeout(expiry);
     revoke(token);
     token = null;
+    verified = false;
     render();
-    onChange();
+    onChange(typeof reason === 'string' ? reason : undefined);
   }
   enable.onclick = async () => {
     if (key.disabled) return;
@@ -99,6 +112,8 @@ export function initOpenAiSettings(onChange) {
       if (!id || typeof id !== 'string') throw new Error();
       if (generation !== version || !dialog.open) return revoke(id);
       token = id;
+      verified = false;
+      renewExpiry();
       close();
       skip();
       render();
@@ -142,12 +157,19 @@ export function initOpenAiSettings(onChange) {
     const id = token;
     let res, data;
     try {
+      renewExpiry();
       res = await post({ token: id, prompt }, signal);
       data = await res.json();
     } catch { throw new Error('Local AI service unavailable. Check your connection and try again.'); }
     if (signal.aborted || token !== id) throw new Error('Preview cancelled.');
-    if (res.ok && data?.plan) return { plan: data.plan, source: 'OpenAI' };
+    if (res.ok && data?.plan) {
+      verified = true;
+      render();
+      return { plan: data.plan, source: 'OpenAI' };
+    }
     if (res.status === 401) {
+      clearTimeout(expiry);
+      verified = false;
       token = null;
       render();
       onChange(data?.error === 'key' ? 'OpenAI rejected this API key. Open AI settings to enter a new key.'

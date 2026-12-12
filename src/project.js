@@ -1,8 +1,10 @@
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresentation } from './scan-cleanup.js';
 import { validateGameplay } from "./gameplay.js";
-// Keep ordinary projects readable in v5 editors. Only enemies and routes need v6.
+// Write the earliest version that understands every feature in the project.
 const hasEnemy = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === "enemy");
-export function projectVersion(gameplay, route) {
+const hasShape = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.shape !== undefined);
+export function projectVersion(gameplay, route, presentation) {
+  if (hasShape(gameplay) || presentation?.lighting === 'moonlight') return 7;
   return hasEnemy(gameplay) || route?.length ? 6 : 5;
 }
 
@@ -53,15 +55,18 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (![1,2,3,4,5,6].includes(p.version)) {
+  if (![1,2,3,4,5,6,7].includes(p.version)) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 6.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 7.`);
   }
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
   // Check the declared version before migration clears gameplay in v1 and v2.
   const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
+  const usesV7 = hasShape(p.gameplay) || p.presentation?.lighting === 'moonlight';
+  if (p.version === 7) requireValue(usesV7, "version 7 requires a collectible shape or moonlight");
+  else requireValue(!usesV7, "collectible shapes and moonlight require version 7");
   if (p.version === 6) requireValue(usesV6, "version 6 requires an enemy or a route");
-  else requireValue(!usesV6, "enemies and routes require version 6");
+  else if (p.version < 6) requireValue(!usesV6, "enemies and routes require version 6 or later");
   if (p.version === 1) { p.walk = { ...DEFAULT_WALK }; p.version = 2; }
   if (p.version === 2) { p.gameplay = []; p.version = 3; }
   if (p.version === 3) {

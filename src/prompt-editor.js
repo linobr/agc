@@ -1,9 +1,20 @@
 import { initOpenAiSettings } from './openai-settings.js';
 import { containsKey } from './prompt-plan.mjs';
-import { commandPlan, proposeGame } from './game-prompt.js';
+import { commandPlan, localEditPlan, proposeGame } from './game-prompt.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/game-prompt';
+
+// Only explicit lighting requests bypass the game planner.
+function lightingPreview(text, settings) {
+  const command = text.toLowerCase().trim().replace(/[.!?]+$/, '');
+  if (/^(?:moonlight|night(?: mode)?|(?:switch to |make it |set lighting to )(?:night|moonlight)|nacht(?:modus)?|mach(?:e)? (?:es )?nacht|verwandle die umgebung in eine nachtlandschaft)$/.test(command)) {
+    return { presentation: { ...settings, lighting: 'moonlight', background: 'dark' }, summary: 'Preview moonlight and a deep blue sky.' };
+  }
+  if (/^(?:daylight|day(?: mode)?|(?:switch to |make it |set lighting to )(?:day|daylight)|tag(?:eslicht)?|mach(?:e)? (?:es )?tag)$/.test(command)) {
+    return { presentation: { ...settings, lighting: 'studio', background: 'light' }, summary: 'Preview daylight and a light background.' };
+  }
+}
 
 async function localModelAvailable() {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) return false;
@@ -45,12 +56,12 @@ export function initPromptEditor({ read, write, busy, display }) {
   function updateMode() {
     $('promptMode').textContent = openAi.active ? 'OpenAI' : apple ? 'On-device AI' : 'Commands';
     help.textContent = openAi.active
-      ? 'Preview changes sends your text to OpenAI using your API credits. Your scan stays here.'
+      ? 'Supported follow-up edits run locally. Other previews send your text to OpenAI using your API credits. Your scan stays here.'
       : apple ? 'German or English. Only your text goes to the local model on this Mac.' : defaultHelp;
   }
   const snapshot = () => {
-    const { walk, definitions, route } = read();
-    return { walk, key: JSON.stringify([walk?.spawn, definitions, route]) };
+    const { walk, definitions, route, presentation } = read();
+    return { walk, key: JSON.stringify([walk?.spawn, definitions, route, presentation]) };
   };
   const current = saved => {
     const now = snapshot();
@@ -125,14 +136,22 @@ export function initPromptEditor({ read, write, busy, display }) {
     if (containsKey(text)) return input.oninput();
     const request = pending = { ...snapshot(), controller: new AbortController() };
     const timer = setTimeout(() => request.controller.abort(), 45000);
-    message(openAi.active ? 'Asking OpenAI for a game edit…' : 'Checking your idea against the map…');
+    message('Checking your idea against the map…');
     refresh();
     try {
-      const useModel = !openAi.active && await availability;
+      const lighting = lightingPreview(text, read().presentation);
+      if (lighting) {
+        proposal = { ...snapshot(), ...lighting };
+        message('Local edit · ' + lighting.summary);
+        return;
+      }
+      const local = localEditPlan(text, read());
+      if (!local && openAi.active) message('Asking OpenAI for a game edit…');
+      const useModel = !local && !openAi.active && await availability;
       if (pending !== request) return;
-      const { plan, source } = openAi.active
-        ? await openAi.plan(text, request.controller.signal)
-        : await readPlan(text, useModel, request.controller.signal);
+      const { plan, source } = local ? { plan: local, source: 'Local edit' }
+        : openAi.active ? await openAi.plan(text, request.controller.signal)
+          : await readPlan(text, useModel, request.controller.signal);
       if (pending !== request) return;
       if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
       proposal = { ...snapshot(), ...proposeGame(plan, read(), text) };
@@ -151,9 +170,9 @@ export function initPromptEditor({ read, write, busy, display }) {
   };
   apply.onclick = () => {
     if (!proposal || busy() || !current(proposal)) return refresh();
-    const { definitions, route, starter } = read();
-    const before = structuredClone({ definitions, route });
+    const { definitions, route, starter, presentation } = read();
     const next = proposal;
+    const before = structuredClone(next.presentation ? { presentation } : { definitions, route });
     proposal = previous = null;
     write(next);
     previous = { ...snapshot(), before: { ...before, starter } };

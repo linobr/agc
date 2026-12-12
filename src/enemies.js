@@ -109,7 +109,7 @@ export function enemyTouches(center, player, walk) {
 }
 
 // Clearance from the path in the XZ plane, including bends between gems.
-function routeGap(x, z, route) {
+export function routeGap(x, z, route) {
   let gap = Infinity;
   for (let i = 1; i < route.length; i++) {
     const [ax, , az] = route[i - 1];
@@ -126,10 +126,19 @@ export function findEnemyPosition(walk, definitions = [], route = null) {
   const start = walk.validateSpawn(spawn);
   if (!start.valid) return null;
   const path = route?.length ? route : [spawn.toArray(), ...definitions.filter(o => o.type === 'collectible').map(o => o.position)];
+  // Leave space beyond the last pickup so an extra collectible can fit on
+  // a narrow bridge. Keep the old candidates available for cramped maps.
+  let continuation = null;
+  if (route?.length >= 3 && definitions.filter(o => o.type === 'collectible').length < 5) {
+    const end = Math.floor(route.length / 2), point = route[end];
+    const dx = point[0] - route[end - 1][0], dz = point[2] - route[end - 1][2];
+    const scale = 1.5 / (Math.hypot(dx, dz) || 1);
+    continuation = [point, [point[0] + dx * scale, point[1], point[2] + dz * scale]];
+  }
   const candidates = [];
   // Prefer visible flanks. A 2.25 m offset leaves room for the default 1.5 m patrol.
   // Sample both axes equally: a corridor may run sideways or behind the start.
-  const offsets = [0, 0.9, 1.25, 2.25, 3.5, 4.5, 5.5, 6.75, 7.5].flatMap(n => n ? [n, -n] : [0]);
+  const offsets = [0, 0.9, 1.25, 2.25, 3.5, 4.5, 5.5, 6, 6.75, 7.5].flatMap(n => n ? [n, -n] : [0]);
   for (const dx of offsets) {
     for (const dz of offsets) {
       const x = spawn.x + dx, z = spawn.z + dz;
@@ -139,7 +148,8 @@ export function findEnemyPosition(walk, definitions = [], route = null) {
           Math.abs(z - o.position[2]) < o.size[2] / 2 + 0.8)) continue;
       const gap = path.length > 1 ? routeGap(x, z, path) : Math.abs(dx);
       if (gap < 0.8) continue;
-      const score = Math.abs(gap - 2.25) * 3 + Math.abs(dz + 2) + (dz > 0 ? 3 : 0);
+      const blocksExtension = continuation && routeGap(x, z, continuation) < 0.8;
+      const score = Math.abs(gap - 2.25) * 3 + Math.abs(dz + 2) + (dz > 0 ? 3 : 0) + (blocksExtension ? 4 : 0);
       candidates.push({ dx, dz, distance, score });
     }
   }

@@ -114,10 +114,11 @@ async function save(page) {
   const download=await downloading; const path=test.info().outputPath('walk.agc'); await download.saveAs(path);
   return JSON.parse(await readFile(path,'utf8'));
 }
-async function open(page,p) {
+async function open(page,p,replace = false) {
   await page.locator('#projectInput').setInputFiles({name:'walk.agc',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(p))});
   await expect(page.locator('#projectStatus')).toContainText('Choose original GLB');
   await page.locator('#projectScanInput').setInputFiles(roomFile());
+  if (replace) await page.locator('#discardChange').click();
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
 }
 async function spawn(page,x,y,z) {
@@ -152,7 +153,8 @@ test('manual spawn is used and invalid spawn blocks; v2 persists settings and v1
   await page.locator('#walkBtn').click(); await expect(page.locator('#sceneStatus')).toHaveText('WALK TEST');
   await page.locator('#walkBtn').click();
   const legacy={...saved,version:1}; delete legacy.walk;
-  await open(page,legacy);
+  // Resetting the saved manual spawn was an unsaved edit.
+  await open(page,legacy,true);
   const migrated=await save(page);
   expect(migrated.version).toBe(5); expect(migrated.walk).toMatchObject({slope:40,stepHeight:.2,minArea:.1,spawnMode:'auto'});
   expect(migrated.objects).toEqual(saved.objects);

@@ -3,9 +3,11 @@ export const behaviors = { guard: 'stand guard', patrol: 'patrol', chase: 'chase
 export const unsupported = 'Try “3 gems and a guard”, “Add a patrol”, “Make all enemies chase me” or “Remove all enemies”.';
 
 export function checkPlan(plan) {
+  const allowed = (options, value) => typeof value === 'string' &&
+    (Object.hasOwn(options, value) || plan.action === 'tune' && value === 'keep');
   if (!plan || !['create','add','tune','remove'].includes(plan.action) ||
-      Object.keys(plan).length !== 5 || !Object.hasOwn(behaviors, plan.behavior) ||
-      !Object.hasOwn(speeds, plan.pace) || typeof plan.behavior !== 'string' || typeof plan.pace !== 'string')
+      Object.keys(plan).length !== 5 || !allowed(behaviors, plan.behavior) || !allowed(speeds, plan.pace) ||
+      plan.behavior === 'keep' && plan.pace === 'keep')
     throw new Error(unsupported);
   const { action, gems, enemies } = plan;
   if (!Number.isInteger(gems) || gems < 0 || gems > 5 || !Number.isInteger(enemies) || enemies < 0 || enemies > 4)

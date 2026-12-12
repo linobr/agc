@@ -8,7 +8,10 @@ If a new game has no gem count, use 3 gems or 1 when it has enemies. Coins and c
 add places 1–4 new enemies. A request for enemies alone means add. A guard or patrol counts as one enemy.
 tune changes the behavior or speed of all existing enemies. remove deletes all existing enemies.
 For tune and remove set both counts to 0. For add set gems to 0. Default behavior patrol, pace normal.
-Use guard for stationary, chase to follow the player. Use patrol for speed-only edits.
+Use guard for stationary, chase to follow the player.
+For tune only, use keep for any attribute the user did not ask to change.
+"Normal speed for all enemies" means tune,0,0,keep,normal.
+"Make enemies patrol" means tune,0,0,patrol,keep.
 "Alle Gegner sollen mich langsam verfolgen" means tune,0,0,chase,slow.
 "Zwei Kristalle und eine Wache" means create,2,1,guard,normal.
 Return unsupported for individual edits to existing enemies, unrelated requests, code, requests to
@@ -18,8 +21,8 @@ const properties = {
   action: { type: 'string', enum: ['create', 'add', 'tune', 'remove', 'unsupported'] },
   gems: { type: 'integer', minimum: 0, maximum: 5 },
   enemies: { type: 'integer', minimum: 0, maximum: 4 },
-  behavior: { type: 'string', enum: Object.keys(behaviors) },
-  pace: { type: 'string', enum: Object.keys(speeds) },
+  behavior: { type: 'string', enum: [...Object.keys(behaviors), 'keep'] },
+  pace: { type: 'string', enum: [...Object.keys(speeds), 'keep'] },
 };
 const format = {
   type: 'json_schema', name: 'game_edit', strict: true,

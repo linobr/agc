@@ -1,19 +1,29 @@
 import * as THREE from 'three';
-import { ACTION_TYPES, GAME_TYPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
+import { ACTION_TYPES, COLLECTIBLE_SHAPES, GAME_TYPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy } from './enemies.js';
 import { makeEnemyModel } from './enemy-model.js';
+import { makeCollectibleModel } from './collectible-model.js';
+import { createStarterGame } from './starter-game.js';
 const $ = id => document.getElementById(id);
-const colors = { trigger:0x3485dd, goal:0x23a965, collectible:0xe8ae26 };
+const colors = { trigger:0x3485dd, goal:0x23a965 };
 const labels = { showMessage:'Show message', activate:'Activate object', deactivate:'Deactivate object', completeObjective:'Mark objective complete', finishGame:'Finish game' };
 const option = (value,text) => { const o=document.createElement('option'); o.value=value; o.textContent=text; return o; };
 
 export class GameplayEditor {
-  constructor(scene, { busy, select, position, enemyPosition, notify, change }) {
+  constructor(scene, { busy, select, position, walk, enemyPosition, notify, change }) {
     this.previewGroup = new THREE.Group(); scene.add(this.previewGroup);
     this.group=new THREE.Group(); scene.add(this.group); this.definitions=[]; this.nodes=new Map(); this.selectedId=null;
     this.busy=busy; this.onSelect=select; this.position=position; this.notify=notify; this.onChange=change;
-    this.enemyPosition=enemyPosition;
+    this.enemyPosition=enemyPosition; this.walk=walk;
     for (const type of GAME_TYPES) $(`add${type[0].toUpperCase()+type.slice(1)}`).onclick=()=>this.add(type);
+    const appearance = $('collectibleShape');
+    appearance.replaceChildren(option('gem', 'Gold gem'),
+      ...Object.entries(COLLECTIBLE_SHAPES).map(([key, label]) => option(key, label)));
+    appearance.onchange = () => this.edit(o => {
+      if (o.type !== 'collectible') return;
+      if (appearance.value === 'gem') delete o.shape;
+      else if (Object.hasOwn(COLLECTIBLE_SHAPES, appearance.value)) o.shape = appearance.value;
+    });
     for (const field of ['behavior','speed','radius','axis']) {
       const input = $(`enemy${field[0].toUpperCase() + field.slice(1)}`);
       input.onchange = () => this.edit(o => {
@@ -38,7 +48,14 @@ export class GameplayEditor {
   add(type) {
     if(this.busy()) return;
     if(this.definitions.length>=GAME_LIMITS.objects) return this.notify('Maximum 100 gameplay objects.');
-    const base=this.position();
+    let base=this.position();
+    const hasCollectibles = this.definitions.some(o => o.type === 'collectible');
+    // Use a verified destination for a first goal or first pickup. A goal added
+    // after pickups becomes a return goal. Never move an existing object.
+    if ((type === 'goal' && !this.definitions.length) || (type === 'collectible' && !hasCollectibles)) {
+      const route = createStarterGame(this.walk?.())?.route;
+      if (route) base = new THREE.Vector3().fromArray(route[(route.length - 1) / 2]);
+    }
     let o;
     if (type === 'enemy') {
       const count = this.definitions.filter(o => o.type === 'enemy').length;
@@ -49,20 +66,23 @@ export class GameplayEditor {
       o.name = `Enemy ${count + 1}`;
     } else o={id:THREE.MathUtils.generateUUID(),name:`${type[0].toUpperCase()+type.slice(1)} ${this.definitions.length+1}`,type,
       position:[base.x,base.y+(type==='collectible'?.7:1),base.z],size:type==='collectible'?[.5,.5,.5]:[2,2,2],enabled:true,rules:[],
-      ...(type==='goal'?{requireAll:false}:{})};
+      ...(type==='goal'?{requireAll:hasCollectibles}:{})};
     this.definitions.push(o); this.createNode(o); this.select(o.id); this.onChange();
   }
   makeNode(o) {
+    if (o.type === 'collectible') {
+      const root = makeCollectibleModel(o.shape);
+      root.userData.gameId = o.id;
+      return root;
+    }
     if (o.type === 'enemy') {
       const root = makeEnemyModel();
       root.traverse(node => { node.userData.gameId = o.id; });
       return root;
     }
     const root=new THREE.Group(); root.userData.gameId=o.id;
-    const geometry=o.type==='collectible'?new THREE.OctahedronGeometry(.5):new THREE.BoxGeometry(1,1,1);
-    const mesh=new THREE.Mesh(geometry,o.type==='collectible'
-      ? new THREE.MeshStandardMaterial({color:0xffb10a,emissive:0x884b00,flatShading:true,transparent:true})
-      : new THREE.MeshBasicMaterial({color:colors[o.type],transparent:true,opacity:.18,depthWrite:false}));
+    const geometry=new THREE.BoxGeometry(1,1,1);
+    const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:colors[o.type],transparent:true,opacity:.18,depthWrite:false}));
     root.add(mesh,new THREE.LineSegments(new THREE.EdgesGeometry(geometry),new THREE.LineBasicMaterial({color:colors[o.type]})));
     if (o.type==='goal') {
       // Keep the walking area visible in play mode. Only the editor shows the full volume.
@@ -88,6 +108,7 @@ export class GameplayEditor {
       const node = this.makeNode(o);
       this.updateNode(o, node);
       if (o.type === 'enemy') node.userData.animate(null, true, o.enabled);
+      if (o.type === 'collectible') node.userData.animate(0, false, o.enabled);
       this.previewGroup.add(node);
     }
     const path = proposal.route;
@@ -127,7 +148,14 @@ export class GameplayEditor {
   edit(change) {
     if(this.busy() || !this.selected) return;
     const old=structuredClone(this.selected);
-    try { change(this.selected); validateGameplay(this.definitions); this.updateNode(this.selected); }
+    try {
+      change(this.selected);
+      validateGameplay(this.definitions);
+      if (this.selected.shape !== old.shape) {
+        this.disposeNode(this.nodes.get(old.id));
+        this.createNode(this.selected);
+      } else this.updateNode(this.selected);
+    }
     catch(error) { Object.assign(this.selected,old); this.notify(error.message); }
     this.render(); this.sync();
     this.onChange();
@@ -148,6 +176,8 @@ export class GameplayEditor {
     $('gameName').value=o.name; $('gameEnabled').checked=o.enabled;
     for(const field of ['position','size']) ['x','y','z'].forEach((a,i)=>{$(`game-${field}-${a}`).value=o[field][i];});
     $('gameGoalOptions').hidden=o.type!=='goal'; $('gameRequireAll').checked=!!o.requireAll;
+    $('collectibleOptions').hidden = o.type !== 'collectible';
+    $('collectibleShape').value = o.shape || 'gem';
     const enemy = o.type === 'enemy';
     $('enemyOptions').hidden = !enemy;
     for (const axis of ['x', 'y', 'z']) $(`game-size-${axis}`).disabled = enemy;
@@ -188,6 +218,10 @@ export class GameplayEditor {
     for(const o of this.definitions) {
       const root=this.nodes.get(o.id);
       root.visible=!session || (o.type!=='trigger' && session.enabled.get(o.id) && !session.collected.has(o.id));
+      if (o.type === 'collectible') {
+        root.userData.animate(session?.elapsed || 0, !session && this.selectedId===o.id, !!session || o.enabled);
+        continue;
+      }
       if (o.type === 'enemy') {
         const state = session?.enemies.get(o.id);
         if (state) root.position.copy(state.position);
@@ -204,7 +238,7 @@ export class GameplayEditor {
         pad.scale.y=Math.min(1,0.055/o.size[1]);
         pad.position.y=(pad.scale.y-1)/2;
       }
-      root.children[0].material.opacity=!session && !o.enabled ? .06 : o.type==='collectible'?.9:.18;
+      root.children[0].material.opacity=!session && !o.enabled ? .06 : .18;
       const color=!session && this.selectedId===o.id ? 0xff4400 : session && o.type==='goal' && o.requireAll && session.collected.size<session.total ? 0xee9933 : colors[o.type];
       root.children[1].material.color.set(color);
       if (o.type==='goal') root.children[2].material.color.set(color);

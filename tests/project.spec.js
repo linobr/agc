@@ -154,7 +154,9 @@ test("wrong, modified or corrupt scans leave existing scene intact; opening can 
   await page.locator("#projectScanInput").setInputFiles({ ...scanFile(), buffer: Buffer.alloc(scanFile().buffer.length) });
   await expect(page.locator("#projectStatus")).toContainText("complete binary GLB");
   await expect(page.locator("#objectName")).toHaveValue("Test box 1");
+  await expect(page.locator("#unsavedDialog")).toBeHidden();
   await page.locator("#projectScanInput").setInputFiles(scanFile());
+  await page.locator("#discardChange").click();
   await expect(page.locator("#projectStatus")).toContainText("Project opened");
   await expect(page.locator("#objectName")).toHaveValue("generated-scan");
 });
@@ -271,7 +273,7 @@ test("project versions 1–5 round-trip as v5 and cannot silently discard enemie
     expect(() => parseSaved({ ...legacy, gameplay: [enemy] })).toThrow("require version 6");
     expect(() => parseSaved({ ...legacy, route })).toThrow("require version 6");
   }
-  for (const version of ["6", 6.5, 7, null]) {
+  for (const version of ["6", 6.5, 8, null]) {
     expect(() => parseSaved({ ...project, version, route })).toThrow("Unsupported AGC project version");
   }
   expect(() => parseSaved({ ...project, version: 6 })).toThrow("requires an enemy or a route");

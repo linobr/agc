@@ -2,6 +2,7 @@ import { advanceEnemy, enemyState, enemyTouches, ENEMY_SIZE } from './enemies.js
 
 // Deliberately finite vocabulary. Actions change state but never emit events.
 export const GAME_TYPES = ['trigger', 'goal', 'collectible', 'enemy'];
+export const COLLECTIBLE_SHAPES = Object.freeze({ coin: 'Coin', star: 'Star', chest: 'Treasure chest' });
 export const ACTION_TYPES = ['showMessage', 'activate', 'deactivate', 'completeObjective', 'finishGame'];
 export const GAME_LIMITS = { objects: 100, enemies: 8, rules: 8, name: 100, message: 500, objective: 100 };
 const check = (ok, message) => { if (!ok) throw new Error(`Invalid AGC project: gameplay ${message}.`); };
@@ -15,7 +16,8 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
   check(definitions.filter(o => o?.type === 'enemy').length <= GAME_LIMITS.enemies, 'at most eight enemies');
   const ids = new Set(sceneIds), gameplayIds = new Set();
   for (const o of definitions) {
-    const fields = o?.type === 'enemy' ? ['behavior','speed','radius','axis'] : o?.type === 'goal' ? ['requireAll'] : [];
+    const fields = o?.type === 'enemy' ? ['behavior','speed','radius','axis']
+      : o?.type === 'goal' ? ['requireAll'] : o?.type === 'collectible' ? ['shape'] : [];
     keys(o, ['id','name','type','position','size','enabled','rules', ...fields]);
     check(string(o.id,100) && !ids.has(o.id), 'object IDs must be unique'); ids.add(o.id); gameplayIds.add(o.id);
     check(string(o.name,GAME_LIMITS.name), 'name'); check(GAME_TYPES.includes(o.type), 'object type');
@@ -23,6 +25,8 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
     for (const [key,min,max] of [['position',-1e6,1e6],['size',0.1,100]])
       check(Array.isArray(o[key]) && o[key].length === 3 && o[key].every(n => typeof n === 'number' && Number.isFinite(n) && n>=min && n<=max), key);
     check(Array.isArray(o.rules) && o.rules.length <= GAME_LIMITS.rules, 'at most eight rules per object');
+    if (o.type === 'collectible' && Object.hasOwn(o, 'shape'))
+      check(typeof o.shape === 'string' && Object.hasOwn(COLLECTIBLE_SHAPES, o.shape), 'collectible shape');
     if (o.type === 'goal') { check(typeof o.requireAll === 'boolean', 'goal requireAll flag'); check(o.rules.length === 0, 'goals use the built-in win condition'); }
     if (o.type === 'enemy') {
       check(o.rules.length === 0, 'enemies cannot have rules');
@@ -63,7 +67,7 @@ export class GameSession {
     this.grace = 0; this.respawnPoint = null;
     this.spawnGoals = new Set(); this.mustReenter = false;
     this.ruleMessage = ''; this.goalLocked = false;
-    this.won = false; this.elapsed = 0; this.started = this.clock();
+    this.won = false; this.finishedBy = null; this.elapsed = 0; this.started = this.clock();
   }
   get showingGoalHint() { return this.goalLocked && !this.grace && !this.won && !this.mustReenter; }
   get message() {
@@ -72,14 +76,14 @@ export class GameSession {
     if (this.showingGoalHint) return `Collect all items first (${this.collected.size}/${this.total}).`;
     return this.ruleMessage;
   }
-  finish() { this.won = true; this.elapsed = Math.max(0,(this.clock()-this.started)/1000); }
-  act(a) {
+  finish(sourceId) { this.won = true; this.finishedBy = sourceId; this.elapsed = Math.max(0,(this.clock()-this.started)/1000); }
+  act(a, sourceId) {
     switch(a.type) {
       case 'showMessage': this.ruleMessage = a.text; break;
       case 'activate': this.enabled.set(a.targetId,true); break;
       case 'deactivate': this.enabled.set(a.targetId,false); break;
       case 'completeObjective': this.objectives.add(a.objective); break;
-      case 'finishGame': this.finish(); break;
+      case 'finishGame': this.finish(sourceId); break;
     }
   }
   tick(position, dt = 1 / 120, walkData = null) {
@@ -129,17 +133,22 @@ export class GameSession {
     for (const [o,event] of events) {
       for (const rule of o.rules) {
         if (this.won) break;
-        if (rule.event === event) this.act(rule.action);
+        if (rule.event === event) this.act(rule.action, o.id);
       }
     }
     // Check goals after pickups/actions so a final pickup inside a goal can unlock it.
     for (const o of this.definitions) if (!this.won && o.type === 'goal' && this.enabled.get(o.id) && this.inside.get(o.id)) {
       if (o.requireAll && this.collected.size < this.total) this.goalLocked = true;
       else if (this.spawnGoals.has(o.id)) this.mustReenter = true;
-      else this.finish();
+      else this.finish(o.id);
     }
     if (this.goalLocked && !this.won) this.ruleMessage = '';
   }
+}
+
+export function pickupHint(object, count = 0, total = 1) {
+  const name = COLLECTIBLE_SHAPES[object.shape]?.toLowerCase();
+  return total === 1 ? `collect the ${name || 'gold gem'}` : `collect ${name || 'gem'} ${count + 1} of ${total}`;
 }
 
 // A compass for a single pickup and its return goal. Derive the direction from
@@ -154,5 +163,5 @@ export function simpleGameHint(session, player) {
   const dx = target.position[0] - player.x, dz = target.position[2] - player.z;
   if (Math.hypot(dx,dz) < 0.1) return '';
   const key = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'D →' : 'A ←') : (dz > 0 ? 'S ↓' : 'W ↑');
-  return returning ? `Press ${key} to return to the green goal.` : `Press ${key} to collect the gold gem.`;
+  return returning ? `Press ${key} to return to the green goal.` : `Press ${key} to ${pickupHint(target)}.`;
 }

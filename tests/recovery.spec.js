@@ -1,0 +1,151 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { roomFile } from './fixture.js';
+
+async function save(page, selector = '#exportBtn') {
+  const dl = page.waitForEvent('download');
+  await page.locator(selector).click();
+  return readFile(await (await dl).path());
+}
+
+async function openRoom(page) {
+  await page.goto('./');
+  await page.locator('#fileInput').setInputFiles(roomFile());
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
+}
+
+test('project change protects unsaved work and offers a downloadable copy', async ({page}) => {
+  await page.goto('./');
+  const empty = { name: 'empty.agc', mimeType: 'application/json', buffer: await save(page) };
+  await page.locator('#addBoxBtn').click();
+  await page.locator('#projectInput').setInputFiles(empty);
+  await expect(page.locator('#cancelChange')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#projectStatus')).toContainText('unchanged');
+  await expect(page.locator('#objectCount')).toHaveText('1');
+  await page.locator('#projectInput').setInputFiles(empty);
+  const backup = JSON.parse(await save(page, '#saveChange'));
+  expect(backup.objects[0].name).toBe('Test box 1');
+  await expect(page.locator('#objectCount')).toHaveText('1');
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  await page.locator('#finishChange').click();
+  await expect(page.locator('#objectCount')).toHaveText('0');
+  await expect(page.locator('#recoverDraft')).toBeHidden();
+});
+
+test('draft restores a changed game after reload, requiring the correct GLB', async ({page}) => {
+  await openRoom(page);
+  await page.locator('#addCollectible').click();
+  await page.locator('#addGoal').click();
+  await page.locator('#gamePrompt').fill('private words only, no preview');
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith('agc.draft.')))));
+  expect(draft.project.gameplay).toHaveLength(2);
+  expect(Object.keys(draft.project.objects[0].source).sort()).toEqual(['byteLength', 'fileName', 'sha256']);
+  expect(JSON.stringify(draft)).not.toContain('private words');
+  await page.reload();
+  await page.locator('#recoverDraft').click();
+  await page.getByRole('button', { name:'Restore', exact: true }).click();
+  await expect(page.locator('#projectStatus')).toContainText('Choose original GLB');
+  const wrong = roomFile();
+  wrong.buffer[wrong.buffer.length - 1] ^= 1;
+  await page.locator('#projectScanInput').setInputFiles(wrong);
+  await expect(page.locator('#projectStatus')).toContainText('checksum does not match');
+  await page.locator('#projectScanInput').setInputFiles(roomFile());
+  await expect(page.locator('#projectStatus')).toContainText('Draft restored');
+  await expect(page.locator('#gameCount')).toHaveText('2/100');
+  await expect(page.locator('#saveState')).toHaveText('EDITED');
+  expect(JSON.parse(await save(page)).gameplay).toEqual(draft.project.gameplay);
+  await expect(page.locator('#saveState')).toHaveText('LOCAL');
+  await page.reload();
+  await expect(page.locator('#recoverDraft')).toBeHidden();
+});
+
+test('blocked browser storage leaves the unsaved change guard and manual download working', async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get: () => { throw new Error('disabled'); } }));
+  await page.goto('./');
+  const empty = await save(page);
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft unavailable');
+  await page.locator('#projectInput').setInputFiles({name:'empty.agc', mimeType:'application/json', buffer:empty});
+  await page.locator('#cancelChange').click();
+  expect(JSON.parse(await save(page)).objects).toHaveLength(1);
+});
+
+test('draft can be disabled, and never leaks edits into a second tab', async ({page}) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  const other = await page.context().newPage();
+  await other.goto('./');
+  await expect(other.locator('#objectCount')).toHaveText('0');
+  await expect(other.locator('#recoverDraft')).toBeVisible();
+  await other.close();
+  await page.locator('#draftsBtn').click();
+  await page.locator('#draftsEnabled').uncheck();
+  await page.locator('#draftsClose').click();
+  await page.reload();
+  await expect(page.locator('#recoverDraft')).toBeHidden();
+  await expect(page.locator('#draftsBtn')).toHaveText('Drafts off');
+});
+
+test('timed game can expire, restart and return to classic with sound off', async ({page}) => {
+  await page.goto('./');
+  await page.locator('#tryIslandBtn').click();
+  await page.locator('#gameMode').selectOption('30');
+  await page.locator('#gameBtn').click();
+  await expect(page.locator('#gameHudTime')).toContainText('s left');
+  await expect(page.locator('#gameSound')).toHaveAttribute('aria-pressed','false');
+  await page.locator('#gameSound').click();
+  await expect(page.locator('#gameSound')).toHaveAttribute('aria-pressed','true');
+  await page.evaluate(() => { window.agcDebug.gameplay.session.started -= 31000; });
+  await expect(page.locator('#gameResult')).toHaveText('Time’s up!');
+  await expect(page.locator('#gameWin')).toBeVisible();
+  await page.locator('#gameWinRestart').click();
+  await expect(page.locator('#gameWin')).toBeHidden();
+  await expect(page.locator('#gameHudTime')).toContainText('s left');
+  await page.keyboard.press('Escape');
+  await page.locator('#gameMode').selectOption('0');
+  await page.locator('#gameBtn').click();
+  await expect(page.locator('#gameHudTime')).toContainText('Time:');
+  await expect(page.locator('#gameSound')).toHaveAttribute('aria-pressed','false');
+});
+
+test('moonlight preview is local, reversible and only committed settings use v7', async ({page}) => {
+  const sent = [];
+  page.on('request', request => {
+    if (request.method() === 'POST') sent.push(request.url());
+  });
+  await page.route('**/api/game-prompt', route => route.fulfill({ json: { available: true } }));
+  await page.goto('./');
+  await page.locator('#tryIslandBtn').click();
+  await page.locator('#gamePrompt').fill('Verwandle die Umgebung in eine Nachtlandschaft.');
+  await page.locator('#previewPrompt').click();
+  await expect(page.locator('#promptStatus')).toContainText('moonlight');
+  const previous = JSON.parse(await save(page));
+  expect(previous.version).toBeLessThan(7);
+  await page.locator('#applyPrompt').click();
+  const next = JSON.parse(await save(page));
+  expect(next.version).toBe(7);
+  expect(next.presentation.lighting).toBe('moonlight');
+  expect(next.gameplay).toEqual(previous.gameplay);
+  await page.locator('#undoPrompt').click();
+  await expect(page.locator('#lightingMode')).toHaveValue(previous.presentation.lighting);
+  expect(sent).toEqual([]);
+});
+
+test('two tabs restoring the same draft fork their work after a change', async ({page}) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  const second = await page.context().newPage();
+  await second.goto('./');
+  await second.locator('#recoverDraft').click();
+  await second.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(second.locator('#projectStatus')).toContainText('Draft restored');
+  await page.locator('#addBoxBtn').click();
+  const sizes = () => page.evaluate(() => Object.keys(localStorage)
+    .filter(k => k.startsWith('agc.draft.')).map(k => JSON.parse(localStorage[k]).project.objects.length).sort());
+  await expect.poll(sizes).toEqual([1,2]);
+  await second.close();
+});

@@ -20,7 +20,7 @@ export function validateCleanup(c) {
     optimization:{target:c.optimization.target,error:c.optimization.error}, proxy:{enabled:c.proxy.enabled,target:c.proxy.target,error:c.proxy.error} };
 }
 export function validatePresentation(p) {
-  if (!p || !['studio','neutral','original'].includes(p.lighting) || !['light','dark'].includes(p.background) ||
+  if (!p || !['studio','neutral','original','moonlight'].includes(p.lighting) || !['light','dark'].includes(p.background) ||
       typeof p.exposure !== 'number' || !Number.isFinite(p.exposure) || p.exposure < 0.2 || p.exposure > 3)
     throw new Error('Invalid AGC project: presentation settings.');
   return { lighting:p.lighting, exposure:p.exposure, background:p.background };

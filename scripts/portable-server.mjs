@@ -1,7 +1,13 @@
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname } from 'node:path';
+import { extname, join } from 'node:path';
 import { createOpenAiHandler } from './scripts/openai-prompt.mjs';
+
+if (Number.parseInt(process.versions.node, 10) < 22) {
+  console.error('AGC needs Node.js 22 or newer. Install it from https://nodejs.org/ and start AGC again.');
+  process.exit(1);
+}
 
 const handleAi = createOpenAiHandler();
 const mime = {
@@ -32,6 +38,33 @@ const server = createServer((req, res) => {
   if (!file) return res.writeHead(404).end();
   res.writeHead(200, { 'Content-Type': file.type, 'Content-Length': file.data.length }).end(file.data);
 });
-server.listen(0, '127.0.0.1', () => {
-  console.log('Open http://127.0.0.1:' + server.address().port + '/agc/ in your browser. Press Ctrl+C to stop.');
+function openBrowser(url) {
+  // Only the fixed loopback URL from our own listening socket is passed to the OS.
+  const [program, args] = process.platform === 'darwin' ? ['/usr/bin/open', [url]]
+    : process.platform === 'win32'
+      ? [join(process.env.SystemRoot, 'System32', 'cmd.exe'), ['/d', '/c', 'start', '', url]]
+      : ['xdg-open', [url]];
+  const child = spawn(program, args, { stdio: 'ignore', windowsHide: true });
+  const manual = () => console.warn('Please open the local link above in your browser.');
+  child.once('error', manual);
+  child.once('exit', code => { if (code !== 0) manual(); });
+  child.unref();
+}
+
+let temporary = false;
+server.on('error', error => {
+  if (error.code === 'EADDRINUSE' && !temporary) {
+    temporary = true;
+    console.warn('The usual AGC address is busy. This session will use a temporary address with separate drafts and preferences.');
+    server.listen(0, '127.0.0.1');
+    return;
+  }
+  console.error('AGC could not start its local server. Check local network permissions and try again.');
+  process.exitCode = 1;
 });
+server.once('listening', () => {
+  const url = 'http://127.0.0.1:' + server.address().port + '/agc/';
+  console.log('Open ' + url + ' in your browser. Press Ctrl+C to stop.');
+  if (process.argv.slice(2).includes('--open')) openBrowser(url);
+});
+server.listen(41683, '127.0.0.1');

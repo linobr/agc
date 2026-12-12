@@ -1,7 +1,23 @@
 import { Vector3 } from 'three';
+import { GameSession } from './gameplay.js';
 
 const contactRadius = 0.3;
 const playerHeight = 1.8;
+
+// Use the game's own contact volumes and action order. A trigger can enable a
+// pickup under the player, then that pickup can unlock or activate the goal.
+function instantWin(definitions, walk) {
+  const session = new GameSession(definitions, () => 0);
+  for (let i = 0; i < session.total + 2; i++) {
+    const before = session.collected.size;
+    const entering = session.inside.size === 0;
+    session.tick(walk.spawn, 0, walk);
+    if (session.won) return session.finishedBy;
+    // After the initial enter events only a new pickup can fire another action.
+    if (!entering && session.collected.size === before) break;
+  }
+  return null;
+}
 
 function inspectContactSupport(object, walk) {
   const [x, y, z] = object.position;
@@ -70,6 +86,15 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
     objectId: object.id,
     message: `Enable “${object.name}” or add an activation rule from an active object.`,
   }));
+  if (hasWinCondition && walkData?.spawn) {
+    const winner = byId.get(instantWin(definitions, walkData));
+    if (winner) {
+      const tip = winner.type === 'goal'
+        ? 'Move the goal away from the start or require a collectible outside the start area.'
+        : 'Move the object away from the start or change its Finish game rule.';
+      notes.push({ objectId: winner.id, message: `“${winner.name}” ends the game immediately at spawn. ${tip}` });
+    }
+  }
   if (walkData?.spawn && walkData.activeRegion) {
     const needsCollectibles = pending.some(object => object.type === 'goal' && object.requireAll);
     for (const object of pending) {

@@ -6,21 +6,55 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url));
 const instructions = `AGC local editor
 
 1. Install Node.js 22 or newer from https://nodejs.org/ if needed.
-2. Extract this entire ZIP and open a terminal in the extracted folder.
-3. Run node agc.mjs and open the local link it prints.
-4. Choose OpenAI to use your own API key or skip it to use commands.
+2. Extract the entire ZIP. No npm install is required.
+3. Double-click Start AGC.command on macOS or Start AGC.cmd on Windows.
+   Your default browser should open. You can also follow the local link
+   in the terminal. Keep the terminal open while editing.
+4. Try the example or choose Open Project and select your .agc file.
+   Keep your original GLB next to it so you can reopen the scan.
+5. Save your project before stopping AGC with Ctrl+C in the terminal.
 
-Keep the terminal open while editing. Save your project and press Ctrl+C
-in the terminal to stop. No npm install is needed. Never put a key in a file
-in this folder or share one with another person.
+For a manual start on any supported system, open a terminal in the extracted
+folder, run node agc.mjs and follow the link it prints. Use the address from
+this launch. AGC normally uses http://127.0.0.1:41683/agc/ and chooses a
+temporary address if that port is busy. Browser drafts and preferences are
+specific to the address and browser profile.
+
+OpenAI is optional. Only enter your own key in the local AI settings. Using
+OpenAI previews can cost API credits. Keep key files outside this folder.
 `;
+
+const macStarter = `#!/bin/sh
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+export PATH
+if ! command -v node >/dev/null 2>&1; then
+  echo 'Install Node.js 22 or newer from https://nodejs.org/ and start AGC again.'
+elif node "$(dirname "$0")/agc.mjs" --open; then
+  exit 0
+fi
+echo 'Press Return to close.'
+read -r reply
+exit 1
+`;
+
+const windowsStarter = `@echo off
+setlocal DisableDelayedExpansion
+for %%N in (node.exe) do set "NODE_EXE=%%~$PATH:N"
+if not defined NODE_EXE (
+  echo Install Node.js 22 or newer from https://nodejs.org/ and start AGC again.
+  pause
+  exit /b 1
+)
+"%NODE_EXE%" "%~dp0agc.mjs" --open
+if errorlevel 1 pause
+`.replace(/\n/g, '\r\n');
 
 // Small ZIP32 archive with fixed ASCII names and one central record per file.
 // Node's zlib handles compression and CRCs without external programs.
 function zip(entries) {
   const parts = [], directory = [];
   let offset = 0;
-  for (const [name, data] of entries) {
+  for (const [name, data, executable] of entries) {
     const packed = deflateRawSync(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50);
@@ -33,8 +67,9 @@ function zip(entries) {
     local.writeUInt16LE(name.length, 26);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50);
-    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(0x0314, 4); // Unix creator so extractors preserve the macOS launcher's mode.
     local.copy(central, 6, 4);
+    central.writeUInt32LE((executable ? 0o100755 : 0o100644) * 65536, 38);
     central.writeUInt32LE(offset, 42);
     const path = Buffer.from(name);
     parts.push(local, path, packed);
@@ -65,6 +100,8 @@ export function portableEditor() {
         .replace('[/* AGC_ASSETS */]', JSON.stringify(assets));
       const entries = [
         ['README.txt', Buffer.from(instructions)], ['agc.mjs', Buffer.from(server)],
+        ['Start AGC.command', Buffer.from(macStarter), true],
+        ['Start AGC.cmd', Buffer.from(windowsStarter)],
         ...['LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs'].map(name => [name, read(name)]),
         ...assets.map(name => ['agc/' + name, readFileSync(join(dir, name))]),
       ];

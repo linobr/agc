@@ -1,3 +1,5 @@
+import { pickupHint } from './gameplay.js';
+
 // A tenth of a millimetre accommodates cross-platform spawn calculations.
 export function samePoint(a, b, height = 0) {
   return Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 &&
@@ -62,7 +64,6 @@ export function routeHint(route, session, player) {
   const direction = nextDirection(route, session, player);
   if (!direction) return 'Off route. Restart to return to the start.';
   const count = session.collected.size;
-  const target = count === session.total ? 'return to the green goal' :
-    session.total === 1 ? 'collect the gold gem' : `collect gem ${count + 1} of ${session.total}`;
+  const target = count === session.total ? 'return to the green goal' : pickupHint(objective, count, session.total);
   return `Press ${direction.key} ${direction.arrow} to ${target}.`;
 }

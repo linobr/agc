@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { GameSession } from './gameplay.js';
+import { routeGap } from './enemies.js';
 import { WalkPlayer } from './walk.js';
 import { directions, nextDirection, samePoint } from './route-guidance.js';
 
@@ -146,7 +147,7 @@ export function matchesRoute(route, spawn, definitions) {
   return pickups.length === gems.length;
 }
 
-export function createStarterGame(walk, count = 1) {
+export function createStarterGame(walk, count = 1, previous = null) {
   if (!Number.isInteger(count) || count < 1 || count > 5) return null;
   if (!walk?.spawn?.isVector3 || !walk.validateSpawn || !walk.support || !walk.nearby || !walk.clear) return null;
   const { valid, regionId } = walk.validateSpawn(walk.spawn);
@@ -159,17 +160,44 @@ export function createStarterGame(walk, count = 1) {
   const budget = { edges, attempts: 6, contacts: 650000 };
   const path = [walk.spawn], gems = [];
 
+  // Follow every cell of an existing verified route before exploring new
+  // branches. Recheck geometry and run the full round trip after extending it.
+  const prefix = [], savedPickups = new Set();
+  const guards = previous?.definitions.filter(o => o.enabled && o.type === 'enemy' && o.behavior === 'guard') ?? [];
+  if (previous) {
+    const { route, definitions } = previous;
+    if (!matchesRoute(route, walk.spawn, definitions)) return null;
+    for (let i = 1; i <= (route.length - 1) / 2; i++) {
+      const dx = route[i][0] - route[i - 1][0], dz = route[i][2] - route[i - 1][2];
+      const length = Math.hypot(dx, dz);
+      const step = directions.find(d => d.x === Math.round(dx / length) && d.z === Math.round(dz / length));
+      if (!step) return null;
+      const cells = Math.round(length / stride);
+      for (let cell = 0; cell < cells; cell++) prefix.push(step);
+      if (definitions.some(o => o.type === 'collectible' && samePoint(route[i], o.position, 0.7)))
+        savedPickups.add(prefix.length);
+    }
+  }
+
   function search(direction, allowTurns) {
     if (path.length > maxSteps) return null;
     const last = path.at(-1);
-    const options = allowTurns ? [direction, ...directions.filter(d => d !== direction)] : [direction];
+    const required = prefix[path.length - 1];
+    const options = required ? [required] : allowTurns ? [direction, ...directions.filter(d => d !== direction)] : [direction];
     for (const step of options) {
       const dest = { x: last.x + step.x * stride, z: last.z + step.z * stride };
       if (!canExtend(path, dest)) continue;
       if (--budget.edges < 0 || budget.attempts <= 0 || budget.contacts <= 0) return null;
       const point = advance(walk, regionId, last, step);
       if (!point) continue;
-      const addGem = canPlaceGem(walk.spawn, gems, point) && walk.validateSpawn(point).valid;
+      // A clear pickup beyond an immovable guard need not have a clear path.
+      if (!required && guards.some(({ position: [x, y, z] }) =>
+        y >= point.y - 0.6 && y <= point.y + 2.4 && routeGap(x, z, [last.toArray(), point.toArray()]) < 0.8)) continue;
+      const blocked = previous && !required && previous.definitions.some(o =>
+        Math.abs(o.position[0] - point.x) < o.size[0] / 2 + 0.25 &&
+        Math.abs(o.position[2] - point.z) < o.size[2] / 2 + 0.25);
+      const addGem = required ? savedPickups.has(path.length)
+        : !blocked && canPlaceGem(walk.spawn, gems, point) && walk.validateSpawn(point).valid;
       path.push(point);
       if (addGem) gems.push(point);
       if (gems.length === count) {
@@ -189,6 +217,8 @@ export function createStarterGame(walk, count = 1) {
     }
     return null;
   }
+
+  if (prefix.length) return search(prefix[0], true);
 
   // Preserve the short straight route when possible, then explore corners.
   for (const direction of directions) {

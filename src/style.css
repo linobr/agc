@@ -1591,3 +1591,31 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 @container scene (max-height: 420px) {
   .empty-state:has(#aiWelcome:not([hidden])) .intro-copy small { display: none; }
 }
+
+/* Project recovery and safe handoff to the local editor */
+#draftsBtn, #recoverDraft { flex: none; color: #265f4b; font-weight: 600; }
+#recoverDraft { background: #14674e; color: white; border-color: transparent; }
+#draftsBtn.draft-warning, #changeError { color: #89460c; background: #fff0d5; }
+#draftsDialog { width: min(470px, calc(100vw - 24px)); }
+#draftsDialog label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+#draftsEnabled { accent-color: #14674e; width: 17px; height: 17px; }
+#draftList { margin-top: 14px; color: #455c51; font-size: 12px; }
+#draftList > div { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+#draftList span { flex: 1; overflow-wrap: anywhere; }
+#draftList button, #aiTransfer button { background: #f2f7f4; border: 1px solid #cbdad1; color: #205b45; border-radius: 6px; padding: 7px; }
+#draftList button:last-child { color: #923e30; background: white; }
+#aiTransfer button { margin-top: 8px; }
+#offlineChoose { margin: 0 0 12px; width: 100%; }
+@media (max-width: 560px) {
+  .project-notice { gap: 5px; }
+  .project-notice span { flex: 1 1 180px; width: auto; }
+  .project-notice:has(#chooseProjectScan:not([hidden])) #draftsBtn { display: none; }
+}
+#aiSettings.unverified { background: #fdf1d7; color: #804902; border-color: #ebd19b; }
+#aiKeyStatus { font-weight: 650; }
+#gameSound[aria-pressed=true] { background: #c5f6d5; color: #174832; }
+#collectibleShape { width: 100%; min-height: 34px; margin-top: 6px; background: white; color: var(--ink); border-radius: 7px; border: 1px solid #cbdad1; padding: 5px 8px; }
+.game-mode { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #365b48; gap: 6px; margin-top: 10px; }
+.game-mode select { border: 1px solid #c4d7ca; border-radius: 7px; background: white; padding: 6px 9px; color: #205b45; font: inherit; }
+#gameHudTime.hurry { color: #ffca7c; font-weight: 700; }
+.offline-game-intro .game-mode { margin: 8px 0 16px; font-size: 14px; }

@@ -19,7 +19,7 @@ const contentSecurityPolicy = [
 
 export default defineConfig({
   base: "/agc/",
-  server: { host: "127.0.0.1", strictPort: true, headers: { "X-Frame-Options": "DENY" } },
+  server: { host: "127.0.0.1", strictPort: true, watch: { ignored: ['**/test-results/**', '**/playwright-report/**'] }, headers: { "X-Frame-Options": "DENY" } },
   preview: { host: "127.0.0.1", strictPort: true, headers: { "X-Frame-Options": "DENY" } },
   plugins: [{
     name: "agc-content-security-policy",
