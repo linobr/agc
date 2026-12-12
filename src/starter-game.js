@@ -1,80 +1,199 @@
 import { MathUtils } from 'three';
 import { GameSession } from './gameplay.js';
 import { WalkPlayer } from './walk.js';
+import { directions, nextDirection, samePoint } from './route-guidance.js';
 
-const directions = [
-  [0, -1, 'W', 'S'], [1, 0, 'D', 'A'], [-1, 0, 'A', 'D'], [0, 1, 'S', 'W'],
-];
-const distance = 2.25;
+export { routeHint } from './route-guidance.js';
+
+const stride = 0.75;
+const maxSteps = 20;
 const dt = 1 / 120;
 
-function makeObjects(spawn, target) {
-  return [
-    {
-      id: MathUtils.generateUUID(), type: 'collectible', name: 'Gold gem', enabled: true,
-      position: [target.x, target.y + 0.7, target.z], size: [0.5, 0.5, 0.5],
-      rules: [],
-    },
-    {
-      id: MathUtils.generateUUID(), type: 'goal', name: 'Return goal', enabled: true,
-      position: [spawn.x, spawn.y + 0.9, spawn.z], size: [1.4, 1.8, 1.4],
-      requireAll: true, rules: [],
-    },
-  ];
+function makeObjects(spawn, gems) {
+  const collectibles = gems.map((point, i) => ({
+    id: MathUtils.generateUUID(), type: 'collectible', enabled: true,
+    name: gems.length === 1 ? 'Gold gem' : `Gold gem ${i + 1}`,
+    position: [point.x, point.y + 0.7, point.z], size: [0.5, 0.5, 0.5], rules: [],
+  }));
+  return [...collectibles, {
+    id: MathUtils.generateUUID(), type: 'goal', name: 'Return goal', enabled: true,
+    position: [spawn.x, spawn.y + 0.9, spawn.z], size: [1.4, 1.8, 1.4],
+    requireAll: true, rules: [],
+  }];
 }
 
-// Check the return trip too. A supported landing alone does not rule out a
-// one-way drop, a wall, or a gap the controller could coast across.
-function canPlay(walk, regionId, definitions, x, z) {
-  const player = new WalkPlayer(walk);
+function roundTrip(path, gems) {
+  const outward = path.filter((point, i) => {
+    if (!i || gems.includes(point)) return true;
+    const prev = path[i - 1], next = path[i + 1];
+    return prev.x !== next.x && prev.z !== next.z;
+  }).map(point => point.toArray());
+  return [...outward, ...outward.slice(0, -1).reverse().map(point => [...point])];
+}
+
+// Check both directions with the actual controller. Standing positions alone
+// do not rule out a one-way drop or a narrow gap between two samples.
+function canPlay(walk, regionId, definitions, route, budget, turning) {
+  const player = new WalkPlayer({
+    ...walk,
+    nearby: p => {
+      const triangles = walk.nearby(p);
+      budget.contacts -= triangles.length;
+      return triangles;
+    },
+  });
   const game = new GameSession(definitions);
-  for (let i = 0; i < 60 && !player.grounded; i++) player.step(dt);
+  for (let i = 0; i < 60 && !player.grounded && budget.contacts > 0; i++) player.step(dt);
   if (!player.grounded) return false;
-  let returning = false;
-  for (let i = 0; i < 240; i++) {
-    const sign = returning ? -1 : 1;
-    player.step(dt, sign * x, sign * z);
-    const p = player.position;
-    if (walk.support(p)?.triangle.regionId !== regionId) return false;
-    game.tick(p);
-    if (game.won) return returning;
-    const travelled = (p.x - walk.spawn.x) * x + (p.z - walk.spawn.z) * z;
-    if (!returning && travelled >= distance - 0.01) {
-      if (!game.collected.size) return false;
-      returning = true;
+  for (let i = 0; i < 1500 && budget.contacts > 0; i++) {
+    const direction = nextDirection(route, game, player.position);
+    if (!direction) return false;
+    player.step(dt, direction.x, direction.z);
+    if (walk.support(player.position)?.triangle.regionId !== regionId) return false;
+    // Leave lateral room for turning instead of hugging an unsupported edge.
+    if (turning) for (const side of [-0.3, 0.3]) {
+      const probe = player.position.clone();
+      probe.x += side * direction.z;
+      probe.z += side * direction.x;
+      if (walk.support(probe, 0.35, 0.55)?.triangle.regionId !== regionId) return false;
     }
+    game.tick(player.position);
+    if (game.won) return true;
   }
   return false;
 }
 
-// Follow the local floor height so a ceiling above a valid route cannot
-// hide the floor. Skip obviously blocked routes before running the player.
-function findTarget(walk, regionId, x, z) {
-  const point = walk.spawn.clone();
-  for (let d = 0.25; d <= distance; d += 0.25) {
-    point.x = walk.spawn.x + x * d;
-    point.z = walk.spawn.z + z * d;
+function advance(walk, regionId, start, { x, z }) {
+  const point = start.clone();
+  for (let d = 0.25; d <= stride; d += 0.25) {
+    point.x = start.x + x * d;
+    point.z = start.z + z * d;
     const hit = walk.support(point, 0.35, 0.55);
     if (hit?.triangle.regionId !== regionId) return null;
     point.y = hit.height + 0.3 * (1 / hit.triangle.walkNormal.y - 1) + 0.04;
     if (!walk.clear(point)) return null;
   }
-  return walk.validateSpawn(point).valid ? point : null;
+  // Give the player a little run-out space before a bend or final pickup.
+  const ahead = point.clone();
+  ahead.x += 0.3 * x;
+  ahead.z += 0.3 * z;
+  return walk.support(ahead, 0.35, 0.55)?.triangle.regionId === regionId ? point : null;
 }
 
-export function createStarterGame(walk) {
+function initialHint(route, count) {
+  const dx = Math.sign(route[1][0] - route[0][0]), dz = Math.sign(route[1][2] - route[0][2]);
+  const forward = directions.find(d => d.x === dx && d.z === dz);
+  if (route.length === 3) {
+    const back = directions.find(d => d.x === -dx && d.z === -dz);
+    return `Press ${forward.key} to collect the gold gem, then ${back.key} to return to the green goal.`;
+  }
+  const target = count === 1 ? 'the gem' : `all ${count} gems`;
+  return `Start with ${forward.key} ${forward.arrow}. Follow the route to collect ${target} and return to the green goal.`;
+}
+
+const separation = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+// Keep non-adjacent stretches apart so that guidance stays unambiguous.
+function canExtend(path, point) {
+  if (path.length > 1 && separation(path.at(-2), point) < 0.01) return false;
+  return !path.some((p, i) => i < path.length - 2 && separation(p, point) < 1.5 - 1e-4);
+}
+
+function canPlaceGem(spawn, gems, point) {
+  return Math.hypot(point.x - spawn.x, point.z - spawn.z) >= 2.25 - 1e-4 &&
+    gems.every(g => separation(g, point) >= 1.5 - 1e-4);
+}
+
+// Use saved guidance only while the layout still matches the generator.
+// Extra enemies, triggers and name changes do not move the route.
+export function matchesRoute(route, spawn, definitions) {
+  if (!Array.isArray(route) || route.length < 3 || route.length > 2 * maxSteps + 1 || route.length % 2 !== 1 ||
+      !Array.isArray(definitions) || !samePoint(route[0], spawn?.isVector3 ? [spawn.x, spawn.y, spawn.z] : spawn)) return false;
+  const goals = definitions.filter(o => o?.type === 'goal');
+  const gems = definitions.filter(o => o?.type === 'collectible');
+  const goal = goals[0];
+  if (goals.length !== 1 || !goal.enabled || !goal.requireAll || !samePoint(goal.size, [1.4, 1.8, 1.4]) ||
+      !samePoint(route[0], goal.position, 0.9)) return false;
+  if (!gems.length || gems.length > 5 || gems.some(g => !g.enabled || !samePoint(g.size, [0.5, 0.5, 0.5]))) return false;
+
+  const end = (route.length - 1) / 2;
+  const path = [{ x: route[0][0], z: route[0][2] }], pickups = [];
+  for (let i = 0; i <= end; i++) {
+    const point = route[i];
+    if (!samePoint(point, route.at(-1 - i))) return false;
+    if (!i) continue;
+    const dx = point[0] - route[i - 1][0], dz = point[2] - route[i - 1][2];
+    const length = Math.hypot(dx, dz);
+    const cells = Math.round(length / stride);
+    if (!cells || path.length + cells > maxSteps + 1 || Math.min(Math.abs(dx), Math.abs(dz)) > 1e-4 ||
+        Math.abs(length - cells * stride) > 1e-4) return false;
+    const start = path.at(-1);
+    for (let cell = 1; cell <= cells; cell++) {
+      const p = { x: start.x + dx * cell / cells, z: start.z + dz * cell / cells };
+      if (!canExtend(path, p)) return false;
+      path.push(p);
+    }
+    if (samePoint(point, gems[pickups.length]?.position, 0.7)) {
+      if (!canPlaceGem(path[0], pickups, path.at(-1))) return false;
+      pickups.push(path.at(-1));
+    } else {
+      // A waypoint without a pickup must be an actual corner.
+      if (i === end) return false;
+      const next = route[i + 1];
+      if (!Array.isArray(next) || Math.abs(dx * (next[0] - point[0]) + dz * (next[2] - point[2])) > 1e-4) return false;
+    }
+  }
+  return pickups.length === gems.length;
+}
+
+export function createStarterGame(walk, count = 1) {
+  if (!Number.isInteger(count) || count < 1 || count > 5) return null;
   if (!walk?.spawn?.isVector3 || !walk.validateSpawn || !walk.support || !walk.nearby || !walk.clear) return null;
   const { valid, regionId } = walk.validateSpawn(walk.spawn);
   if (!valid) return null;
 
-  for (const [x, z, forward, back] of directions) {
-    const target = findTarget(walk, regionId, x, z);
-    if (!target) continue;
-    const definitions = makeObjects(walk.spawn, target);
-    if (definitions.some(o => o.position.some(n => Math.abs(n) > 1e6))) continue;
-    if (canPlay(walk, regionId, definitions, x, z)) {
-      return { definitions, hint: `Press ${forward} to collect the gold gem, then ${back} to return to the green goal.` };
+  // Bound search, physics and candidate density separately. Never return an
+  // unverified partial game when the requested number of gems does not fit.
+  const density = Math.max(1, walk.nearby(walk.spawn).length);
+  const edges = Math.max(48, Math.min(240, Math.floor(90000 / density)));
+  const budget = { edges, attempts: 6, contacts: 650000 };
+  const path = [walk.spawn], gems = [];
+
+  function search(direction, allowTurns) {
+    if (path.length > maxSteps) return null;
+    const last = path.at(-1);
+    const options = allowTurns ? [direction, ...directions.filter(d => d !== direction)] : [direction];
+    for (const step of options) {
+      const dest = { x: last.x + step.x * stride, z: last.z + step.z * stride };
+      if (!canExtend(path, dest)) continue;
+      if (--budget.edges < 0 || budget.attempts <= 0 || budget.contacts <= 0) return null;
+      const point = advance(walk, regionId, last, step);
+      if (!point) continue;
+      const addGem = canPlaceGem(walk.spawn, gems, point) && walk.validateSpawn(point).valid;
+      path.push(point);
+      if (addGem) gems.push(point);
+      if (gems.length === count) {
+        budget.attempts--;
+        const definitions = makeObjects(walk.spawn, gems);
+        const route = roundTrip(path, gems);
+        if (definitions.every(o => o.position.every(n => Math.abs(n) <= 1e6)) &&
+            canPlay(walk, regionId, definitions, route, budget, allowTurns)) {
+          return { definitions, hint: initialHint(route, count), route };
+        }
+      } else {
+        const game = search(step, allowTurns);
+        if (game) return game;
+      }
+      if (addGem) gems.pop();
+      path.pop();
     }
+    return null;
   }
-  return null;
+
+  // Preserve the short straight route when possible, then explore corners.
+  for (const direction of directions) {
+    const game = search(direction, false);
+    if (game) return game;
+  }
+  return search(directions[0], true);
 }

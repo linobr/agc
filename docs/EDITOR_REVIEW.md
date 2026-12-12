@@ -1,6 +1,6 @@
 # AGC · Editor-Review vom 12. Dezember 2026
 
-Geprüft wurde der Weg vom ersten Öffnen über Scanimport, Spiel und Bearbeitung bis zum Offline-Export. Grundlage war `9bb9df7`. Alle Prüfdaten sind synthetisch. Die Ergebnisse beziehen sich auf die lokale Version.
+Geprüft wurde der Weg vom ersten Öffnen über Scanimport, Spiel und Bearbeitung bis zum Offline-Export. Grundlage war `9bb9df7`. Die erste Abnahme verwendete synthetische Daten. Die zweite Abnahme umfasste zusätzlich einen lokal gehaltenen Scan. Die Ergebnisse beziehen sich auf die lokale Version.
 
 [Startansicht](../artifacts/agc-start.png) · [Spielansicht](../artifacts/agc-pine-island.png) · [Bedienung](../README.md#dein-erstes-minispiel)
 
@@ -16,7 +16,7 @@ Geprüft wurde der Weg vom ersten Öffnen über Scanimport, Spiel und Bearbeitun
 | Der Physiktest überschrieb die ursprüngliche Rücksetzposition. Bei gedrehten Objekten verschob sich die Kollisionsform. | Importposition und Testbeginn werden getrennt gespeichert. Die Physik berücksichtigt die Rotation des Körpers einmal. | [Projektdateien](../tests/project.spec.js) · [Kollisionsprüfung](../tests/guided-editor.spec.js) |
 | Unpassende Dateinamen und übergrosse Skalierungen konnten unbrauchbare Projekte erzeugen. Neu berechnete Prüfsummen gingen beim Öffnen verloren. | AGC prüft Eingaben vor dem Ersetzen oder Speichern. Bei Projekten ohne Prüfsumme übernimmt AGC den Hash der erneut gewählten Datei, soweit verfügbar. | [Öffnen und Speichern](../tests/project.spec.js) |
 
-## Lokale Abnahme
+## Erste lokale Abnahme bei `ad07cde`
 
 - Node.js 22.23.5 und Chromium 153.0.8010.12. Alle 92 Playwright-Tests bestanden. Die Abhängigkeitsprüfung mit npm meldete keine bekannten Schwachstellen.
 - Alle fünf Prüfskripte für die gebaute App bestanden. Sie prüfen den ursprünglichen Testraum, das Inselspiel, den ZIP-Export, die Bewegung und die Scanoptimierung. Ein Prüfskript wartete zunächst beim Öffnen zu kurz auf den zweiten Dateischritt. Es wartet jetzt auf die sichtbare Dateiauswahl.
@@ -44,8 +44,39 @@ node scripts/verify-production.js
 node scripts/verify-optimized.js
 ```
 
-## Grenzen und nächste Schritte
+## Zweite lokale Abnahme am 12. Dezember 2026
 
-1. **Reale Scans prüfen.** Der Schnellstart braucht einen gültigen Startpunkt und mindestens einen geraden, unterstützten Weg von 2,25 m in einer der vier Achsenrichtungen. Vor einer breiten Freigabe auf echten, lokal gehaltenen Raum- und Aussenscans sowie in nativem Safari prüfen. Bisher ist die neue Version in Chromium geprüft.
-2. **Komplexere Wege unterstützen.** Bei einem offenen Weg um eine Ecke kann die gerade Suche scheitern. Als Nächstes kurze Wege über verbundene Bodenflächen suchen und weiterhin mit der Spielfigur hin und zurück testen.
-3. **Spielideen per Texteingabe umsetzen.** Als ersten Schritt eine Anweisung wie «Setze zwei Kristalle und ein Ziel» in eine Vorschau der vorhandenen Spielobjekte übersetzen. Nur gültige Objekte mit erreichbaren Positionen übernehmen. Die Änderung muss sich als Ganzes rückgängig machen lassen. Freie KI-Eingabe und Gegnerverhalten sind noch offen.
+Die drei im ersten Review vorgesehenen Erweiterungen sind umgesetzt. Hinzu kommen Gegner und die Bearbeitung ihres Verhaltens. Die folgenden Prüfungen beziehen sich auf den lokalen Entwicklungszweig `feat/guided-editor`.
+
+| Prüfung | Beobachtung | Nachweis |
+| --- | --- | --- |
+| Originalscan im nativen Safari 27.2 auf dem Mac | Ein 87 cm breiter Scan mit 12’027 Dreiecken überschritt bei Originalgrösse die lokale Dichtegrenze. **Fit scan to 40 m** fand 215,9 m² begehbare Fläche und einen gültigen Start. Der GLB-Dateifilter funktionierte im sichtbaren Safari-Fenster. | Lokaler Handtest mit dem Ablauf unten. Der private Scan und Bilder davon bleiben ausserhalb des Repositorys. |
+| Spiel per deutscher KI-Eingabe | «Erstelle ein Spiel mit fünf Kristallen und einem Wächter» erzeugte eine Vorschau bei 0/100 Objekten. Nach Übernahme waren es 7/100. Mit A und D erreichte die Spielfigur im nativen Safari **Game complete! · 12,3 s · 5/5**. Ein zweiter Spielaufbau mit drei Kristallen und einer Wache gelang in Safari und Chromium. | [Vorschau mit öffentlichem Beispiel](../artifacts/agc-prompt.png) und [automatisierte Prüfungen](../tests/game-prompt.spec.js) |
+| Abbiegen und Rückweg | Der Testraum mit fünf Kristallen enthält eine Kurve. Die Wegführung funktioniert nach dem Speichern und Öffnen weiter. Veränderte Checkpoints verwerfen alte Hinweise. | [Wege und Spielsimulation](../tests/starter-game.spec.js) |
+| Gegner und Spielregeln | Wache, Patrouille und Verfolgung getestet. Wände und fehlender Boden begrenzen die Bewegung. Ein Treffer erhält die Kristalle. Das Zurücksetzen in die Zielzone führt zu keinem unbeabsichtigten Sieg. | [Gegnertests](../tests/enemies.spec.js) und [Spielansicht](../artifacts/agc-sentry.png) |
+| Export und Kompatibilität | Pine Island mit drei Kristallen und einer Patrouille per Apple-Modell und alternativ im Befehlsmodus erzeugt. Beide ZIPs erreichten offline 3/3 ohne HTTP-Anfrage. Projekte mit Route oder Gegnern verwenden v6. | [Prüfskript](../scripts/verify-prompt-game.js) und [Projektformat](../AGC_PROJECT_FORMAT.md) |
+
+**Ergebnis**
+
+118 von 118 Playwright-Tests bestanden. Alle sieben Prüfskripte für die gebaute App liefen erfolgreich. Das neue Exportskript lief zusätzlich mit dem echten lokalen Modell. Die Build-Warnung zum gemeinsamen JavaScript-Paket bleibt bestehen (rund 887 kB vor Kompression).
+
+### Ablauf im nativen Safari
+
+1. Öffne die lokale Vorschau in einem sichtbaren Fenster. Der erste Versuch lief in einem verdeckten Fenster. Safari meldete dort `hidden` und lieferte keine Animationsbilder.
+2. Wähle **Import GLB**, öffne den Scan und prüfe den Startpunkt. Wähle bei sehr kleinen Scans **Fit scan to 40 m**. Der Massstab gilt nur für das Projekt.
+3. Gib im Bereich **Prompt** den Spielwunsch ein. Prüfe, ob **On-device AI** angezeigt wird. Wähle **Preview changes** und kontrolliere den Weg, die Spielobjekte und die Zusammenfassung.
+4. Übernimm die Vorschau, starte **Game Test**, sammle alle Kristalle und kehre zum Ziel zurück.
+
+### Zusätzliche Prüfungen für die lokale Vorschau
+
+Die ersten beiden Befehle ergänzen die fünf Prüfskripte der ersten Abnahme. Der letzte Befehl setzt einen Mac mit verfügbarem Systemmodell und Swift voraus. Verwende denselben Port wie beim Start der Vorschau.
+
+```sh
+node scripts/verify-intelligence.js http://127.0.0.1:4189/agc/
+node scripts/verify-prompt-game.js http://127.0.0.1:4189/agc/
+node scripts/verify-prompt-game.js http://127.0.0.1:4189/agc/ --require-model
+```
+
+### Grenzen
+
+Die Stichprobe umfasst einen echten Scan sowie künstliche Testszenen. Die Wegsuche bleibt auf zusammenhängenden Boden und kurze Wege mit rechtwinkligen Kurven begrenzt. Der Controller prüft den Grundweg vor dem Hinzufügen der Gegner. Das Zusammenspiel mit bewegten Gegnern sollte man im Spiel ausprobieren. Die Spracheingabe steuert die verfügbaren Spielobjekte und Verhaltensweisen. Freie Skripte und neue Modelle sind nicht Teil dieser Funktion.

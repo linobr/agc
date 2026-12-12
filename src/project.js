@@ -1,6 +1,11 @@
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresentation } from './scan-cleanup.js';
 import { validateGameplay } from "./gameplay.js";
-// AGC v5 adds crop steps, optimization and collision proxy settings; v1–v4 migrate.
+// Keep ordinary projects readable in v5 editors. Only enemies and routes need v6.
+const hasEnemy = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === "enemy");
+export function projectVersion(gameplay, route) {
+  return hasEnemy(gameplay) || route?.length ? 6 : 5;
+}
+
 export const DEFAULT_WALK = Object.freeze({ slope:40, stepHeight:0.2, minArea:0.1, spawnMode:"auto", spawn:null });
 export const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
 export const MAX_GLB_BYTES = 250 * 1024 * 1024;
@@ -48,11 +53,15 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (![1,2,3,4,5].includes(p.version)) {
+  if (![1,2,3,4,5,6].includes(p.version)) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1, 2, 3, 4 and 5.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 6.`);
   }
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
+  // Check the declared version before migration clears gameplay in v1 and v2.
+  const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
+  if (p.version === 6) requireValue(usesV6, "version 6 requires an enemy or a route");
+  else requireValue(!usesV6, "enemies and routes require version 6");
   if (p.version === 1) { p.walk = { ...DEFAULT_WALK }; p.version = 2; }
   if (p.version === 2) { p.gameplay = []; p.version = 3; }
   if (p.version === 3) {
@@ -105,6 +114,14 @@ export function parseProject(text) {
     return entry;
   });
   validateGameplay(p.gameplay, ids);
+  if (p.route !== undefined) {
+    requireValue(Array.isArray(p.route) && p.route.length >= 2 && p.route.length <= 128,
+      "route must contain 2 to 128 foot positions");
+    for (const point of p.route) vector(point, 3, "route foot position");
+    requireValue(p.gameplay.some(o => o.type === "collectible") &&
+      p.gameplay.some(o => o.type === "goal" && o.requireAll),
+      "route requires a collectible and a goal that requires all collectibles");
+  }
   const e = p.editor;
   requireValue(isRecord(e) && typeof e.collidersVisible === "boolean", "collider visibility");
   requireValue(["select", "translate", "rotate", "scale"].includes(e.tool), "editor tool");
@@ -121,6 +138,7 @@ export function parseProject(text) {
   return {
     format: p.format, version: p.version, presentation: p.presentation,
     gameplay: p.gameplay, walk: p.walk, objects,
+    ...(p.route === undefined ? {} : { route: p.route }),
     editor: { selectedId: e.selectedId, tool: e.tool, collidersVisible: e.collidersVisible,
       camera: { position, target, near, far } },
   };

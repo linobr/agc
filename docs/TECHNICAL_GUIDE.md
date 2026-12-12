@@ -27,9 +27,25 @@ Diese Referenz erhält die ausführlichen Verhaltensbeschreibungen der bisherige
 
 ## Make a small game without code
 
-With a valid spawn and no gameplay objects, **Create starter game** tries four straight 2.25 m routes in world coordinates (−Z, +X, −X, +Z). Each candidate needs continuous support in the same surface region and clearance at the destination. A bounded simulation at 120 Hz checks the trip in both directions with the regular controller and win rules. The first successful route adds a collectible and a return goal, then starts Game Test. If no route passes, the editor keeps the scene unchanged. This check does not search for turns, jumps or longer routes.
+**Fit scan to 40 m** appears for a single small scan with no gameplay objects and less than 4 m of horizontal extent. It scales the scene uniformly and recalculates Auto Spawn. **Undo map scale** restores the previous scale and walk settings while the fitted transform is intact and the game is empty. Original GLB bytes are preserved.
 
-**Undo starter game** removes the pair until the first gameplay change or reload. A saved game uses regular version 5 objects. In a simple one-collectible game, the direction hint uses the current player and target positions, including in the standalone export. Custom rule messages take precedence.
+**Create starter game** requires a valid spawn and an empty gameplay list. Pick 1–5 gems. AGC checks straight paths first and can turn at right angles in the same walkable region. It takes steps of 0.75 m, up to 20 outward steps. The first pickup is at least 2.25 m from the start. Each candidate needs floor support and player clearance. The controller replays the outward and return directions at 120 Hz. The search limits probes, physics contacts and replay attempts. Failure leaves the scene untouched. A verified route covers the base game before adding enemies. Tight corridors, jumps and disconnected floors can require manual placement.
+
+**Undo starter game** remains available until a gameplay edit or reload. A generated route stores foot positions. The editor discards guidance when the spawn, terrain or checkpoint layout changes. A plain one-gem game can use direct guidance. Rule messages have priority over directions.
+
+### Prompt and 3D preview
+
+Choose **Prompt** on a scan with a valid start. Try “Create a game with 3 gems and a patrolling enemy” or “Setze zwei Kristalle und ein Ziel”. **Preview changes** draws separate models and a dashed route in the viewport. Nothing in the preview is saved. **Apply changes** commits the proposed objects. **Replace gameplay** replaces all existing gameplay and rules. **Discard** closes the preview. **Undo** restores the previous definitions and route in one step. A scene change invalidates outstanding requests and stale undo state.
+
+The static site uses a small German/English command parser. On loopback, Vite dev and preview can use the local Apple Foundation Models framework through Swift on a compatible Mac with the system model available. The optional endpoint accepts a same-origin JSON request containing only `prompt` (up to 400 characters and a 2 KiB request body). It processes one request at a time. Model output can specify an action, counts, behaviour and pace. All coordinates and IDs come from the editor. Projects and offline games contain the applied result only. They do not retain prompt text or depend on a model for playback.
+
+A new game can have 1–5 gems and up to four new enemies per prompt. Adding an enemy to a blank scan also creates a gem and return goal. Other commands change or remove enemies in an existing game. A rule that targets an enemy must be edited before removing the group. If the model is unavailable, the preview identifies the command parser.
+
+### Enemies
+
+Use **Gameplay → Add Enemy** for individual placement. Up to eight sentries can guard their position, patrol the X or Z axis, or chase the player inside their home radius. Configure speed and radius in the inspector. Movement checks the floor and nearby obstacles. A chase aims directly at its target and can stop at a wall. Contact sends the player back to the start with progress intact and a brief grace period. Returning to a goal this way requires leaving and re-entering it to win. Restart still resets the game.
+
+### Manual placement
 
 For manual placement, use the following steps.
 
@@ -65,15 +81,14 @@ opening** keeps the current scene. Empty and primitive-only projects open direct
 Transforms, object names, primitive colors, body behavior, collider shape and
 visibility, reset transforms, selection, active tool and camera are restored.
 Project v5 stores slope limit, step height, minimum region area, spawn mode/coordinates,
-gameplay definitions/rules and scan cleanup recipes. Versions 1–4 migrate to v5.
+gameplay definitions/rules and scan cleanup recipes. Versions 1–4 migrate to v5. A project with enemies or a generated route saves as version 6.
 Collected items, completed objectives, enabled overrides, time and win state are
 never saved; opening always restores the authored starting state.
 Export during a physics test saves the edited starting transforms, not a transient
-simulation position. Opening always returns to editor mode. As in the original
-MVP, starting a physics test sets the transform-reset baseline to the edited start.
+simulation position. Opening always returns to editor mode. Leaving the physics test restores the edited start. Reset Transform restores the imported pose.
 
 There is no autosave. Export again after edits; keep both `.agc` and the GLB as
-your backup. See [the v5 format specification (with v1/v2/v3/v4 migration)](../AGC_PROJECT_FORMAT.md) for limits,
+your backup. See [the v5 and v6 format specification](../AGC_PROJECT_FORMAT.md) for limits,
 validation and the decision against embedding large scans.
 
 ### Share a playable ZIP

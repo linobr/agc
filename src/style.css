@@ -1518,3 +1518,35 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
   .shell:has(#gameHud:not([hidden])) .project-notice { display: none; }
   .shell:has(#gameHud:not([hidden])) .top-actions { flex: none; width: auto; margin-left: auto; }
 }
+
+/* Route setup and local game prompts */
+#starterOptions { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 12px; }
+#starterCount, #enemyOptions select {
+  padding: 5px 10px; font-size: 12px; background: white; color: var(--ink); border: 1px solid #cbdad1; border-radius: 7px;
+}
+#enemyOptions select { display: block; width: 100%; margin-top: 6px; }
+#fitScanBtn, #undoFitBtn { width: 100%; margin-bottom: 8px; border: 1px solid #b9d4c6; color: #205b45; }
+#promptPanel { background: #fbfcfa; }
+#promptPanel .section-title { margin-bottom: 10px; }
+#promptMode { letter-spacing: 0; font: 600 10px system-ui, sans-serif; background: #e2f0e9; color: #235840; }
+#gamePrompt {
+  display: block; width: 100%; min-height: 76px; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid #cbdad1; background: white; color: var(--ink); resize: vertical;
+  font: inherit; line-height: 1.45;
+}
+#gamePrompt:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+.prompt-examples, .prompt-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.prompt-examples button {
+  padding: 5px 8px; font-size: 11px; background: #ecf3ed; color: #245344;
+  border: none; border-radius: 6px; font-weight: 550;
+}
+.prompt-examples button:hover { background: #d7e9df; }
+.prompt-actions button { flex: auto; padding: 9px 10px; font-size: 12px; }
+.prompt-actions .quiet-button { border: 1px solid #cbdad1; background: white; color: #205b45; }
+#promptStatus { margin: 12px 0 0; padding: 10px; font-size: 12px; line-height: 1.55; background: var(--mint); border-radius: 7px; color: #205b45; }
+#promptStatus.warning { background: #fff0d5; color: #764408; }
+#previewBadge {
+  position: absolute; top: 14px; left: 14px; padding: 8px 12px; font-size: 12px; font-weight: 600;
+  color: white; background: #165444; border: 1px solid #76ae98; border-radius: 8px;
+  box-shadow: 0 3px 9px #1123181c;
+}

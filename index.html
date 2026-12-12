@@ -85,6 +85,7 @@
           <div id="viewport" class="viewport" aria-label="3D scene viewport">
             <canvas id="sceneCanvas" tabindex="-1" aria-label="3D scene"></canvas>
             <div class="viewport-vignette"></div>
+            <button id="previewBadge" hidden>Preview · Review changes ↗</button>
             <div id="emptyState" class="empty-state">
               <div class="intro-copy">
                 <div class="empty-kicker"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M2 12h20"/></svg> 3D GAME EDITOR</div>
@@ -185,6 +186,7 @@
             <p id="exportNote" class="fine-print" hidden></p>
           </div>
           <nav class="panel-nav" aria-label="Inspector sections">
+            <button data-panel="promptPanel" disabled>Prompt</button>
             <button data-panel="objectPanel">Object</button>
             <button data-panel="scanPanel" disabled>Scan</button>
             <button data-panel="gamePanel">Gameplay</button>
@@ -195,16 +197,39 @@
               <div class="section-title">GETTING STARTED</div>
               <ol>
                 <li><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M2 12h20"/></svg><div><strong>Import a scan</strong><p>Choose a GLB file or explore Pine Island with Try example.</p></div></li>
-                <li><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M5 22V4c5-5 10 5 15 0v10c-5 5-10-5-15 0"/></svg><div><strong>Build a game</strong><p>Use a starter game or place your own collectibles and goals.</p></div></li>
+                <li><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M5 22V4c5-5 10 5 15 0v10c-5 5-10-5-15 0"/></svg><div><strong>Build a game</strong><p>Describe your game or choose a gem route. Fine-tune goals and enemies in Gameplay.</p></div></li>
                 <li><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg><div><strong>Play and share</strong><p>Test the route, then export a playable ZIP for another device.</p></div></li>
               </ol>
             </section>
             <section id="nextStep" class="panel-section" hidden>
               <div class="section-title">NEXT STEP</div>
               <p id="stepHint" role="status"></p>
+              <button id="fitScanBtn" class="quiet-button" hidden>Fit scan to map</button>
+              <button id="undoFitBtn" class="quiet-button" hidden>Undo map scale</button>
+              <label id="starterOptions" hidden>Gems on route
+                <select id="starterCount" aria-label="Gems on route"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+              </label>
               <button id="starterBtn" class="primary-button" hidden>Create starter game</button>
               <button id="undoStarterBtn" class="quiet-button" hidden>Undo starter game</button>
               <button id="repairBtn" class="quiet-button" hidden></button>
+            </section>
+            <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
+              <div class="section-title"><label for="gamePrompt">DESCRIBE YOUR GAME</label><span class="type-chip" id="promptMode">Commands</span></div>
+              <textarea id="gamePrompt" rows="3" maxlength="400" placeholder="Create a game with 3 gems and a patrolling enemy" aria-describedby="promptHelp" spellcheck="false"></textarea>
+              <div class="prompt-examples" aria-label="Try a prompt">
+                <button data-prompt="Setze zwei Kristalle und ein Ziel">2 gems</button>
+                <button data-prompt="Add a patrolling enemy">+ Patrol</button>
+                <button data-prompt="Make all enemies chase me slowly">Slow chase</button>
+                <button data-prompt="Remove all enemies">No enemies</button>
+              </div>
+              <p class="fine-print" id="promptHelp">Use a short German or English command. Your scan stays on this device.</p>
+              <p id="promptStatus" role="status" hidden></p>
+              <div class="prompt-actions">
+                <button id="previewPrompt" class="quiet-button" disabled>Preview changes</button>
+                <button id="applyPrompt" class="primary-button" hidden>Apply</button>
+                <button id="cancelPrompt" class="quiet-button" hidden>Discard</button>
+                <button id="undoPrompt" class="quiet-button" hidden>Undo</button>
+              </div>
             </section>
             <section id="objectPanel" class="panel-section" tabindex="-1">
               <div class="section-title">OBJECT <span id="objectType" class="type-chip">EMPTY</span></div>
@@ -402,18 +427,25 @@
                 <button id="addTrigger" class="quiet-button">Add Trigger</button>
                 <button id="addGoal" class="quiet-button">Add Goal</button>
                 <button id="addCollectible" class="quiet-button">Add Collectible</button>
+                <button id="addEnemy" class="quiet-button">Add Enemy</button>
                 <select id="gameObjectSelect" aria-label="Gameplay objects"></select>
                 <div id="gameProperties" hidden>
                   <label class="field-label">Name<input id="gameName" maxlength="100" /></label>
                   <div class="vector-field"><label>Position (world axes)</label><div><span>X</span><input id="game-position-x" type="number" step="0.1" aria-label="Gameplay position x" /><span>Y</span><input id="game-position-y" type="number" step="0.1" aria-label="Gameplay position y" /><span>Z</span><input id="game-position-z" type="number" step="0.1" aria-label="Gameplay position z" /></div></div>
                   <div class="vector-field"><label>Size (world axes)</label><div><span>X</span><input id="game-size-x" type="number" step="0.1" aria-label="Gameplay size x" /><span>Y</span><input id="game-size-y" type="number" step="0.1" aria-label="Gameplay size y" /><span>Z</span><input id="game-size-z" type="number" step="0.1" aria-label="Gameplay size z" /></div></div>
                   <label class="walk-toggle"><input id="gameEnabled" type="checkbox" /> Active at start</label>
+                  <div id="enemyOptions" hidden>
+                    <label class="field-label">Behaviour<select id="enemyBehavior"><option value="patrol">Patrol</option><option value="guard">Guard</option><option value="chase">Chase</option></select></label>
+                    <label class="field-label">Speed (m/s)<input id="enemySpeed" type="number" min="0.1" max="4" step="0.1" /></label>
+                    <label class="field-label">Radius (m)<input id="enemyRadius" type="number" min="0.25" max="20" step="0.25" /></label>
+                    <label class="field-label">Patrol axis<select id="enemyAxis"><option value="x">X · sideways</option><option value="z">Z · forward</option></select></label>
+                  </div>
                   <div id="gameGoalOptions" hidden><label class="walk-toggle"><input id="gameRequireAll" type="checkbox" /> Require all collectibles</label></div>
                   <div id="gameRuleSection"><div id="gameRules"></div><button id="gameAddRule" class="quiet-button">Add rule</button></div>
                   <button id="gameDelete" class="quiet-button">Delete gameplay object</button>
                 </div>
               </fieldset>
-              <p class="fine-print">Blue: trigger · Green: goal · Gold: collectible. Non-solid, axis-aligned volumes. Select here or click in the scene; edit position and size above.</p>
+              <p class="fine-print">Blue: trigger · Green: goal · Gold: collectible · Red: enemy. Non-solid, axis-aligned volumes. Select here or click in the scene; edit position and size above.</p>
               <section class="game-readiness" aria-labelledby="gameReadinessTitle">
                 <h3 id="gameReadinessTitle">Game readiness</h3>
                 <p id="gameReadinessSummary" role="status"></p>
@@ -500,7 +532,9 @@
               arrow keys, jump with Space, use R to respawn, and press Esc to return.
             </li>
             <li>
-              <b>Create starter game</b> checks a short route and adds a collectible and a return goal to an empty game.
+              <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. For small scans, Fit scan to map scales the scene while keeping the source file unchanged.
+              <br><b>Prompt</b> accepts German or English. Preview a new game, add enemies, change their behaviour or remove them. Apply confirms the preview. Undo is available until the next edit.
+              <br><b>Enemies</b> can patrol an axis, stand guard or chase you. Contact returns you to the start with your gems. Restart resets the entire game.
               <b>Game Test</b> previews your goals, collectibles and triggers.
               <b>Physics Test</b> starts the separate physics test.
             </li>

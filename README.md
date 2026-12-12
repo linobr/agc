@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Ein lokaler Browser-Editor für interaktive 3D-Scans.</strong><br />
-  Importiere eine GLB-Datei und erstelle auf geeignetem Boden mit einem Klick ein spielbares Sammelspiel.
+  Importiere einen 3D-Scan, beschreibe dein Spiel auf Deutsch oder Englisch und probiere es direkt im Browser aus.
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="Status des GitHub-Pages-Workflows" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Entwicklungsstand: MVP" />
-  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v5-56e4cf?labelColor=101827" alt="Dateiformate: GLB und AGC-Projekt v5" />
+  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v6-56e4cf?labelColor=101827" alt="GLB und AGC-Projekt bis v6" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Lokale Entwicklung mit Node.js ab Version 22" />
 </p>
 
@@ -28,7 +28,7 @@
   <tr>
     <td width="33%" valign="top"><strong>01 · Original erhalten</strong><br /><br />Cleanup, Crops und Optimierung entstehen als abgeleitete Varianten. Die ursprüngliche GLB-Datei bleibt unverändert.</td>
     <td width="33%" valign="top"><strong>02 · Geometrie kontrollieren</strong><br /><br />Darstellung und Kollision haben eigene Ziele. Overlays zeigen Flächen, Proxy und geprüften Spawn.</td>
-    <td width="33%" valign="top"><strong>03 · Gameplay ausprobieren</strong><br /><br />Trigger, Ziele und Sammelobjekte konfigurieren. Regeln direkt im Game Test erproben.</td>
+    <td width="33%" valign="top"><strong>03 · Gameplay ausprobieren</strong><br /><br />Eine Route generieren, Gegner platzieren und Regeln im Game Test erproben.</td>
   </tr>
 </table>
 
@@ -59,12 +59,14 @@ Die Aufnahmen zeigen einen früher dokumentierten Prototypstand. Sie sind keine 
 | **Scan-Aufbereitung** | Komponenten analysieren, getrennte Fragmente bereinigen und Crop-Schritte mit Vorschau und Undo anwenden. |
 | **Optimierung** | Original, Cleaned und Optimized vergleichen; einen eigenen Collision Proxy erzeugen oder abstimmen lassen. |
 | **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
-| **Create starter game** | Hin- und Rückweg auf dem Scan simulieren, einen Kristall und ein Ziel setzen und direkt spielen. |
+| **Create starter game** | Eine Route mit Kurven und 1–5 Kristallen prüfen, ein Rückkehrziel setzen und direkt spielen. |
+| **Prompt** | Einen Spielvorschlag in 3D prüfen, übernehmen, verwerfen oder rückgängig machen. |
+| **Gegner** | Bis zu acht Gegner einzeln einstellen. Sie können Wache halten, patrouillieren oder die Spielfigur verfolgen. |
 | **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
 | **Physics Test** | Statische und dynamische Objekte mit vereinfachten Cannon-Kollisionskörpern ausprobieren. |
 | **Projekte** | Einstellungen als `.agc` speichern und mit der ursprünglichen GLB-Datei wieder öffnen. |
 
-Die Anwendung arbeitet im Browser. Es gibt keinen Upload-Endpunkt, keinen eigenen Backend-Dienst und keinen KI-Dienst. Importierte Scans werden von AGC nicht an einen Server gesendet.
+Der Scan bleibt im Browser. Die optionale KI läuft auf dem eigenen Mac und erhält nur den eingegebenen Text. Ein exportiertes Spiel enthält eine Kopie des Scans. Teile es nur, wenn du auch die Geometrie und Texturen weitergeben möchtest.
 
 ## Workflow
 
@@ -128,10 +130,22 @@ Datenbasis: [Messprotokoll](AGC_PROGRESS.md) · [Werte und Parameter als JSON](d
 ### Automatisch starten
 
 1. Importiere einen GLB-Scan mit begehbarem Boden. AGC prüft die Oberflächen und sucht einen Startpunkt.
-2. Wähle **Create starter game**. AGC sucht in vier Richtungen einen geraden Weg von 2,25 m und simuliert Hin- und Rückweg mit der Spielfigur.
-3. Folge dem Richtungshinweis zum Kristall und zurück. Mit **Esc** kommst du in den Editor. Dort kannst du die beiden Objekte bearbeiten oder sie vor der ersten Änderung mit **Undo starter game** entfernen.
+2. Bei sehr kleinen Szenen kannst du **Fit scan to 40 m** wählen. Die längere horizontale Seite wird auf 40 m skaliert. **Undo map scale** stellt den bisherigen Massstab wieder her, solange keine Spielobjekte platziert sind.
+3. Wähle unter **Gems on route** die Anzahl der Kristalle und klicke auf **Create starter game**. AGC sucht einen Weg, der bei Bedarf abbiegt, und simuliert Hin- und Rückweg mit der Spielfigur.
+4. Folge den Richtungshinweisen zu den Kristallen und zurück zum grünen Ziel. **Esc** öffnet den Editor. Dort kannst du die Objekte bearbeiten oder sie vor der ersten Änderung mit **Undo starter game** entfernen.
 
 Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste voraus. Findet AGC keinen geeigneten Weg, kannst du den Startpunkt verschieben oder die Objekte selbst setzen. Beim Wechsel eines Scans mit Spielobjekten entscheidest du zwischen **Start fresh** und **Keep objects and rules**. **Cancel** behält die bisherige Szene.
+
+### Ein Spiel beschreiben
+
+1. Lade einen Scan mit gültigem Startpunkt oder wähle **Try example**. Öffne **Prompt** und schreibe «Erstelle ein Spiel mit drei Kristallen und einem patrouillierenden Gegner.»
+2. **Preview changes** zeigt den Vorschlag direkt auf der Karte. Prüfe die gestrichelte Route und die Platzierung der Gegner. Bei **Replace gameplay** ersetzt der Vorschlag alle bisherigen Spielobjekte und Regeln. **Discard** verwirft ihn.
+3. Übernimm den Vorschlag und starte **Game Test**. Wenn dich ein Gegner berührt, kehrst du mit den gesammelten Kristallen zum Start zurück. Musst du dort das Spiel beenden, verlasse die Zielzone kurz und kehre zurück.
+4. Mit **Esc** kommst du zurück. **Undo** macht die letzte Übernahme bis zur nächsten Bearbeitung rückgängig. «Füge einen Gegner hinzu», «Lass alle Gegner langsam verfolgen» und «Entferne alle Gegner» verändern die Gegner im vorhandenen Spiel. Einzelne Gegner lassen sich unter **Gameplay** bearbeiten.
+
+![KI-Vorschau mit drei Kristallen und einer Patrouille auf Pine Island](artifacts/agc-prompt.png)
+
+**On-device AI** nutzt auf unterstützten Macs das lokale Systemmodell von Apple. Starte AGC mit `npm run dev` oder nach dem Build mit `npm run preview`. Dafür müssen das Modell und die Swift-Entwicklerwerkzeuge auf dem Gerät verfügbar sein. Auf statischem Hosting und ohne lokales Modell zeigt **Commands** den regelbasierten Modus an. Probiere die Beispielschaltflächen oder kurze Befehle. Beide Modi bearbeiten Sammelspiele und Gegner. Sie erzeugen weder frei programmierte Spiellogik noch neue 3D-Modelle.
 
 ### Selbst gestalten
 
@@ -182,7 +196,7 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 **Open Project** prüft zuerst die Einstellungen und verlangt bei Scans die ursprüngliche GLB-Datei. Dateiname und Grösse müssen passen; auf HTTPS oder localhost wird zusätzlich ein gespeicherter SHA-256-Wert geprüft, sofern vorhanden.
 
-- Projektformat **v5**; Versionen 1–4 werden beim Öffnen migriert.
+- Projekte mit Routen oder Gegnern verwenden **v6**. Die übrigen Projekte bleiben in **v5**. Versionen 1–4 werden beim Öffnen migriert.
 - Kein Autosave: Nach Änderungen erneut speichern.
 - Laufzeitfortschritt, gesammelte Objekte und Gewinnzustand werden nicht exportiert.
 - Eine fehlgeschlagene Validierung ersetzt die bestehende Szene nicht.
@@ -198,7 +212,7 @@ Details: [AGC_PROJECT_FORMAT.md](AGC_PROJECT_FORMAT.md).
 | Three.js | Darstellung, GLB-Import und Editor-Werkzeuge | `0.180.0` |
 | cannon-es | Separater Physiktest | `0.20.0` |
 | meshoptimizer | Fehlerbegrenzte Geometrievereinfachung | `1.3.0` |
-| Vite | Entwicklung und statischer Build | `8.3.1` |
+| Vite | Entwicklung und statischer Build | `8.4.0` |
 | Playwright | Browser-Regressionstests | `1.63.0` |
 
 Die Versionen stehen in [package.json](package.json).
@@ -225,6 +239,9 @@ Die Vorschau liegt normalerweise unter **http://localhost:4173/agc/**. Der [Page
 | `src/walk.js`, `src/walk-regions.js` | Bewegung, Kollisionsprüfung und Regionen |
 | `src/gameplay.js`, `src/gameplay-editor.js` | Spielregeln und Bearbeitung |
 | `src/starter-game.js`, `src/player-model.js` | Wegprüfung, automatisches Minispiel und Spielfigur |
+| `src/game-prompt.js`, `src/prompt-editor.js` | Spielvorschläge, Vorschau und Rückgängig |
+| `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optionales Sprachmodell auf dem Mac |
+| `src/enemies.js`, `src/enemy-model.js` | Platzierung, Verhalten und Darstellung der Gegner |
 | `src/project.js` | Projektformat und Validierung |
 | `tests/`, `scripts/` | Regressionstests, Produktionsprüfungen und Benchmarks |
 

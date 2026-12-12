@@ -1,7 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { scanFile } from "./fixture.js";
-import { MAX_PROJECT_BYTES, parseProject } from "../src/project.js";
+import { MAX_PROJECT_BYTES, parseProject, projectVersion } from "../src/project.js";
+
+const examplePath = new URL("../public/examples/production-game.agc", import.meta.url);
+const parseSaved = project => parseProject(JSON.stringify(project));
 
 async function exportProject(page) {
   const downloaded = page.waitForEvent("download");
@@ -187,7 +190,7 @@ test("metadata-only projects remain usable without Web Crypto and show the verif
 });
 
 test("reopening a metadata-only project with Web Crypto records a checksum for the next save and export", async ({ page }) => {
-  const project = JSON.parse(await readFile(new URL("../public/examples/production-game.agc", import.meta.url), "utf8"));
+  const project = JSON.parse(await readFile(examplePath, "utf8"));
   const source = project.objects.find(o => o.kind === "model").source;
   const checksum = source.sha256;
   source.sha256 = null;
@@ -236,7 +239,6 @@ test("oversized settings and invalid transformed geometry are rejected before re
 });
 
 test("parser ignores unknown scene fields and bounds UTF-8 settings before migration", async () => {
-  const examplePath = new URL("../public/examples/production-game.agc", import.meta.url);
   const original = parseProject(await readFile(examplePath, "utf8"));
   const extended = structuredClone(original);
   extended.extra = { extension: true };
@@ -248,4 +250,70 @@ test("parser ignores unknown scene fields and bounds UTF-8 settings before migra
   const overByteLimit = JSON.stringify({ ...original, extra: "é".repeat(MAX_PROJECT_BYTES / 2) });
   expect(overByteLimit.length).toBeLessThan(MAX_PROJECT_BYTES);
   expect(() => parseProject(overByteLimit)).toThrow("2 MB");
+});
+
+const route = [[-3, 0.04, 0], [-3, 0.04, -2]];
+const enemy = {
+  id: "sentry", name: "Sentry", type: "enemy", position: [1, 0.6, 0], size: [0.7, 1.2, 0.7],
+  enabled: true, behavior: "patrol", speed: 1.2, radius: 1.5, axis: "x", rules: [],
+};
+
+test("project versions 1–5 round-trip as v5 and cannot silently discard enemies or routes", async () => {
+  const project = JSON.parse(await readFile(examplePath, "utf8"));
+  for (const version of [1, 2, 3, 4, 5]) {
+    const legacy = { ...project, version };
+    if (version === 1) delete legacy.walk;
+    if (version < 3) delete legacy.gameplay;
+    const migrated = parseSaved(legacy);
+    expect(migrated.version).toBe(5);
+    expect(migrated).not.toHaveProperty("route");
+    expect(parseSaved(migrated)).toEqual(migrated);
+    expect(() => parseSaved({ ...legacy, gameplay: [enemy] })).toThrow("require version 6");
+    expect(() => parseSaved({ ...legacy, route })).toThrow("require version 6");
+  }
+  for (const version of ["6", 6.5, 7, null]) {
+    expect(() => parseSaved({ ...project, version, route })).toThrow("Unsupported AGC project version");
+  }
+  expect(() => parseSaved({ ...project, version: 6 })).toThrow("requires an enemy or a route");
+});
+
+test("project version 6 is selected only for an enemy or a non-empty route", async () => {
+  const project = parseProject(await readFile(examplePath, "utf8"));
+  for (const absent of [undefined, null, []]) expect(projectVersion(project.gameplay, absent)).toBe(5);
+  expect(projectVersion([enemy])).toBe(6);
+  expect(projectVersion(project.gameplay, route)).toBe(6);
+  const longest = Array.from({ length: 128 }, (_, i) => [-1e6, 1e6, i]);
+  for (const points of [route, longest]) {
+    const saved = { ...project, version: 6, route: points };
+    expect(parseSaved(saved)).toEqual(saved);
+  }
+});
+
+test("v6 enemies round-trip with and without routes and keep strict gameplay validation", async () => {
+  const scene = parseProject(await readFile(examplePath, "utf8"));
+  const project = { ...scene, version: 6, gameplay: [enemy] };
+  const reopened = parseSaved(project);
+  expect(reopened).toEqual(project);
+  expect(reopened).not.toHaveProperty("route");
+  const combined = { ...project, gameplay: [...scene.gameplay, enemy], route };
+  expect(parseSaved(combined)).toEqual(combined);
+  expect(() => parseSaved({ ...combined, route: [] })).toThrow("route");
+  for (const invalid of [{ behavior: "unknown" }, { speed: "1" }, { rules: [{}] }, { elapsed: 0 }]) {
+    expect(() => parseSaved({ ...project, gameplay: [{ ...enemy, ...invalid }] })).toThrow("gameplay");
+  }
+});
+
+test("v6 route validation rejects invalid positions and missing game objectives", async () => {
+  const project = { ...parseProject(await readFile(examplePath, "utf8")), version: 6, route };
+  const invalid = [
+    null, {}, [], [route[0]], Array(129).fill(route[0]),
+    ...[null, [0, 0], [0, 0, 0, 0], ["0", 0, 0], [0, null, 0], [0, 0, 1e6 + 1]].map(p => [route[0], p]),
+  ];
+  for (const points of invalid) expect(() => parseSaved({ ...project, route: points })).toThrow("route");
+  for (const type of ["collectible", "goal"]) {
+    const gameplay = project.gameplay.filter(o => o.type !== type);
+    expect(() => parseSaved({ ...project, gameplay })).toThrow("route requires");
+  }
+  project.gameplay.find(o => o.type === "goal").requireAll = false;
+  expect(() => parseSaved(project)).toThrow("route requires");
 });

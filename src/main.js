@@ -11,13 +11,15 @@ import * as CANNON from "cannon-es";
 import "./style.css";
 import { analyzeWalk, WalkPlayer, triangleOverlay } from "./walk.js";
 import { makePlayer } from './player-model.js';
-import { createStarterGame } from './starter-game.js';
+import { createStarterGame, matchesRoute, routeHint } from './starter-game.js';
+import { findEnemyPosition } from './enemies.js';
+import { initPromptEditor } from './prompt-editor.js';
 import { islandPreview } from './island-preview.js';
 import { GameSession, simpleGameHint } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
 import { inspectGameReadiness } from "./game-readiness.js";
 import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableHTML, makePlayableHTML, readPlayableData } from "./playable-export.js";
-import { DEFAULT_WALK, MAX_PROJECT_BYTES, MAX_GLB_BYTES, fileName, scanMetadata, parseProject, serializePose, restorePose } from "./project.js";
+import { DEFAULT_WALK, MAX_PROJECT_BYTES, MAX_GLB_BYTES, fileName, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
 
 const $ = (id) => document.getElementById(id);
 const offlineGame = $("agcOfflineGame");
@@ -117,6 +119,7 @@ let activeScanAnalysis = null;
 let walkSettings = { ...DEFAULT_WALK }, spawnMode = false;
 let walkData = null, walkPlayer = null, walkSignature = '', walkView = null, walkAccumulator = 0;
 let gameSession = null, gameRespawnVersion = 0, starter = null;
+let gameRoute = null, routeKey = '', mapFit = null;
 const preview = offlineGame ? null : islandPreview(renderer, $('islandPreview'), async () => {
   const response = await fetch(`${import.meta.env.BASE_URL}examples/pine-island.glb`, { mode: 'same-origin', redirect: 'error' });
   if (!response.ok) throw new Error('Preview unavailable');
@@ -126,8 +129,21 @@ const gameplayEditor = new GameplayEditor(scene, {
   busy: () => !!walkPlayer || testMode || !$("loadingOverlay").hidden,
   select: () => select(null, true),
   position: () => walkData?.spawn || new THREE.Vector3(0,0,0),
+  enemyPosition: () => findEnemyPosition(walkData, gameplayEditor.definitions, gameRoute),
   notify,
   change: updateStats,
+});
+const prompts = offlineGame ? null : initPromptEditor({
+  display: proposal => gameplayEditor.showPreview(proposal),
+  busy: () => gameplayEditor.busy() || !!pendingProject,
+  read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, route: gameRoute, starter }),
+  write: state => {
+    setSpawnMode(false);
+    starter = state.starter || null;
+    gameplayEditor.load(state.definitions);
+    setGameRoute(state.route);
+    updateGameReadiness();
+  },
 });
 const scanEditor = new ScanEditor(scene, {
   entry: () => objects.find(e=>e.kind==='model'),
@@ -447,6 +463,8 @@ async function importFile(file) {
     if (token !== loadToken) { disposeScan(scan); cleanNode(root); return; }
     resetTest();
     starter = null;
+    mapFit = null;
+    prompts?.reset();
     if (choice === 'fresh') await resetScene();
     else for (const old of [...objects].filter(o => o.kind === 'model')) removeEntry(old);
     const entry = addEntry(root, fileName(file.name).replace(/\.glb$/i, ""));
@@ -487,7 +505,8 @@ function serializeProject() {
   // before downloading a file we could not reopen.
   for (const entry of objects) if (!testMode) boundsFor(entry.root);
   const project = {
-    format: "agc-project", version: 5,
+    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute),
+    ...(gameRoute ? { route: gameRoute } : {}),
     presentation: { ...presentation },
     gameplay: structuredClone(gameplayEditor.definitions),
     walk: { ...walkSettings },
@@ -531,7 +550,14 @@ function saveProject() {
     projectMessage(`Project exported. ${objects.some((o) => o.kind === "model") ? "Keep the original GLB beside scene.agc; you will need it to reopen." : "Primitive geometry is included as settings."} No autosave.`);
   } catch (error) { projectMessage(`Could not save project: ${error.message}`); }
 }
+function reviewBeforePlay() {
+  if ($('previewBadge').hidden) return false;
+  $('previewBadge').click();
+  notify('Apply or discard your preview first.');
+  return true;
+}
 async function exportPlayable() {
+  if (reviewBeforePlay()) return;
   if (!$("loadingOverlay").hidden || pendingProject) {
     projectMessage("Finish or cancel opening the current file before exporting.");
     return;
@@ -688,6 +714,8 @@ async function applyProject(project, modelRoot = null, token = loadToken, modelB
   if (token !== loadToken) { for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); } return; }
   resetTest();
   starter = null;
+  mapFit = null;
+  prompts?.reset();
   for (const entry of [...objects]) removeEntry(entry);
   gameplayEditor.load(project.gameplay);
   collidersVisible = project.editor.collidersVisible;
@@ -729,6 +757,8 @@ async function applyProject(project, modelRoot = null, token = loadToken, modelB
   walkSettings = { ...project.walk };
   $("walkSlope").value = walkSettings.slope; $("walkArea").value = walkSettings.minArea; $("walkStep").value = walkSettings.stepHeight;
   rebuildWalk();
+  setGameRoute(project.route);
+  updateGameReadiness();
   document.querySelector('.inspector-scroll').scrollTop = 0;
   projectMessage("Project opened. Keep the original GLB and save your changes before leaving.");
 }
@@ -1151,7 +1181,20 @@ for (const button of document.querySelectorAll('[data-panel]')) {
   button.onclick = () => showPanel(button.dataset.panel);
 }
 
+// Extra triggers or sentries need not erase a generated path. Moving a
+// checkpoint or the start does, even when the scene still passes validation.
+function routeFingerprint() {
+  return JSON.stringify([walkData?.spawn?.toArray(),
+    gameplayEditor.definitions.filter(o => o.type === 'collectible' || o.type === 'goal')
+      .map(o => [o.id, o.position, o.size, o.enabled, o.requireAll])]);
+}
+function setGameRoute(route) {
+  gameRoute = matchesRoute(route, walkData?.spawn, gameplayEditor.definitions) ? route : null;
+  routeKey = gameRoute ? routeFingerprint() : '';
+}
+
 function updateGuide(blockers, notes) {
+  if (gameRoute && routeKey !== routeFingerprint()) setGameRoute(null);
   const model = objects.find(entry => entry.kind === 'model');
   const hasScan = Boolean(model);
   const empty = !objects.length && !gameplayEditor.definitions.length;
@@ -1177,14 +1220,26 @@ function updateGuide(blockers, notes) {
   document.querySelector('[data-panel="scanPanel"]').disabled = !hasScan;
   $('nextStep').hidden = !hasScan || playing;
   const canCreate = !hasRules && !!walkData?.spawn;
-  $('starterBtn').hidden = !canCreate;
+  $('starterBtn').hidden = $('starterOptions').hidden = !canCreate;
+  const canPrompt = !!walkData?.spawn && !playing && !offlineGame;
+  $('promptPanel').hidden = document.querySelector('[data-panel="promptPanel"]').disabled = !canPrompt;
+  prompts?.refresh(playing);
+  if (mapFit && (mapFit.model !== model || mapFit.signature !== signature())) mapFit = null;
+  const width = hasScan ? Math.max(Math.abs(model.overlay.scale.x), Math.abs(model.overlay.scale.z)) : 0;
+  const canFit = !hasRules && objects.length === 1 && width > 0 && width < 4 && !mapFit;
+  $('fitScanBtn').hidden = !canFit;
+  $('undoFitBtn').hidden = hasRules || !mapFit;
+  if (canFit) $('fitScanBtn').textContent = 'Fit scan to 40 m';
   if (starter && (!hasScan || starter.snapshot !== JSON.stringify(gameplayEditor.definitions))) starter = null;
   if (starter && walkData?.spawn && !walkData.spawn.equals(starter.spawn)) starter.hint = '';
   $('undoStarterBtn').hidden = !starter;
   const repair = $('repairBtn');
   repair.hidden = false;
   let hint;
-  if (!walkData) {
+  if (canFit && !walkData?.spawn) {
+    hint = 'This scan is too small for a player at its current scale. Enlarge it to map size and try Auto Spawn. The original file stays unchanged.';
+    repair.hidden = true;
+  } else if (!walkData) {
     hint = 'Check the floor and start position after changing the scene.';
     repair.textContent = 'Recalculate surfaces';
     repair.onclick = () => {
@@ -1200,24 +1255,58 @@ function updateGuide(blockers, notes) {
     repair.onclick = () => showPanel('gamePanel');
   } else {
     repair.hidden = true;
-    hint = canCreate ? 'Create and play a short game with a gold gem and a return goal. Your scan stays unchanged.' :
-      starter?.hint || 'Start Game Test to try your route. Save Project keeps your edits.';
+    hint = canCreate ? 'Collect gold gems and return to the green goal. AGC checks the route before you play.' :
+      (gameRoute && starter?.hint) || 'Start Game Test to try your route. Save Project keeps your edits.';
   }
   if ($('stepHint').textContent !== hint) $('stepHint').textContent = hint;
 }
 
+function refreshMap(model) {
+  select(model);
+  syncInspector();
+  rebuildWalk();
+  updateStats();
+  focus(model);
+}
+$('fitScanBtn').onclick = () => {
+  if (gameplayEditor.busy() || pendingProject || $('fitScanBtn').hidden) return;
+  const model = objects[0];
+  const { size } = boundsFor(model.root);
+  const factor = 40 / Math.max(size.x, size.z);
+  const scale = model.root.scale.clone().multiplyScalar(factor);
+  if (!scale.toArray().every(n => Math.abs(n) <= 10000) || size.y * factor > 10000)
+    return notify('The scan is outside the supported scale range. Adjust the size manually.');
+  const original = { model, scale: model.root.scale.clone(), settings: structuredClone(walkSettings) };
+  model.root.scale.copy(scale);
+  walkSettings.spawnMode = 'auto';
+  mapFit = { ...original, signature: signature() };
+  refreshMap(model);
+  notify(walkData?.spawn ? 'Map fitted. Start position found.' : 'Map fitted. Check walk settings or undo the scale.');
+};
+$('undoFitBtn').onclick = () => {
+  if (!mapFit || $('undoFitBtn').hidden || gameplayEditor.busy() || pendingProject || mapFit.signature !== signature()) return;
+  const { model, scale, settings } = mapFit;
+  mapFit = null;
+  model.root.scale.copy(scale);
+  walkSettings = settings;
+  for (const [id, key] of [['walkSlope','slope'],['walkArea','minArea'],['walkStep','stepHeight']]) $(id).value = settings[key];
+  refreshMap(model);
+};
 $('starterBtn').onclick = () => {
   if (gameplayEditor.busy() || pendingProject || gameplayEditor.definitions.length) return;
   invalidateWalk();
   if (!walkData?.spawn) return;
-  const result = createStarterGame(walkData);
+  const count = Number($('starterCount').value);
+  const result = createStarterGame(walkData, count);
   if (!result) {
-    $('stepHint').textContent = 'No clear 2.25 m route. Move the spawn to an open area or place objects manually.';
+    $('stepHint').textContent = count === 1 ? 'No clear 2.25 m route. Move the spawn to an open area or place objects manually.' :
+      'No verified round trip for this many gems. Try fewer gems or move the start to a more open area.';
     return;
   }
   setSpawnMode(false);
   starter = { snapshot: JSON.stringify(result.definitions), hint: result.hint, spawn: walkData.spawn.clone() };
   gameplayEditor.load(result.definitions);
+  setGameRoute(result.route);
   startWalk(true);
 };
 $('undoStarterBtn').onclick = () => {
@@ -1281,12 +1370,14 @@ function invalidateWalk() {
 }
 function rebuildWalk() {
   if (walkPlayer || testMode) return false;
+  const previousRoute = walkSignature === signature() ? gameRoute : null;
   disposeWalk();
   try {
     const slope = Number($("walkSlope").value), minArea = Number($("walkArea").value), stepHeight = Number($("walkStep").value);
     if (!Number.isFinite(slope) || slope<0 || slope>50 || !Number.isFinite(minArea) || minArea<0 || minArea>10)
       throw new Error('Use slope 0–50° and minimum area 0–10 m².');
     if (!Number.isFinite(stepHeight) || stepHeight<0 || stepHeight>0.4) throw new Error('Use step height 0–0.4 m.');
+    const unchanged = walkSettings.slope === slope && walkSettings.minArea === minArea && walkSettings.stepHeight === stepHeight;
     Object.assign(walkSettings,{slope,minArea,stepHeight});
     if (!objects.some(e => e.kind === 'model')) throw new Error('Import a GLB scan first.');
     walkData = analyzeWalk(objects, { slope, minArea, stepHeight });
@@ -1299,6 +1390,7 @@ function rebuildWalk() {
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.15,12,8), new THREE.MeshBasicMaterial({color:0x3377ff}));
     marker.name = 'spawn'; walkHelpers.add(marker);
     updateSpawn();
+    if (unchanged && previousRoute) setGameRoute(previousRoute);
     $('walkStatus').textContent = `${objects.some(e=>proxyForEntry(e)) ? "Collision Proxy · " : ""}${walkData.candidates.length} walkable candidates · ${walkData.area.toFixed(1)} m² · ${walkData.triangles.length} collision triangles. ${walkData.autoSpawn ? 'Spawn found. Heuristic only.' : 'No safe spawn found. Align/scale scan or adjust thresholds and recalculate.'} ${walkData.duplicates} duplicates removed; ${walkData.filteredRegions} small regions filtered.`;
     const timing = walkData.timings;
     $('walkTiming').textContent = `Analysis ${timing.walkabilityMs.toFixed(1)} ms · Regions ${timing.regionMs.toFixed(1)} ms · Collider ${timing.colliderMs.toFixed(1)} ms`;
@@ -1353,6 +1445,7 @@ function showWalkHelpers() {
   for (const o of walkHelpers.children) o.visible = $(o.name === 'surfaces' ? 'walkSurfaces' : o.name === 'colliders' ? 'walkColliders' : 'walkMarkers').checked && (o.name !== 'spawn' || (!!walkSettings.spawn && !walkPlayer));
 }
 function startWalk(withGame = false) {
+  if (withGame && reviewBeforePlay()) return;
   scanEditor.cancelPreview();
   if (!$("loadingOverlay").hidden || pendingProject) {
     if (pendingProject) projectMessage("Choose the original GLB or cancel opening before testing.");
@@ -1379,7 +1472,7 @@ function startWalk(withGame = false) {
   walkHelpers.add(makePlayer());
   showWalkHelpers();
   $('playControls').hidden = false;
-  $('nextStep').hidden = true;
+  updateGameReadiness();
   $('toast').classList.remove('show');
   transform.detach(); transform.enabled = false; orbit.enabled = false;
   ground.visible = false; grid.visible = false;
@@ -1420,7 +1513,13 @@ function updateWalk(dt) {
     walkPlayer.step(1/120,x,z,walkKeys.delete('jump')); walkAccumulator -= 1/120;
     if (gameSession) {
       if (gameRespawnVersion !== walkPlayer.respawnVersion) { gameSession.restart(); gameRespawnVersion = walkPlayer.respawnVersion; }
-      gameSession.tick(walkPlayer.position);
+      if (gameSession.tick(walkPlayer.position, 1/120, walkData) === 'caught') {
+        walkPlayer.respawn();
+        gameRespawnVersion = walkPlayer.respawnVersion;
+        clearWalkInput();
+        walkAccumulator = 0;
+        break;
+      }
       if (gameSession.won) { clearWalkInput(); walkAccumulator = 0; break; }
     }
   }
@@ -1447,7 +1546,7 @@ function updateGameHud() {
   setHudText('gameHudObjectives', `Objectives complete: ${[...gameSession.objectives].join(' · ')}`);
   $('gameHudObjectives').hidden = !gameSession.objectives.size;
   const message = gameSession.showingGoalHint || !gameSession.message
-    ? simpleGameHint(gameSession, walkPlayer.position) || gameSession.message
+    ? routeHint(gameRoute, gameSession, walkPlayer.position) || simpleGameHint(gameSession, walkPlayer.position) || gameSession.message
     : gameSession.message;
   setHudText('gameMessage', message);
   $('gameWin').hidden = !gameSession.won;

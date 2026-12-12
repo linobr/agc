@@ -1,15 +1,25 @@
 import * as THREE from 'three';
-import { ACTION_TYPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
+import { ACTION_TYPES, GAME_TYPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
+import { createEnemy } from './enemies.js';
+import { makeEnemyModel } from './enemy-model.js';
 const $ = id => document.getElementById(id);
 const colors = { trigger:0x3485dd, goal:0x23a965, collectible:0xe8ae26 };
 const labels = { showMessage:'Show message', activate:'Activate object', deactivate:'Deactivate object', completeObjective:'Mark objective complete', finishGame:'Finish game' };
 const option = (value,text) => { const o=document.createElement('option'); o.value=value; o.textContent=text; return o; };
 
 export class GameplayEditor {
-  constructor(scene, { busy, select, position, notify, change }) {
+  constructor(scene, { busy, select, position, enemyPosition, notify, change }) {
+    this.previewGroup = new THREE.Group(); scene.add(this.previewGroup);
     this.group=new THREE.Group(); scene.add(this.group); this.definitions=[]; this.nodes=new Map(); this.selectedId=null;
     this.busy=busy; this.onSelect=select; this.position=position; this.notify=notify; this.onChange=change;
-    for (const type of ['trigger','goal','collectible']) $(`add${type[0].toUpperCase()+type.slice(1)}`).onclick=()=>this.add(type);
+    this.enemyPosition=enemyPosition;
+    for (const type of GAME_TYPES) $(`add${type[0].toUpperCase()+type.slice(1)}`).onclick=()=>this.add(type);
+    for (const field of ['behavior','speed','radius','axis']) {
+      const input = $(`enemy${field[0].toUpperCase() + field.slice(1)}`);
+      input.onchange = () => this.edit(o => {
+        if (o.type === 'enemy') o[field] = field === 'speed' || field === 'radius' ? input.valueAsNumber : input.value;
+      });
+    }
     $('gameObjectSelect').onchange=()=>this.select($('gameObjectSelect').value || null);
     $('gameDelete').onclick=()=>this.remove();
     $('gameName').onchange=()=>this.edit(o=>{ const name=$('gameName').value.trim(); if (!name || name.length>100) throw new Error('Use a name with 1–100 characters.'); o.name=name; });
@@ -29,12 +39,25 @@ export class GameplayEditor {
     if(this.busy()) return;
     if(this.definitions.length>=GAME_LIMITS.objects) return this.notify('Maximum 100 gameplay objects.');
     const base=this.position();
-    const o={id:THREE.MathUtils.generateUUID(),name:`${type[0].toUpperCase()+type.slice(1)} ${this.definitions.length+1}`,type,
+    let o;
+    if (type === 'enemy') {
+      const count = this.definitions.filter(o => o.type === 'enemy').length;
+      if (count >= GAME_LIMITS.enemies) return this.notify('Maximum 8 enemies. Remove one before adding another.');
+      const center = this.enemyPosition ? this.enemyPosition() : [base.x + 2, base.y + 0.6, base.z];
+      if (!center) return this.notify('No clear position for an enemy. Check the walkable floor and move the spawn to an open area.');
+      o = createEnemy(center);
+      o.name = `Enemy ${count + 1}`;
+    } else o={id:THREE.MathUtils.generateUUID(),name:`${type[0].toUpperCase()+type.slice(1)} ${this.definitions.length+1}`,type,
       position:[base.x,base.y+(type==='collectible'?.7:1),base.z],size:type==='collectible'?[.5,.5,.5]:[2,2,2],enabled:true,rules:[],
       ...(type==='goal'?{requireAll:false}:{})};
     this.definitions.push(o); this.createNode(o); this.select(o.id); this.onChange();
   }
-  createNode(o) {
+  makeNode(o) {
+    if (o.type === 'enemy') {
+      const root = makeEnemyModel();
+      root.traverse(node => { node.userData.gameId = o.id; });
+      return root;
+    }
     const root=new THREE.Group(); root.userData.gameId=o.id;
     const geometry=o.type==='collectible'?new THREE.OctahedronGeometry(.5):new THREE.BoxGeometry(1,1,1);
     const mesh=new THREE.Mesh(geometry,o.type==='collectible'
@@ -48,10 +71,40 @@ export class GameplayEditor {
       pad.visible=false;
       root.add(pad);
     }
-    this.nodes.set(o.id,root); this.group.add(root); this.updateNode(o);
+    return root;
   }
-  updateNode(o) { const root=this.nodes.get(o.id); root.position.fromArray(o.position); root.scale.fromArray(o.size); root.updateMatrixWorld(true); }
-  disposeNode(root) { root.traverse(n=>{n.geometry?.dispose();n.material?.dispose();}); this.group.remove(root); }
+  createNode(o) {
+    const root = this.makeNode(o);
+    this.nodes.set(o.id, root);
+    this.group.add(root);
+    this.updateNode(o);
+  }
+  // Keep previews outside the authored scene graph and the hit-test list.
+  showPreview(proposal) {
+    for (const node of [...this.previewGroup.children]) this.disposeNode(node);
+    this.group.visible = !proposal;
+    if (!proposal) return;
+    for (const o of proposal.definitions) {
+      const node = this.makeNode(o);
+      this.updateNode(o, node);
+      if (o.type === 'enemy') node.userData.animate(null, true, o.enabled);
+      this.previewGroup.add(node);
+    }
+    const path = proposal.route;
+    if (path?.length) {
+      const points = path.slice(0, (path.length + 1) / 2).map(([x,y,z]) => new THREE.Vector3(x, y + 0.12, z));
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineDashedMaterial({ color: 0x07644a, dashSize: 0.22, gapSize: 0.11 }));
+      line.computeLineDistances();
+      this.previewGroup.add(line);
+    }
+  }
+  updateNode(o, root = this.nodes.get(o.id)) {
+    root.position.fromArray(o.position);
+    if (o.type !== 'enemy') root.scale.fromArray(o.size);
+    root.updateMatrixWorld(true);
+  }
+  disposeNode(root) { root.traverse(n=>{n.geometry?.dispose();n.material?.dispose();}); root.removeFromParent(); }
   load(definitions) {
     validateGameplay(definitions);
     for(const n of this.nodes.values()) this.disposeNode(n);
@@ -67,8 +120,9 @@ export class GameplayEditor {
     this.render(); this.sync();
   }
   pick(raycaster) {
+    if (!this.group.visible) return null;
     const hit=raycaster.intersectObjects(this.group.children,true).find(hit=>hit.object.visible);
-    return hit ? {id:hit.object.parent.userData.gameId,distance:hit.distance} : null;
+    return hit ? {id:hit.object.userData.gameId || hit.object.parent.userData.gameId,distance:hit.distance} : null;
   }
   edit(change) {
     if(this.busy() || !this.selected) return;
@@ -94,7 +148,18 @@ export class GameplayEditor {
     $('gameName').value=o.name; $('gameEnabled').checked=o.enabled;
     for(const field of ['position','size']) ['x','y','z'].forEach((a,i)=>{$(`game-${field}-${a}`).value=o[field][i];});
     $('gameGoalOptions').hidden=o.type!=='goal'; $('gameRequireAll').checked=!!o.requireAll;
-    $('gameRuleSection').hidden=o.type==='goal'; $('gameRules').replaceChildren();
+    const enemy = o.type === 'enemy';
+    $('enemyOptions').hidden = !enemy;
+    for (const axis of ['x', 'y', 'z']) $(`game-size-${axis}`).disabled = enemy;
+    if (enemy) {
+      $('enemyBehavior').value = o.behavior;
+      $('enemyAxis').value = o.axis;
+      $('enemySpeed').value = o.speed;
+      $('enemyRadius').value = o.radius;
+      $('enemyAxis').disabled = o.behavior !== 'patrol';
+      $('enemySpeed').disabled = $('enemyRadius').disabled = o.behavior === 'guard';
+    }
+    $('gameRuleSection').hidden=o.type==='goal'||enemy; $('gameRules').replaceChildren();
     $('gameAddRule').disabled=o.rules.length>=8;
     o.rules.forEach((rule,i)=>{
       const row=document.createElement('div'); row.className='game-rule';
@@ -123,6 +188,13 @@ export class GameplayEditor {
     for(const o of this.definitions) {
       const root=this.nodes.get(o.id);
       root.visible=!session || (o.type!=='trigger' && session.enabled.get(o.id) && !session.collected.has(o.id));
+      if (o.type === 'enemy') {
+        const state = session?.enemies.get(o.id);
+        if (state) root.position.copy(state.position);
+        else root.position.fromArray(o.position);
+        root.userData.animate(state, !session && this.selectedId === o.id, !!session || o.enabled);
+        continue;
+      }
       if (o.type==='goal') {
         const [volume,outline,pad]=root.children;
         volume.visible=!session;
