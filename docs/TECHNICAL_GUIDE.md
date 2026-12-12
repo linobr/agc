@@ -17,13 +17,37 @@ Diese Referenz erhält die ausführlichen Verhaltensbeschreibungen der bisherige
 
 ## Controls
 
+**Try example** opens Pine Island. Rebuild its model and project from source with `node scripts/build-island.js`. The two generated files in `public/examples/` must stay together because the project includes the scan checksum. The smaller room fixture remains available for manual import checks.
+
 - **Import GLB** or drop a `.glb` into the viewport.
 - Use Move / Rotate / Scale to edit the selected object's transform. Focus recenters the camera; Ground rests its bounds on the floor; Reset restores its import transform.
-- Choose Static or Physics, then **Test scene**. In test mode, click an object and drag it; release to let it fall. **Reset test** restores the exact edited transforms.
+- Choose Static or Physics, then **Physics Test**. In test mode, click an object and drag it; release to let it fall. **Reset test** restores the exact edited transforms.
 - Show collider overlays to inspect the current simplified bounds. Colliders are deliberately coarse boxes; they are not a repaired scan surface or a walkable-surface guarantee.
 - The included primitives make repeatable physics checks possible without the private scan.
 
 ## Make a small game without code
+
+**Fit scan to 40 m** appears for a single small scan with no gameplay objects and less than 4 m of horizontal extent. It scales the scene uniformly and recalculates Auto Spawn. **Undo map scale** restores the previous scale and walk settings while the fitted transform is intact and the game is empty. Original GLB bytes are preserved.
+
+**Create starter game** requires a valid spawn and an empty gameplay list. Pick 1–5 gems. AGC checks straight paths first and can turn at right angles in the same walkable region. It takes steps of 0.75 m, up to 20 outward steps. The first pickup is at least 2.25 m from the start. Each candidate needs floor support and player clearance. The controller replays the outward and return directions at 120 Hz. The search limits probes, physics contacts and replay attempts. Failure leaves the scene untouched. A verified route covers the base game before adding enemies. Tight corridors, jumps and disconnected floors can require manual placement.
+
+**Undo starter game** remains available until a gameplay edit or reload. A generated route stores foot positions. The editor discards guidance when the spawn, terrain or checkpoint layout changes. A plain one-gem game can use direct guidance. Rule messages have priority over directions.
+
+### Prompt and 3D preview
+
+Choose **Prompt** on a scan with a valid start. Try “Create a game with 3 gems and a patrolling enemy” or “Setze zwei Kristalle und ein Ziel”. **Preview changes** draws separate models and a dashed route in the viewport. Nothing in the preview is saved. **Apply changes** commits the proposed objects. **Replace gameplay** replaces all existing gameplay and rules. **Discard** closes the preview. **Undo** restores the previous definitions and route in one step. A scene change invalidates outstanding requests and stale undo state.
+
+The static site uses a small German/English command parser. On loopback, Vite dev and preview can use the local Apple Foundation Models framework through Swift on a compatible Mac with the system model available. The optional endpoint accepts a same-origin JSON request containing only `prompt` (up to 400 characters and a 2 KiB request body). It processes one request at a time. Model output can specify an action, counts, behaviour and pace. All coordinates and IDs come from the editor. Projects and offline games contain the applied result only. They do not retain prompt text or depend on a model for playback.
+
+A new game can have 1–5 gems and up to four new enemies per prompt. Adding an enemy to a blank scan also creates a gem and return goal. Other commands change or remove enemies in an existing game. A rule that targets an enemy must be edited before removing the group. If the model is unavailable, the preview identifies the command parser.
+
+### Enemies
+
+Use **Gameplay → Add Enemy** for individual placement. Up to eight sentries can guard their position, patrol the X or Z axis, or chase the player inside their home radius. Configure speed and radius in the inspector. Movement checks the floor and nearby obstacles. A chase aims directly at its target and can stop at a wall. Contact sends the player back to the start with progress intact and a brief grace period. Returning to a goal this way requires leaving and re-entering it to win. Restart still resets the game.
+
+### Manual placement
+
+For manual placement, use the following steps.
 
 1. Import and align a scan. Check its walkable region and spawn with **Walk Test**.
 2. In **Gameplay**, use **Add Trigger**, **Add Goal** and **Add Collectible**. They appear near the current spawn (or the world origin before a valid spawn exists).
@@ -33,7 +57,7 @@ Diese Referenz erhält die ausführlichen Verhaltensbeschreibungen der bisherige
 6. Click **Game Test**. Movement, slope/step handling and spawn validation are shared with Walk Test. The HUD shows collected/total, completed objective labels, elapsed seconds and rule messages. On success the game freezes and displays time/count plus **Restart game** and **Back to Editor**.
 7. **Restart**, **Respawn**, **R**, or an automatic fall respawn restores every item, activation flag, objective and timer. **Esc** returns to the editor. Save Project to keep the authored configuration; no runtime progress is exported.
 
-The separate **Walk Test** remains a movement/collision diagnostic without gameplay events; **Test scene** remains the original rigid-body test. Gameplay editing is locked while any test is running. Gameplay objects are separate, non-solid, axis-aligned volumes; changing them does not rebuild or modify scan collision. Position is the volume center and size is its full XYZ extent. A player-sized bounding box determines contact, so a trigger can fire near a volume edge and a collectible can be reached through a very thin wall; there is no line-of-sight test.
+The separate **Walk Test** remains a movement/collision diagnostic without gameplay events; **Physics Test** remains the original rigid-body test. Gameplay editing is locked while any test is running. Gameplay objects are separate, non-solid, axis-aligned volumes; changing them does not rebuild or modify scan collision. Position is the volume center and size is its full XYZ extent. A player-sized bounding box determines contact, so a trigger can fire near a volume edge and a collectible can be reached through a very thin wall; there is no line-of-sight test.
 
 Allowed actions are **Show message**, **Activate object**, **Deactivate object**, **Mark objective complete**, and **Finish game**. Targets are gameplay objects only, not scan/physics meshes. Objective completion is an idempotent set of labels shown in the HUD; it is not an additional goal prerequisite. A Finish game rule is an independent win path and can intentionally bypass a goal's collectible requirement.
 
@@ -57,22 +81,21 @@ opening** keeps the current scene. Empty and primitive-only projects open direct
 Transforms, object names, primitive colors, body behavior, collider shape and
 visibility, reset transforms, selection, active tool and camera are restored.
 Project v5 stores slope limit, step height, minimum region area, spawn mode/coordinates,
-gameplay definitions/rules and scan cleanup recipes. Versions 1–4 migrate to v5.
+gameplay definitions/rules and scan cleanup recipes. Versions 1–4 migrate to v5. A project with enemies or a generated route saves as version 6.
 Collected items, completed objectives, enabled overrides, time and win state are
 never saved; opening always restores the authored starting state.
 Export during a physics test saves the edited starting transforms, not a transient
-simulation position. Opening always returns to editor mode. As in the original
-MVP, starting a physics test sets the transform-reset baseline to the edited start.
+simulation position. Opening always returns to editor mode. Leaving the physics test restores the edited start. Reset Transform restores the imported pose.
 
 There is no autosave. Export again after edits; keep both `.agc` and the GLB as
-your backup. See [the v5 format specification (with v1/v2/v3/v4 migration)](../AGC_PROJECT_FORMAT.md) for limits,
+your backup. See [the v5 and v6 format specification](../AGC_PROJECT_FORMAT.md) for limits,
 validation and the decision against embedding large scans.
 
 ### Share a playable ZIP
 
 In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP contains a standalone `index.html` that embeds the original GLB and scene settings. Export requires a valid spawn, a possible win condition and an original scan up to 16 MiB. Browser checksums require a secure context when exporting.
 
-Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. Choose **Play**, then use WASD or the arrow keys to move and Space to jump. The game needs no editor or extra assets. Share the HTML only when you have permission to share the embedded scan. Save the separate `.agc` and GLB for future editing.
+Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. Choose **Play**, then use WASD or the arrow keys to move and Space to jump. On touch devices, hold the on-screen arrows and tap **Jump**. The game needs no editor or extra assets. Share the HTML only when you have permission to share the embedded scan. Save the separate `.agc` and GLB for future editing.
 
 ## Prototype limits
 

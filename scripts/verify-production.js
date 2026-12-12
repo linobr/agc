@@ -47,6 +47,7 @@ try {
   assert.equal(saved.version,5); assert.equal(saved.walk.slope,35); assert.equal(saved.walk.stepHeight,.25);
   assert.deepEqual(saved.walk.spawn,[-3,.04,-2]);
   await page.locator('#projectInput').setInputFiles({name:'production-walk.agc',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(saved))});
+  await page.locator('#chooseProjectScan').waitFor();
   await page.locator('#projectScanInput').setInputFiles(roomFile());
   await page.waitForFunction(()=>document.querySelector('#projectStatus').textContent.includes('Project opened'));
   assert.equal(await page.locator('#spawnX').inputValue(),'-3');

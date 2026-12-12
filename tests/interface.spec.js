@@ -50,7 +50,9 @@ test('typing F in an editor field leaves the scene camera in place', async ({ pa
   await page.evaluate(() => window.agcDebug.camera.position.set(30, 20, 40));
   const cameraDistance = () => page.evaluate(() => window.agcDebug.camera.position.length());
   const name = page.locator('#objectName');
-  await name.press('End');
+  // The End key scrolls the page on macOS. Place the caret explicitly.
+  await name.focus();
+  await name.evaluate(el => el.setSelectionRange(el.value.length, el.value.length));
   await page.keyboard.type('f');
   await expect(name).toHaveValue('Test box 1f');
   expect(await cameraDistance()).toBeGreaterThan(30);

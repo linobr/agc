@@ -1,7 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { scanFile } from "./fixture.js";
-import { MAX_PROJECT_BYTES, parseProject } from "../src/project.js";
+import { MAX_PROJECT_BYTES, parseProject, projectVersion } from "../src/project.js";
+
+const examplePath = new URL("../public/examples/production-game.agc", import.meta.url);
+const parseSaved = project => parseProject(JSON.stringify(project));
 
 async function exportProject(page) {
   const downloaded = page.waitForEvent("download");
@@ -16,6 +19,8 @@ async function openProject(page, project) {
   await page.locator("#projectInput").setInputFiles({
     name: "scene.agc", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(project)),
   });
+  // Wait for the settings read before selecting the matching scan.
+  await expect(page.locator("#loadingOverlay")).toBeHidden();
 }
 async function edit(page, vector, axis, value) {
   const input = page.locator(`[data-vector="${vector}"][data-axis="${axis}"]`);
@@ -77,12 +82,10 @@ test("export and reopen a complete editor scene with scan, transforms, colliders
   await page.waitForTimeout(250);
   const duringPhysics = await exportProject(page);
   expect(duringPhysics.objects[0].transform).toEqual(saved.objects[0].transform);
+  expect(duringPhysics.objects[0].initial).toEqual(saved.objects[0].initial);
   await page.locator("#resetTestBanner").click();
   await expect(page.locator('[data-vector="position"][data-axis="y"]')).toHaveValue("4");
-  // Reload to check the original transform reset independently of the physics snapshot.
-  await openProject(page, saved);
-  await page.locator("#projectScanInput").setInputFiles(scanFile());
-  await expect(page.locator("#projectStatus")).toContainText("Project opened");
+  // Stopping physics restores the edited pose. Reset Transform still uses the import baseline.
   await page.locator("#resetTransformBtn").click();
   const reset = await exportProject(page);
   expect(reset.objects[0].transform).toEqual(saved.objects[0].initial);
@@ -109,8 +112,11 @@ test("primitive and empty projects open without a scan; malformed projects prese
   for (const [text, error] of invalid) {
     await page.locator("#projectInput").setInputFiles({ name: "bad.agc", mimeType: "application/json", buffer: Buffer.from(text) });
     await expect(page.locator("#projectStatus")).toContainText(error);
-    expect((await exportProject(page)).objects).toEqual(original.objects);
+    await expect(page.locator("#objectCount")).toHaveText("1");
+    expect(await page.evaluate(() => window.agcDebug.selected?.id)).toBe(original.objects[0].id);
   }
+  // One complete round-trip avoids triggering the browser's rapid download limit.
+  expect((await exportProject(page)).objects).toEqual(original.objects);
   await openProject(page, empty);
   await expect(page.locator("#objectCount")).toHaveText("0");
   await openProject(page, original);
@@ -153,8 +159,21 @@ test("wrong, modified or corrupt scans leave existing scene intact; opening can 
   await expect(page.locator("#objectName")).toHaveValue("generated-scan");
 });
 
+test("a scan name incompatible with the project format leaves the existing scan intact", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#fileInput").setInputFiles(scanFile());
+  await expect(page.locator("#objectCount")).toHaveText("1");
+  const previous = await exportProject(page);
+  await page.locator("#fileInput").setInputFiles({ ...scanFile(), name: "12:34.glb" });
+  await expect(page.locator("#toast")).toContainText("Rename the scan");
+  expect((await exportProject(page)).objects).toEqual(previous.objects);
+});
+
 test("metadata-only projects remain usable without Web Crypto and show the verification limit", async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(crypto, "subtle", { value: undefined }));
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, "subtle", { value: undefined });
+    Object.defineProperty(crypto, "randomUUID", { value: undefined });
+  });
   await page.goto("/");
   await page.locator("#fileInput").setInputFiles(scanFile());
   await expect(page.locator("#objectCount")).toHaveText("1");
@@ -168,6 +187,41 @@ test("metadata-only projects remain usable without Web Crypto and show the verif
   await openProject(page, saved);
   await page.locator("#projectScanInput").setInputFiles(scanFile());
   await expect(page.locator("#projectStatus")).toContainText("requires HTTPS or localhost");
+});
+
+test("reopening a metadata-only project with Web Crypto records a checksum for the next save and export", async ({ page }) => {
+  const project = JSON.parse(await readFile(examplePath, "utf8"));
+  const source = project.objects.find(o => o.kind === "model").source;
+  const checksum = source.sha256;
+  source.sha256 = null;
+  await page.goto("/");
+  await openProject(page, project);
+  await expect(page.locator("#projectStatus")).toContainText("has no checksum");
+  await page.locator("#projectScanInput").setInputFiles({
+    name: source.fileName, mimeType: "model/gltf-binary",
+    buffer: await readFile(new URL("../public/examples/generated-scan.glb", import.meta.url)),
+  });
+  await expect(page.locator("#projectStatus")).toContainText("Project opened");
+  const saved = await exportProject(page);
+  expect(saved.objects.find(o => o.kind === "model").source.sha256).toBe(checksum);
+});
+
+test("an oversized scale edit keeps the last valid pose and the saved project can reopen", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#fileInput").setInputFiles(scanFile());
+  await expect(page.locator("#objectCount")).toHaveText("1");
+  await edit(page, "scale", "y", 2);
+  // This is a valid numeric scale, but the resulting mesh is 12,000 units high.
+  await edit(page, "scale", "y", 6000);
+  const scaleY = page.locator('[data-vector="scale"][data-axis="y"]');
+  await expect(scaleY).toHaveValue("2");
+  const saved = await exportProject(page);
+  expect(saved.objects[0].transform.scale).toEqual([1, 2, 1]);
+  await page.reload();
+  await openProject(page, saved);
+  await page.locator("#projectScanInput").setInputFiles(scanFile());
+  await expect(page.locator("#projectStatus")).toContainText("Project opened");
+  await expect(scaleY).toHaveValue("2");
 });
 
 test("oversized settings and invalid transformed geometry are rejected before replacing the scene", async ({ page }) => {
@@ -185,7 +239,6 @@ test("oversized settings and invalid transformed geometry are rejected before re
 });
 
 test("parser ignores unknown scene fields and bounds UTF-8 settings before migration", async () => {
-  const examplePath = new URL("../public/examples/production-game.agc", import.meta.url);
   const original = parseProject(await readFile(examplePath, "utf8"));
   const extended = structuredClone(original);
   extended.extra = { extension: true };
@@ -197,4 +250,70 @@ test("parser ignores unknown scene fields and bounds UTF-8 settings before migra
   const overByteLimit = JSON.stringify({ ...original, extra: "é".repeat(MAX_PROJECT_BYTES / 2) });
   expect(overByteLimit.length).toBeLessThan(MAX_PROJECT_BYTES);
   expect(() => parseProject(overByteLimit)).toThrow("2 MB");
+});
+
+const route = [[-3, 0.04, 0], [-3, 0.04, -2]];
+const enemy = {
+  id: "sentry", name: "Sentry", type: "enemy", position: [1, 0.6, 0], size: [0.7, 1.2, 0.7],
+  enabled: true, behavior: "patrol", speed: 1.2, radius: 1.5, axis: "x", rules: [],
+};
+
+test("project versions 1–5 round-trip as v5 and cannot silently discard enemies or routes", async () => {
+  const project = JSON.parse(await readFile(examplePath, "utf8"));
+  for (const version of [1, 2, 3, 4, 5]) {
+    const legacy = { ...project, version };
+    if (version === 1) delete legacy.walk;
+    if (version < 3) delete legacy.gameplay;
+    const migrated = parseSaved(legacy);
+    expect(migrated.version).toBe(5);
+    expect(migrated).not.toHaveProperty("route");
+    expect(parseSaved(migrated)).toEqual(migrated);
+    expect(() => parseSaved({ ...legacy, gameplay: [enemy] })).toThrow("require version 6");
+    expect(() => parseSaved({ ...legacy, route })).toThrow("require version 6");
+  }
+  for (const version of ["6", 6.5, 7, null]) {
+    expect(() => parseSaved({ ...project, version, route })).toThrow("Unsupported AGC project version");
+  }
+  expect(() => parseSaved({ ...project, version: 6 })).toThrow("requires an enemy or a route");
+});
+
+test("project version 6 is selected only for an enemy or a non-empty route", async () => {
+  const project = parseProject(await readFile(examplePath, "utf8"));
+  for (const absent of [undefined, null, []]) expect(projectVersion(project.gameplay, absent)).toBe(5);
+  expect(projectVersion([enemy])).toBe(6);
+  expect(projectVersion(project.gameplay, route)).toBe(6);
+  const longest = Array.from({ length: 128 }, (_, i) => [-1e6, 1e6, i]);
+  for (const points of [route, longest]) {
+    const saved = { ...project, version: 6, route: points };
+    expect(parseSaved(saved)).toEqual(saved);
+  }
+});
+
+test("v6 enemies round-trip with and without routes and keep strict gameplay validation", async () => {
+  const scene = parseProject(await readFile(examplePath, "utf8"));
+  const project = { ...scene, version: 6, gameplay: [enemy] };
+  const reopened = parseSaved(project);
+  expect(reopened).toEqual(project);
+  expect(reopened).not.toHaveProperty("route");
+  const combined = { ...project, gameplay: [...scene.gameplay, enemy], route };
+  expect(parseSaved(combined)).toEqual(combined);
+  expect(() => parseSaved({ ...combined, route: [] })).toThrow("route");
+  for (const invalid of [{ behavior: "unknown" }, { speed: "1" }, { rules: [{}] }, { elapsed: 0 }]) {
+    expect(() => parseSaved({ ...project, gameplay: [{ ...enemy, ...invalid }] })).toThrow("gameplay");
+  }
+});
+
+test("v6 route validation rejects invalid positions and missing game objectives", async () => {
+  const project = { ...parseProject(await readFile(examplePath, "utf8")), version: 6, route };
+  const invalid = [
+    null, {}, [], [route[0]], Array(129).fill(route[0]),
+    ...[null, [0, 0], [0, 0, 0, 0], ["0", 0, 0], [0, null, 0], [0, 0, 1e6 + 1]].map(p => [route[0], p]),
+  ];
+  for (const points of invalid) expect(() => parseSaved({ ...project, route: points })).toThrow("route");
+  for (const type of ["collectible", "goal"]) {
+    const gameplay = project.gameplay.filter(o => o.type !== type);
+    expect(() => parseSaved({ ...project, gameplay })).toThrow("route requires");
+  }
+  project.gameplay.find(o => o.type === "goal").requireAll = false;
+  expect(() => parseSaved(project)).toThrow("route requires");
 });

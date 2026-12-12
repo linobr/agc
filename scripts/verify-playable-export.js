@@ -30,6 +30,7 @@ async function verifyGame(gameURL, offline) {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1');
   await page.waitForFunction(() => document.querySelector('#walkTelemetry').textContent.includes('grounded'));
+  assert.match(await page.locator('#gameMessage').textContent(), /Press W/);
   await page.keyboard.press('Space');
   await page.waitForFunction(() => {
     const height = document.querySelector('#walkTelemetry').textContent.match(/^Player: [^,]+, ([^,]+), /)?.[1];
@@ -39,6 +40,7 @@ async function verifyGame(gameURL, offline) {
   await page.keyboard.down('w');
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1');
   await page.keyboard.up('w');
+  assert.match(await page.locator('#gameMessage').textContent(), /Press S/);
   await page.keyboard.down('s');
   await page.getByRole('dialog', { name: 'Game complete' }).waitFor();
   await page.keyboard.up('s');

@@ -1,0 +1,68 @@
+// A tenth of a millimetre accommodates cross-platform spawn calculations.
+export function samePoint(a, b, height = 0) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 &&
+    a.every(Number.isFinite) && b.every(Number.isFinite) &&
+    Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] + height - b[1]) < 1e-4 &&
+    Math.abs(a[2] - b[2]) < 1e-4;
+}
+
+// Generated paths double back over the same bends. Project onto the outward
+// half so collecting a gem can reverse the direction without skipping a turn.
+function project(route, player) {
+  let best = null;
+  for (let i = 0; i < (route.length - 1) / 2; i++) {
+    const [x, , z] = route[i];
+    const dx = route[i + 1][0] - x, dz = route[i + 1][2] - z;
+    const lengthSquared = dx * dx + dz * dz;
+    if (!lengthSquared) continue;
+    const t = Math.max(0, Math.min(1, ((player.x - x) * dx + (player.z - z) * dz) / lengthSquared));
+    const px = x + t * dx, pz = z + t * dz;
+    const gap = Math.hypot(player.x - px, player.z - pz);
+    if (!best || gap < best.gap) best = { x: px, z: pz, gap, index: i + t };
+  }
+  return best;
+}
+
+export const directions = [
+  { x: 0, z: -1, key: 'W', arrow: '↑' },
+  { x: 1, z: 0, key: 'D', arrow: '→' },
+  { x: -1, z: 0, key: 'A', arrow: '←' },
+  { x: 0, z: 1, key: 'S', arrow: '↓' },
+];
+
+function towards(dx, dz) {
+  if (Math.abs(dx) > Math.abs(dz)) return directions[dx > 0 ? 1 : 2];
+  return directions[dz > 0 ? 3 : 0];
+}
+
+// The verifier follows these same inputs, including the turn back as soon as
+// the player touches the last gem. No cursor to reset or save on respawn.
+export function nextDirection(route, session, player) {
+  const gem = session.definitions.find(o => o.type === 'collectible' && !session.collected.has(o.id));
+  const destination = gem
+    ? route.findIndex(point => samePoint(point, gem.position, 0.7))
+    : 0;
+  const foot = project(route, player);
+  if (!foot || destination < 0 || foot.gap > 0.75) return null;
+  if (foot.gap > 0.31) return towards(foot.x - player.x, foot.z - player.z);
+  const step = Math.sign(destination - foot.index);
+  if (!step) return null;
+  let next = step > 0 ? Math.floor(foot.index) + 1 : Math.ceil(foot.index) - 1;
+  // Turn using the distance along the leg. Steering directly at the point
+  // can flip the hint back and forth after a slight overshoot.
+  if (next !== destination && Math.hypot(route[next][0] - foot.x, route[next][2] - foot.z) < 0.12) next += step;
+  return towards(route[next][0] - route[next - step][0], route[next][2] - route[next - step][2]);
+}
+
+export function routeHint(route, session, player) {
+  if (!route?.length || !session || !player || session.won) return '';
+  const objective = session.definitions.find(o => o.type === 'collectible' && !session.collected.has(o.id))
+    || session.definitions.find(o => o.type === 'goal');
+  if (!objective || !session.enabled.get(objective.id)) return '';
+  const direction = nextDirection(route, session, player);
+  if (!direction) return 'Off route. Restart to return to the start.';
+  const count = session.collected.size;
+  const target = count === session.total ? 'return to the green goal' :
+    session.total === 1 ? 'collect the gold gem' : `collect gem ${count + 1} of ${session.total}`;
+  return `Press ${direction.key} ${direction.arrow} to ${target}.`;
+}

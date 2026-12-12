@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { playableTemplate } from "./scripts/playable-template.js";
+import { localPrompt } from "./scripts/local-prompt.js";
 
 // GitHub Pages serves static HTML. Keep policy in the production document.
 const contentSecurityPolicy = [
@@ -30,5 +31,5 @@ export default defineConfig({
         injectTo: "head-prepend",
       }],
     },
-  }, playableTemplate()],
+  }, playableTemplate(), localPrompt()],
 });

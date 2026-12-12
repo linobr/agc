@@ -39,6 +39,7 @@ try {
   assert.equal(saved.version,5);assert.equal(saved.gameplay.length,3);assert.equal(saved.gameplay[1].requireAll,true);
   assert.equal(saved.gameplay.some(o=>'collected' in o),false);
   await page.reload();await page.locator('#projectInput').setInputFiles({name:'production-game.agc',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(saved))});
+  await page.locator('#chooseProjectScan').waitFor();
   await page.locator('#projectScanInput').setInputFiles(roomFile());
   await page.waitForFunction(()=>document.querySelector('#projectStatus').textContent.includes('Project opened'));
   assert.equal(await page.locator('#gameCount').textContent(),'3/100');

@@ -32,6 +32,28 @@ test('collectibles gate goals; restart resets all runtime state and time',()=>{
   const free=new GameSession([object('goal','goal')]); free.tick(pos()); expect(free.won).toBe(true);
 });
 
+test('a locked-goal hint follows contact and never contradicts the latest pickup or win', () => {
+  const game = new GameSession([
+    object('exit', 'goal', [0, 1, 0], { requireAll: true }),
+    object('coin', 'collectible', [2, 1, 0]),
+  ]);
+  game.tick(pos());
+  expect(game.message).toBe('Collect all items first (0/1).');
+  game.tick(pos(1));
+  expect(game.message).toBe('');
+  game.tick(pos(2));
+  expect(game.collected.size).toBe(1);
+  expect(game.message).toBe('');
+  game.tick(pos());
+  expect(game.won).toBe(true);
+  expect(game.message).toBe('');
+
+  const overlap = new GameSession([...game.definitions, object('free', 'goal')]);
+  overlap.tick(pos());
+  expect(overlap.won).toBe(true);
+  expect(overlap.message).toBe('');
+});
+
 test('rule finish action and self references cannot recurse; disabled coins still count',()=>{
   const defs=[object('t','trigger',[0,1,0],{rules:[rule('enter','deactivate',{targetId:'t'}),rule('enter','activate',{targetId:'t'}),rule('leave','finishGame')]}),object('c','collectible',[5,1,0],{enabled:false})];
   const game=new GameSession(defs); game.tick(pos()); expect(game.won).toBe(false); expect(game.total).toBe(1);
@@ -158,6 +180,12 @@ async function save(page) {
 async function open(page,project) {
   await page.locator('#projectInput').setInputFiles({name:'game.agc',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project))});
 }
+async function openWithScan(page, project) {
+  await open(page, project);
+  await expect(page.locator('#projectStatus')).toContainText('Choose original GLB');
+  await page.locator('#projectScanInput').setInputFiles(roomFile());
+  await expect(page.locator('#projectStatus')).toContainText('Project opened');
+}
 async function editPosition(page,position) {
   for(const [i,axis] of ['x','y','z'].entries()) {const input=page.locator(`#game-position-${axis}`); await input.fill(String(position[i])); await input.press('Tab');}
 }
@@ -210,16 +238,16 @@ test('v3 roundtrip, v1/v2 migrations and invalid gameplay leave the scene intact
   await page.locator('#addTrigger').click();await page.locator('#gameAddRule').click();
   await page.locator('#addCollectible').click();
   const saved=await save(page);
-  await page.reload();await open(page,saved);await page.locator('#projectScanInput').setInputFiles(roomFile());await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await page.reload();await openWithScan(page, saved);
   expect((await save(page)).gameplay).toEqual(saved.gameplay);
   for(const version of [1,2]) {
     const old={...saved,version};delete old.gameplay;if(version===1)delete old.walk;
     expect(parseProject(JSON.stringify(old)).version).toBe(5);
-    await open(page,old);await page.locator('#projectScanInput').setInputFiles(roomFile());await expect(page.locator('#projectStatus')).toContainText('Project opened');
+    await openWithScan(page, old);
     await expect(page.locator('#gameCount')).toHaveText('0/100');
     expect((await save(page)).objects).toEqual(saved.objects);
   }
-  await open(page,saved);await page.locator('#projectScanInput').setInputFiles(roomFile());await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await openWithScan(page, saved);
   const bad=structuredClone(saved);bad.gameplay[0].rules[0].action={type:'runJavaScript',code:'document.body.remove()'};
   await open(page,bad);await expect(page.locator('#projectStatus')).toContainText('gameplay action type');
   expect((await save(page)).gameplay).toEqual(saved.gameplay);await expect(page.locator('#objectCount')).toHaveText('1');
