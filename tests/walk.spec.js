@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { roomFile, scanFile } from './fixture.js';
+import { floorMesh, scanEntries } from './walk-fixtures.js';
+import { analyzeWalk, WalkPlayer } from '../src/walk.js';
 
 test('scan walk: supported spawn, gravity, movement, wall, respawn and editor', async ({ page }) => {
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
@@ -82,7 +84,6 @@ test('no support or headroom refuses walk without breaking editor; thresholds in
 
 test('analysis rejects unsafe headroom and complexity; slopes and area are configurable', async () => {
   const THREE = await import('three');
-  const { analyzeWalk } = await import('../src/walk.js');
   const root = new THREE.Group();
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(8,8));
   floor.rotation.x=-Math.PI/2; root.add(floor);
@@ -97,4 +98,46 @@ test('analysis rejects unsafe headroom and complexity; slopes and area are confi
   expect(analyzeWalk(entries,{minArea:100}).candidates).toHaveLength(0);
   floor.geometry=new THREE.PlaneGeometry(8,8,225,225);
   expect(()=>analyzeWalk(entries)).toThrow('100,000 triangles');
+});
+
+test('landing beside a shared triangle edge does not launch the player sideways', () => {
+  const data = analyzeWalk(scanEntries(floorMesh()));
+  const player = new WalkPlayer(data);
+  // Land one millimetre off the diagonal of a level floor after a two-metre drop.
+  player.position.set(0.001, 2, 0);
+  for (let i = 0; i < 120; i++) player.step(1 / 120);
+  expect(player.grounded).toBe(true);
+  expect(player.position.y).toBeCloseTo(0, 2);
+  expect(player.position.x).toBeCloseTo(0.001, 2);
+  expect(player.position.z).toBeCloseTo(0, 2);
+});
+
+test('a stationary player holds position on a walkable incline and can still jump', () => {
+  const ramp = floorMesh(20, 20);
+  ramp.rotation.x += Math.PI / 6;
+  const player = new WalkPlayer(analyzeWalk(scanEntries(ramp)));
+  for (let i = 0; i < 120; i++) player.step(1 / 120);
+  expect(player.grounded).toBe(true);
+  const start = player.position.clone();
+  for (let i = 0; i < 1200; i++) player.step(1 / 120);
+  expect(player.position.distanceTo(start)).toBeLessThan(0.001);
+  player.step(1 / 120, 0, 0, true);
+  expect(player.grounded).toBe(false);
+  expect(player.position.y).toBeGreaterThan(start.y);
+});
+
+test('mirroring a scan horizontally preserves the floor, while flipping it upside down does not', () => {
+  const entries = scanEntries(floorMesh());
+  for (const axis of ['x', 'z', 'y']) {
+    entries[0].root.scale.set(1, 1, 1);
+    entries[0].root.scale[axis] = -1;
+    const data = analyzeWalk(entries);
+    if (axis === 'y') expect(data.spawn).toBeNull();
+    else expect(data.validateSpawn(data.spawn).valid).toBe(true);
+  }
+});
+
+test('walk analysis rejects offsets beyond the precision of its spatial grid', () => {
+  const farFloor = floorMesh(8, 8, 0, 2 ** 54);
+  expect(() => analyzeWalk(scanEntries(farFloor))).toThrow('Walk coordinates are too large');
 });

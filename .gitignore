@@ -145,6 +145,7 @@ vite.config.ts.timestamp-*
 # Local scans, generated build output, and browser test traces
 uploads/
 *.glb
+!public/examples/pine-island.glb
 test-results/
 playwright-report/
 blob-report/

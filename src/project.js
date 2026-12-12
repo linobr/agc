@@ -5,12 +5,17 @@ export const DEFAULT_WALK = Object.freeze({ slope:40, stepHeight:0.2, minArea:0.
 export const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
 export const MAX_GLB_BYTES = 250 * 1024 * 1024;
 export const fileName = (name) => name.split(/[\\/]/).at(-1);
+const validScanName = name => typeof name === "string" && name.length <= 255 && /^[^\\/:]+\.glb$/i.test(name);
 export async function scanMetadata(file, bytes) {
+  // Validate before import can replace a scene with a scan that cannot be saved.
+  const name = fileName(file.name);
+  if (!validScanName(name))
+    throw new Error("Rename the scan to a .glb filename of up to 255 characters without a colon, then try again.");
   const digest = globalThis.crypto?.subtle
     ? await crypto.subtle.digest("SHA-256", bytes)
     : null;
   return {
-    fileName: fileName(file.name),
+    fileName: name,
     byteLength: file.size,
     sha256: digest
       ? Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")
@@ -89,8 +94,7 @@ export function parseProject(text) {
       hasModel = true;
       entry.cleanup = validateCleanup(o.cleanup);
       const s = o.source;
-      requireValue(isRecord(s) && typeof s.fileName === "string" && s.fileName.length <= 255 &&
-        /^[^\\/:]+\.glb$/i.test(s.fileName), "scan filename must be a GLB basename, without a path");
+      requireValue(isRecord(s) && validScanName(s.fileName), "scan filename must be a GLB basename, without a path");
       requireValue(Number.isInteger(s.byteLength) && s.byteLength > 0 && s.byteLength <= MAX_GLB_BYTES, "scan size");
       requireValue(s.sha256 === null || (typeof s.sha256 === "string" && /^[a-f0-9]{64}$/.test(s.sha256)), "scan checksum");
       entry.source = { fileName: s.fileName, byteLength: s.byteLength, sha256: s.sha256 };

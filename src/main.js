@@ -10,7 +10,10 @@ import { localGlbResourceURL, readLocalGlb } from "./glb.js";
 import * as CANNON from "cannon-es";
 import "./style.css";
 import { analyzeWalk, WalkPlayer, triangleOverlay } from "./walk.js";
-import { GameSession } from "./gameplay.js";
+import { makePlayer } from './player-model.js';
+import { createStarterGame } from './starter-game.js';
+import { islandPreview } from './island-preview.js';
+import { GameSession, simpleGameHint } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
 import { inspectGameReadiness } from "./game-readiness.js";
 import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableHTML, makePlayableHTML, readPlayableData } from "./playable-export.js";
@@ -28,7 +31,7 @@ camera.position.set(5.5, 4.2, 7.5);
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
-  alpha: false,
+  alpha: true,
   powerPreference: "high-performance",
 });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.6));
@@ -113,7 +116,12 @@ let objects = [],
 let activeScanAnalysis = null;
 let walkSettings = { ...DEFAULT_WALK }, spawnMode = false;
 let walkData = null, walkPlayer = null, walkSignature = '', walkView = null, walkAccumulator = 0;
-let gameSession = null, gameRespawnVersion = 0;
+let gameSession = null, gameRespawnVersion = 0, starter = null;
+const preview = offlineGame ? null : islandPreview(renderer, $('islandPreview'), async () => {
+  const response = await fetch(`${import.meta.env.BASE_URL}examples/pine-island.glb`, { mode: 'same-origin', redirect: 'error' });
+  if (!response.ok) throw new Error('Preview unavailable');
+  return decodeGLB(await response.arrayBuffer());
+});
 const gameplayEditor = new GameplayEditor(scene, {
   busy: () => !!walkPlayer || testMode || !$("loadingOverlay").hidden,
   select: () => select(null, true),
@@ -139,6 +147,26 @@ const scanEditor = new ScanEditor(scene, {
   },
 });
 const walkHelpers = new THREE.Group(), walkKeys = new Set();
+const touches = new Map();
+function clearWalkInput() {
+  walkKeys.clear();
+  touches.clear();
+}
+function moving(key, arrow) {
+  return Number(walkKeys.has(key) || walkKeys.has(arrow) || [...touches.values()].includes(key));
+}
+for (const button of document.querySelectorAll('[data-key]')) {
+  button.addEventListener('pointerdown', event => {
+    if (!walkPlayer || gameSession?.won || event.button !== 0) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    if (button.dataset.key === 'jump') walkKeys.add('jump');
+    else touches.set(event.pointerId, button.dataset.key);
+  });
+  for (const action of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    button.addEventListener(action, event => touches.delete(event.pointerId));
+  }
+}
 scene.add(walkHelpers);
 const raycaster = new THREE.Raycaster(),
   pointer = new THREE.Vector2(),
@@ -149,6 +177,7 @@ const resize = () => {
   camera.aspect = r.width / r.height;
   camera.updateProjectionMatrix();
   renderer.setSize(r.width, r.height, false);
+  preview?.invalidate();
 };
 new ResizeObserver(resize).observe(viewport);
 resize();
@@ -161,12 +190,15 @@ function notify(message) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
 }
 function setTool(next) {
-  if (walkPlayer) return;
+  if (walkPlayer || testMode) return;
   setSpawnMode(false);
   tool = next;
   document
     .querySelectorAll(".rail-tool[data-tool]")
-    .forEach((b) => b.classList.toggle("active", b.dataset.tool === next));
+    .forEach((b) => {
+      b.classList.toggle("active", b.dataset.tool === next);
+      b.setAttribute("aria-pressed", String(b.dataset.tool === next));
+    });
   transform.setMode(
     next === "translate" ? "translate" : next === "rotate" ? "rotate" : "scale",
   );
@@ -195,7 +227,8 @@ function updateStats() {
       : objects.length
         ? `${objects.length} objects`
         : "Untitled scene";
-  $("emptyState").style.display = objects.length || gameplayEditor.definitions.length ? "none" : "block";
+  $("emptyState").hidden = Boolean(objects.length || gameplayEditor.definitions.length);
+  preview?.invalidate();
   renderObjectList();
   updateGameReadiness();
 }
@@ -236,7 +269,7 @@ function addEntry(root, name, kind = "model") {
   root.position.y += box.size.y / 2;
   root.updateMatrixWorld(true);
   const entry = {
-    id: crypto.randomUUID(),
+    id: THREE.MathUtils.generateUUID(),
     root,
     name,
     kind,
@@ -371,17 +404,34 @@ async function decodeGLB(bytes) {
   catch (error) { cleanNode(gltf.scene); throw error; }
   return gltf.scene;
 }
+function chooseReplacement() {
+  const dialog = $('replaceDialog');
+  clearWalkInput();
+  return new Promise(resolve => {
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
+    dialog.showModal();
+  });
+}
+for (const button of $('replaceDialog').querySelectorAll('button')) {
+  button.onclick = () => $('replaceDialog').close(button.value);
+}
 async function importFile(file) {
-  scanEditor.cancelPreview();
   if (!file || !$("loadingOverlay").hidden) return;
+  if (objects.length >= 500 && !objects.some(o => o.kind === "model"))
+    return notify("A project can hold up to 500 scene objects.");
   if (!file.name.toLowerCase().endsWith(".glb")) {
     notify("Unsupported file. Choose a binary .glb model.");
     return;
   }
   if (file.size > MAX_GLB_BYTES) {
-    notify("This prototype supports GLB files up to 250 MB.");
+    notify("AGC supports GLB files up to 250 MB.");
     return;
   }
+  const hasGame = gameplayEditor.definitions.length && objects.some(o => o.kind === 'model');
+  const choice = hasGame && !offlineGame ? await chooseReplacement() : 'keep';
+  if (choice !== 'fresh' && choice !== 'keep') return;
+  scanEditor.cancelPreview();
   const token = ++loadToken;
   clearPendingProject();
   showLoading(`Reading ${fileName(file.name)}`);
@@ -396,7 +446,9 @@ async function importFile(file) {
     const scan = await prepareImportedScan(root);
     if (token !== loadToken) { disposeScan(scan); cleanNode(root); return; }
     resetTest();
-    for (const old of [...objects].filter((o) => o.kind === "model")) removeEntry(old);
+    starter = null;
+    if (choice === 'fresh') await resetScene();
+    else for (const old of [...objects].filter(o => o.kind === 'model')) removeEntry(old);
     const entry = addEntry(root, fileName(file.name).replace(/\.glb$/i, ""));
     entry.source = source;
     entry.scan = scan;
@@ -405,7 +457,8 @@ async function importFile(file) {
     walkSettings.spawnMode = "auto"; walkSettings.spawn = null;
     rebuildWalk();
     if(scan.cleanup.autoTune && scan.analysis.triangles>scan.cleanup.proxy.target) await scanEditor.autoTune(true);
-    projectMessage("Scan imported. Save Project downloads settings; keep the original GLB. No autosave.");
+    document.querySelector('.inspector-scroll').scrollTop = 0;
+    projectMessage("Scan imported. Save Project downloads settings only. Keep the original GLB to reopen.");
     notify(`Imported ${source.fileName} · ${entry.meshes} meshes`);
   } catch (error) {
     if (root && !objects.some(entry => entry.root === root)) cleanNode(root);
@@ -424,11 +477,15 @@ function primitiveRoot(color = new THREE.Color().setHSL(Math.random() * 0.12 + 0
 }
 function addPrimitive() {
   if (!$("loadingOverlay").hidden) return;
+  if (objects.length >= 500) return notify("A project can hold up to 500 scene objects.");
   resetTest();
   addEntry(primitiveRoot(), `Test box ${objects.filter((o) => o.kind === "primitive").length + 1}`, "primitive");
   notify("Test box added. Select Physics to try it.");
 }
 function serializeProject() {
+  // The parser cannot check world bounds without the mesh. Check gizmo edits
+  // before downloading a file we could not reopen.
+  for (const entry of objects) if (!testMode) boundsFor(entry.root);
   const project = {
     format: "agc-project", version: 5,
     presentation: { ...presentation },
@@ -437,7 +494,7 @@ function serializeProject() {
     objects: objects.map((o) => ({
       id: o.id, name: o.name, kind: o.kind,
       bodyType: o.bodyType, collider: o.collider,
-      transform: serializePose(testMode ? o.initial : o.root),
+      transform: serializePose(testMode ? o.testStart : o.root),
       initial: serializePose(o.initial),
       ...(o.kind === "model" ? { cleanup: structuredClone(o.scan.cleanup), source: { fileName: o.source.fileName, byteLength: o.source.byteLength, sha256: o.source.sha256 } } : { color: `#${o.root.children[0].material.color.getHexString()}` }),
     })),
@@ -545,8 +602,8 @@ async function openExample() {
   let sceneFile, scanFile;
   try {
     [sceneFile, scanFile] = await Promise.all([
-      readExampleFile("production-game.agc", "application/json"),
-      readExampleFile("generated-scan.glb", "model/gltf-binary"),
+      readExampleFile("pine-island.agc", "application/json"),
+      readExampleFile("pine-island.glb", "model/gltf-binary"),
     ]);
   } catch (error) {
     if (token === loadToken) projectMessage(`Could not download the example: ${error.message} The current scene is unchanged.`);
@@ -593,7 +650,12 @@ async function openProjectScan(file) {
       throw new Error("The scan checksum does not match. Choose the original, unchanged GLB.");
     root = await decodeGLB(bytes);
     if (token !== loadToken) { cleanNode(root); return; }
-    await applyProject(project, root, token, bytes);
+    // A project without a checksum can gain one after reopening over HTTPS.
+    const verifiedProject = {
+      ...project,
+      objects: project.objects.map(o => o.kind === 'model' ? { ...o, source: metadata } : o),
+    };
+    await applyProject(verifiedProject, root, token, bytes);
     return token === loadToken;
   } catch (error) {
     if (token === loadToken) projectMessage(error.name === "AbortError"
@@ -625,6 +687,7 @@ async function applyProject(project, modelRoot = null, token = loadToken, modelB
   }
   if (token !== loadToken) { for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); } return; }
   resetTest();
+  starter = null;
   for (const entry of [...objects]) removeEntry(entry);
   gameplayEditor.load(project.gameplay);
   collidersVisible = project.editor.collidersVisible;
@@ -666,7 +729,8 @@ async function applyProject(project, modelRoot = null, token = loadToken, modelB
   walkSettings = { ...project.walk };
   $("walkSlope").value = walkSettings.slope; $("walkArea").value = walkSettings.minArea; $("walkStep").value = walkSettings.stepHeight;
   rebuildWalk();
-  projectMessage("Project opened. Editor transforms and colliders restored. No autosave; use Save Project after changes.");
+  document.querySelector('.inspector-scroll').scrollTop = 0;
+  projectMessage("Project opened. Keep the original GLB and save your changes before leaving.");
 }
 function select(entry, keepGameplay = false) {
   if (!keepGameplay) gameplayEditor.select(null, false);
@@ -783,16 +847,25 @@ function applyInput(input) {
   const key = input.dataset.axis,
     kind = input.dataset.vector,
     n = Number(input.value);
-  if (!Number.isFinite(n)) return;
   const v =
     kind === "position"
       ? selected.root.position
       : kind === "scale"
         ? selected.root.scale
         : selected.root.rotation;
-  v[key] = kind === "rotation" ? THREE.MathUtils.degToRad(n) : n;
-  if (kind === "scale" && Math.abs(n) < 0.01) v[key] = Math.sign(n || 1) * 0.01;
-  selected.root.updateMatrixWorld(true);
+  const previous = v[key];
+  try {
+    if (input.value === '' || !Number.isFinite(n) || Math.abs(n) > 1e6)
+      throw new Error("Enter a value between −1,000,000 and 1,000,000.");
+    if (kind === "scale" && (Math.abs(n) < 0.01 || Math.abs(n) > 10000))
+      throw new Error("Use a scale magnitude from 0.01 to 10,000.");
+    v[key] = kind === "rotation" ? THREE.MathUtils.degToRad(n) : n;
+    boundsFor(selected.root);
+  } catch (error) {
+    v[key] = previous;
+    input.value = Number((kind === "rotation" ? THREE.MathUtils.radToDeg(previous) : previous).toFixed(2));
+    notify(error.message);
+  }
   syncInspector();
 }
 function setBodyType(type) {
@@ -820,16 +893,14 @@ function setCollider(name) {
       : "Fast box approximation. Scan detail is visual only.";
 }
 function groundSelected() {
-  if (walkPlayer) return;
-  if (!selected) return;
+  if (walkPlayer || testMode || !selected) return;
   const b = boundsFor(selected.root);
   selected.root.position.y -= b.box.min.y;
   selected.root.updateMatrixWorld(true);
   syncInspector();
 }
 function resetTransform() {
-  if (walkPlayer) return;
-  if (!selected) return;
+  if (walkPlayer || testMode || !selected) return;
   selected.root.position.copy(selected.initial.position);
   selected.root.quaternion.copy(selected.initial.quaternion);
   selected.root.scale.copy(selected.initial.scale);
@@ -864,7 +935,7 @@ function makeBody(entry) {
           Math.abs(scale.z),
         ),
       ),
-    c = b.center.clone().multiply(scale).applyQuaternion(entry.root.quaternion);
+    c = b.center.clone().multiply(scale); // Body rotation already applies to this local offset.
   if (shapeType === "compound" && entry.kind === "model" && s.y > 0.3) {
     const segment = s.y / 3;
     for (let i = 0; i < 3; i++)
@@ -899,11 +970,12 @@ function startTest() {
   if (testMode) return;
   testMode = true;
   gameplayEditor.lock(true);
+  updateGameReadiness();
   for (const entry of objects) {
     entry.body = makeBody(entry);
     world.addBody(entry.body);
     entry.root.visible = true;
-    entry.initial = {
+    entry.testStart = {
       position: entry.root.position.clone(),
       quaternion: entry.root.quaternion.clone(),
       scale: entry.root.scale.clone(),
@@ -926,9 +998,10 @@ function resetTest() {
   for (const e of objects) {
     if (e.body) world.removeBody(e.body);
     e.body = null;
-    e.root.position.copy(e.initial.position);
-    e.root.quaternion.copy(e.initial.quaternion);
-    e.root.scale.copy(e.initial.scale);
+    e.root.position.copy(e.testStart.position);
+    e.root.quaternion.copy(e.testStart.quaternion);
+    e.root.scale.copy(e.testStart.scale);
+    e.testStart = null;
     e.root.visible = true;
     e.root.updateMatrixWorld(true);
     refreshCollider(e);
@@ -938,7 +1011,8 @@ function resetTest() {
   }
   testMode = false;
   gameplayEditor.lock(false);
-  $("testBtn").innerHTML = '<span class="play-icon">▶</span> Test scene';
+  $("testBtn").textContent = 'Physics Test';
+  updateGameReadiness();
   $("testBanner").hidden = true;
   $("testBanner").style.display = "none";
   $("sceneStatus").textContent = "EDITOR MODE";
@@ -968,7 +1042,11 @@ function onPointerDown(e) {
   if (!testMode && !transform.dragging) {
     const gameHit = gameplayEditor.pick(raycaster);
     const scanHit = raycaster.intersectObjects(objects.map(o=>o.root),true)[0];
-    if (gameHit && (!scanHit || gameHit.distance <= scanHit.distance)) { gameplayEditor.select(gameHit.id); return; }
+    if (gameHit && (!scanHit || gameHit.distance <= scanHit.distance)) {
+      gameplayEditor.select(gameHit.id);
+      showPanel('gamePanel');
+      return;
+    }
   }
   if (testMode) {
     const hits = raycaster.intersectObjects(
@@ -1063,6 +1141,92 @@ canvas.addEventListener("pointercancel", onPointerUp);
 function signature() {
   return JSON.stringify(objects.map(e => [e.id, ...e.root.position.toArray(), ...e.root.quaternion.toArray(), ...e.root.scale.toArray()]));
 }
+function showPanel(id) {
+  const panel = $(id);
+  if (panel.hidden) return;
+  panel.focus({ preventScroll: true });
+  panel.scrollIntoView({ block: 'start' });
+}
+for (const button of document.querySelectorAll('[data-panel]')) {
+  button.onclick = () => showPanel(button.dataset.panel);
+}
+
+function updateGuide(blockers, notes) {
+  const model = objects.find(entry => entry.kind === 'model');
+  const hasScan = Boolean(model);
+  const empty = !objects.length && !gameplayEditor.definitions.length;
+  const playing = Boolean(walkPlayer || testMode);
+  const hasRules = gameplayEditor.definitions.length > 0;
+  const title = $('playState');
+  const ready = !blockers.length && !notes.length;
+  title.textContent = !hasScan ? 'No scan' : !walkData?.spawn ? 'Check spawn' :
+    !hasRules ? 'Walk ready' : ready ? 'Ready to play' : 'Review game';
+  title.dataset.ready = String(ready || (!hasRules && !!walkData?.spawn));
+  $('gameBtn').disabled = playing || !hasScan || !hasRules;
+  $('testBtn').disabled = !!walkPlayer || !objects.length;
+  $('exportPlayableBtn').hidden = !hasScan || !hasRules;
+  $('welcomeGuide').hidden = !empty;
+  $('openExampleBtn').hidden = empty;
+  $('newSceneBtn').hidden = empty;
+  $('downloadScan').hidden = !model?.exportScanBytes;
+  const exportNote = $('exportNote');
+  exportNote.hidden = !hasScan || !hasRules || Boolean(model.exportScanBytes && model.source?.sha256);
+  if (!exportNote.hidden) exportNote.textContent = !model.exportScanBytes
+    ? 'ZIP export needs an original GLB up to 16 MiB. You can still save the project.'
+    : 'Reopen the original GLB over HTTPS or localhost to enable ZIP export.';
+  document.querySelector('[data-panel="scanPanel"]').disabled = !hasScan;
+  $('nextStep').hidden = !hasScan || playing;
+  const canCreate = !hasRules && !!walkData?.spawn;
+  $('starterBtn').hidden = !canCreate;
+  if (starter && (!hasScan || starter.snapshot !== JSON.stringify(gameplayEditor.definitions))) starter = null;
+  if (starter && walkData?.spawn && !walkData.spawn.equals(starter.spawn)) starter.hint = '';
+  $('undoStarterBtn').hidden = !starter;
+  const repair = $('repairBtn');
+  repair.hidden = false;
+  let hint;
+  if (!walkData) {
+    hint = 'Check the floor and start position after changing the scene.';
+    repair.textContent = 'Recalculate surfaces';
+    repair.onclick = () => {
+      if (!rebuildWalk()) showPanel('walkPanel');
+    };
+  } else if (!walkData.spawn) {
+    hint = 'No valid start position. Check the scale or place a spawn on a clear floor.';
+    repair.textContent = 'Check walk settings';
+    repair.onclick = () => showPanel('walkPanel');
+  } else if (hasRules && !ready) {
+    hint = blockers[0] || 'Check the placement of gameplay objects before exporting.';
+    repair.textContent = 'Review gameplay';
+    repair.onclick = () => showPanel('gamePanel');
+  } else {
+    repair.hidden = true;
+    hint = canCreate ? 'Create and play a short game with a gold gem and a return goal. Your scan stays unchanged.' :
+      starter?.hint || 'Start Game Test to try your route. Save Project keeps your edits.';
+  }
+  if ($('stepHint').textContent !== hint) $('stepHint').textContent = hint;
+}
+
+$('starterBtn').onclick = () => {
+  if (gameplayEditor.busy() || pendingProject || gameplayEditor.definitions.length) return;
+  invalidateWalk();
+  if (!walkData?.spawn) return;
+  const result = createStarterGame(walkData);
+  if (!result) {
+    $('stepHint').textContent = 'No clear 2.25 m route. Move the spawn to an open area or place objects manually.';
+    return;
+  }
+  setSpawnMode(false);
+  starter = { snapshot: JSON.stringify(result.definitions), hint: result.hint, spawn: walkData.spawn.clone() };
+  gameplayEditor.load(result.definitions);
+  startWalk(true);
+};
+$('undoStarterBtn').onclick = () => {
+  if (!starter || gameplayEditor.busy() || pendingProject) return;
+  if (JSON.stringify(gameplayEditor.definitions) !== starter.snapshot) return;
+  gameplayEditor.load([]);
+  $('starterBtn').focus();
+};
+
 function updateGameReadiness() {
   const { blockers, notes } = inspectGameReadiness(gameplayEditor.definitions, {
     hasScan: objects.some(entry => entry.kind === 'model'),
@@ -1070,6 +1234,7 @@ function updateGameReadiness() {
     hasSpawn: Boolean(walkData?.spawn),
     walkData,
   });
+  updateGuide(blockers, notes);
   const summary = $('gameReadinessSummary');
   const status = blockers.length ? 'Review before testing' : notes.length ? 'Review object placement and rules' : 'Ready for a playtest';
   summary.dataset.state = blockers.length || notes.length ? 'review' : 'ready';
@@ -1108,7 +1273,7 @@ function disposeWalk() {
   updateGameReadiness();
 }
 function invalidateWalk() {
-  if (walkData && !walkPlayer && signature() !== walkSignature) {
+  if (walkData && !walkPlayer && !testMode && signature() !== walkSignature) {
     disposeWalk();
     $("walkStatus").textContent = 'Scene changed. Recalculate walk surfaces before Walk Test.';
     scanEditor.updateProxyStatus();
@@ -1160,7 +1325,7 @@ function updateSpawn() {
   if (!walkData) { $('spawnStatus').textContent = 'Spawn unvalidated. Recalculate walk surfaces.'; return false; }
   const result = walkData.validateSpawn(position);
   walkData.spawn = result.valid ? position : null;
-  if (result.valid) walkData.activeRegion = walkData.regions.find(r=>r.id===result.regionId);
+  walkData.activeRegion = result.valid ? walkData.regions.find(r=>r.id===result.regionId) : null;
   const marker = walkHelpers.getObjectByName('spawn');
   if (marker && position && position.toArray().every(Number.isFinite)) {
     marker.position.copy(position); marker.material.color.set(result.valid ? 0x3377ff : 0xee3333);
@@ -1185,55 +1350,70 @@ for (const id of ['spawnX','spawnY','spawnZ']) $(id).onchange = () => {
   setManualSpawn(values);
 };
 function showWalkHelpers() {
-  for (const o of walkHelpers.children) o.visible = $(o.name === 'surfaces' ? 'walkSurfaces' : o.name === 'colliders' ? 'walkColliders' : 'walkMarkers').checked && (o.name !== 'spawn' || !!walkSettings.spawn);
+  for (const o of walkHelpers.children) o.visible = $(o.name === 'surfaces' ? 'walkSurfaces' : o.name === 'colliders' ? 'walkColliders' : 'walkMarkers').checked && (o.name !== 'spawn' || (!!walkSettings.spawn && !walkPlayer));
 }
 function startWalk(withGame = false) {
   scanEditor.cancelPreview();
-  if (!$("loadingOverlay").hidden || pendingProject) return;
+  if (!$("loadingOverlay").hidden || pendingProject) {
+    if (pendingProject) projectMessage("Choose the original GLB or cancel opening before testing.");
+    return;
+  }
   resetTest();
   invalidateWalk();
-  if (!walkData) { $("walkStatus").textContent = 'Recalculate walk surfaces first.'; return; }
-  if (!updateSpawn()) return;
+  if (!walkData || !updateSpawn()) {
+    const message = !objects.some(e => e.kind === 'model') ? 'Import a GLB scan first.' :
+      !walkData ? 'Recalculate walk surfaces first.' : $('spawnStatus').textContent;
+    notify(message);
+    showPanel('walkPanel');
+    return;
+  }
   setSpawnMode(false);
   walkView = { position: camera.position.clone(), target: orbit.target.clone(), near: camera.near, far: camera.far };
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
-  walkPlayer = new WalkPlayer(walkData); walkAccumulator = 0; walkKeys.clear();
+  walkPlayer = new WalkPlayer(walkData); walkAccumulator = 0; clearWalkInput();
   gameRespawnVersion = walkPlayer.respawnVersion;
   gameplayEditor.lock(true); gameplayEditor.sync(gameSession);
   $('gameBtn').disabled = true;
   $('gameHud').hidden = !gameSession; $('gameWin').hidden = true;
   updateGameHud();
-  const visual = new THREE.Mesh(new THREE.CapsuleGeometry(0.3,1.2,4,8),new THREE.MeshBasicMaterial({color:0x2244cc,wireframe:true}));
-  visual.name = 'player'; walkHelpers.add(visual); showWalkHelpers();
+  walkHelpers.add(makePlayer());
+  showWalkHelpers();
+  $('playControls').hidden = false;
+  $('nextStep').hidden = true;
+  $('toast').classList.remove('show');
   transform.detach(); transform.enabled = false; orbit.enabled = false;
   ground.visible = false; grid.visible = false;
   camera.near = 0.03; camera.updateProjectionMatrix();
-  $("walkBtn").textContent = 'Back to Editor'; $("walkRespawn").hidden = false;
+  $("walkLabel").textContent = 'Back to Editor'; $("walkRespawn").hidden = false;
   $("sceneStatus").textContent = withGame ? 'GAME TEST' : 'WALK TEST';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = true;
+  updateWalk(0);
   canvas.focus({ preventScroll: true });
+  if (!offlineGame && matchMedia('(max-width: 980px)').matches) viewport.scrollIntoView({block:'center'});
 }
 function stopWalk() {
   if (!walkPlayer) return;
   const returnFocus = viewport.contains(document.activeElement) && (gameSession ? $('gameBtn') : $('walkBtn'));
-  walkPlayer = null; walkKeys.clear(); gameSession = null;
+  walkPlayer = null; clearWalkInput(); gameSession = null;
   gameplayEditor.lock(false); gameplayEditor.sync();
   $('gameBtn').disabled = false; $('gameHud').hidden = true; $('gameWin').hidden = true;
   const visual = walkHelpers.getObjectByName('player'); walkHelpers.remove(visual); cleanNode(visual);
   camera.position.copy(walkView.position); orbit.target.copy(walkView.target);
   camera.near = walkView.near; camera.far = walkView.far; camera.updateProjectionMatrix();
   walkView = null; orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
-  $("walkBtn").textContent = 'Walk Test'; $("walkRespawn").hidden = true; $("walkTelemetry").textContent = '';
+  $('playControls').hidden = true;
+  showWalkHelpers();
+  updateGameReadiness();
+  $("walkLabel").textContent = 'Walk Test'; $("walkRespawn").hidden = true; $("walkTelemetry").textContent = '';
   $("sceneStatus").textContent = 'EDITOR MODE';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = false;
-  select(selected); setTool(tool);
+  select(selected, !!gameplayEditor.selected); setTool(tool);
   if (returnFocus) returnFocus.focus({ preventScroll: true });
 }
 function updateWalk(dt) {
-  if (!walkPlayer) return;
-  if (gameSession?.won) { updateGameHud(); return; }
-  let x = Number(walkKeys.has('d') || walkKeys.has('arrowright'))-Number(walkKeys.has('a') || walkKeys.has('arrowleft'));
-  let z = Number(walkKeys.has('s') || walkKeys.has('arrowdown'))-Number(walkKeys.has('w') || walkKeys.has('arrowup'));
+  if (!walkPlayer || $('replaceDialog').open || gameSession?.won) return;
+  let x = moving('d', 'arrowright') - moving('a', 'arrowleft');
+  let z = moving('s', 'arrowdown') - moving('w', 'arrowup');
   const length = Math.hypot(x,z) || 1; x/=length; z/=length;
   walkAccumulator += dt;
   while (walkAccumulator >= 1/120) {
@@ -1241,25 +1421,37 @@ function updateWalk(dt) {
     if (gameSession) {
       if (gameRespawnVersion !== walkPlayer.respawnVersion) { gameSession.restart(); gameRespawnVersion = walkPlayer.respawnVersion; }
       gameSession.tick(walkPlayer.position);
-      if (gameSession.won) { walkKeys.clear(); walkAccumulator = 0; break; }
+      if (gameSession.won) { clearWalkInput(); walkAccumulator = 0; break; }
     }
   }
   if (gameSession) { gameplayEditor.sync(gameSession); updateGameHud(); }
   const p = walkPlayer.position;
-  walkHelpers.getObjectByName('player').position.copy(p).y += 0.9;
+  const visual = walkHelpers.getObjectByName('player');
+  visual.position.copy(p).y += 0.9;
+  visual.userData.move(dt, x, z, walkPlayer.grounded);
   // Fixed world-axis chase camera: no pointer lock required.
-  camera.position.copy(p).add(new THREE.Vector3(0,2.5,4));
-  camera.lookAt(p.clone().add(new THREE.Vector3(0,1,0)));
+  camera.position.copy(p).add(new THREE.Vector3(0,3.2,4.6));
+  camera.lookAt(p.clone().add(new THREE.Vector3(0,0.96,-1.35)));
   $("walkTelemetry").textContent = `Player: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} · ${walkPlayer.grounded ? 'grounded' : 'falling'}`;
+}
+function setHudText(id, value) {
+  const element = $(id);
+  if (element.textContent !== value) element.textContent = value;
 }
 function updateGameHud() {
   if (!gameSession) return;
-  $('gameHudCount').textContent = `Collectibles: ${gameSession.collected.size} / ${gameSession.total}`;
-  $('gameHudTime').textContent = `Time: ${gameSession.elapsed.toFixed(1)} s`;
-  $('gameHudObjectives').textContent = gameSession.objectives.size ? `Objectives complete: ${[...gameSession.objectives].join(' · ')}` : 'Objectives complete: 0';
-  $('gameMessage').textContent = gameSession.message;
+  const count = `Collectibles: ${gameSession.collected.size} / ${gameSession.total}`;
+  const elapsed = `${gameSession.elapsed.toFixed(1)} s`;
+  setHudText('gameHudCount', count);
+  setHudText('gameHudTime', `Time: ${elapsed}`);
+  setHudText('gameHudObjectives', `Objectives complete: ${[...gameSession.objectives].join(' · ')}`);
+  $('gameHudObjectives').hidden = !gameSession.objectives.size;
+  const message = gameSession.showingGoalHint || !gameSession.message
+    ? simpleGameHint(gameSession, walkPlayer.position) || gameSession.message
+    : gameSession.message;
+  setHudText('gameMessage', message);
   $('gameWin').hidden = !gameSession.won;
-  $('gameWinStats').textContent = `${gameSession.elapsed.toFixed(1)} s · Collectibles: ${gameSession.collected.size} / ${gameSession.total}`;
+  if (gameSession.won) $('gameWinStats').textContent = `${elapsed} · ${count}`;
 }
 $('gameBtn').onclick = () => startWalk(true);
 updateGameReadiness();
@@ -1269,7 +1461,7 @@ $('walkRebuild').onclick = rebuildWalk;
 $('walkBtn').onclick = () => walkPlayer ? stopWalk() : startWalk();
 function respawnWalk() {
   if (!walkPlayer) return;
-  walkPlayer.respawn(); walkKeys.clear(); walkAccumulator = 0;
+  walkPlayer.respawn(); clearWalkInput(); walkAccumulator = 0;
   gameRespawnVersion = walkPlayer.respawnVersion;
   if (gameSession) { gameSession.restart(); gameplayEditor.sync(gameSession); $('gameWin').hidden = true; updateGameHud(); }
   updateWalk(0);
@@ -1279,7 +1471,7 @@ $('walkRespawn').onclick = respawnWalk;
 for (const id of ['walkSurfaces','walkColliders','walkMarkers']) $(id).onchange = showWalkHelpers;
 for (const id of ['walkSlope','walkArea','walkStep']) $(id).onchange = rebuildWalk;
 function sceneShortcut(event) {
-  if (helpDialog.open || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return null;
+  if (helpDialog.open || $('replaceDialog').open || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return null;
   const target = event.target;
   if (target instanceof Element && (target.matches('input, textarea, select') || target.isContentEditable)) return null;
   return event.key.toLowerCase();
@@ -1299,8 +1491,8 @@ window.addEventListener('keydown', e => {
   if (k==='escape' && !offlineGame) stopWalk();
 });
 window.addEventListener('keyup', e => walkKeys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => walkKeys.clear());
-document.addEventListener('visibilitychange', () => walkKeys.clear());
+window.addEventListener('blur', clearWalkInput);
+document.addEventListener('visibilitychange', clearWalkInput);
 
 const frameMeter=new FrameMeter();let hudUpdate=0;
 $('performanceToggle').onchange=()=>{frameMeter.reset();$('performanceHud').hidden=!$('performanceToggle').checked || !walkPlayer;};
@@ -1340,7 +1532,10 @@ function loop() {
     }
   }
   scanEditor.tick();
-  if ($("loadingOverlay").hidden) renderer.render(scene, camera);
+  if ($("loadingOverlay").hidden) {
+    if (preview && !$("emptyState").hidden) preview.draw();
+    else renderer.render(scene, camera);
+  }
 }
 const clock = new THREE.Clock();
 loop();
@@ -1388,13 +1583,16 @@ $("testBtn").addEventListener("click", () =>
 );
 $("resetTestBanner").addEventListener("click", resetTest);
 $("uniformScale").addEventListener("click", () => {
-  if (!selected) return;
+  if (!selected || testMode || walkPlayer) return;
+  const previous = selected.root.scale.clone();
   const n = selected.root.scale.x;
   selected.root.scale.setScalar(n);
+  try { boundsFor(selected.root); }
+  catch (error) { selected.root.scale.copy(previous); notify(error.message); }
   syncInspector();
 });
 $("helpBtn").addEventListener("click", () => {
-  walkKeys.clear();
+  clearWalkInput();
   helpDialog.showModal();
 });
 $("closeHelp").addEventListener("click", () => helpDialog.close());
@@ -1403,7 +1601,27 @@ helpDialog.addEventListener("click", (e) => {
 });
 $("exportBtn").addEventListener("click", saveProject);
 $("exportPlayableBtn").addEventListener("click", exportPlayable);
+$("downloadScan").onclick = () => {
+  const model = objects.find(o => o.kind === 'model');
+  if (!model?.exportScanBytes) return;
+  download(new Blob([model.exportScanBytes], { type: 'model/gltf-binary' }), model.source.fileName);
+};
+$("newSceneBtn").onclick = async () => {
+  if (!$("loadingOverlay").hidden || !window.confirm("Start a new scene? Unsaved changes will be lost.")) return;
+  await resetScene();
+  projectMessage("New scene. Files stay on this device. Save your project before leaving.");
+  $("importEmptyBtn").focus();
+};
+function resetScene() {
+  clearPendingProject();
+  return applyProject({
+    presentation: DEFAULT_PRESENTATION, walk: DEFAULT_WALK, objects: [], gameplay: [],
+    editor: { selectedId: null, tool: 'select', collidersVisible: false,
+      camera: { position: [5.5,4.2,7.5], target: [0,1,0], near: 0.02, far: 500 } },
+  });
+}
 $("openExampleBtn").addEventListener("click", openExample);
+$("tryIslandBtn").addEventListener("click", openExample);
 $("openProjectBtn").addEventListener("click", () => $("projectInput").click());
 bindFileInput("projectInput", openProject);
 $("chooseProjectScan").addEventListener("click", () => $("projectScanInput").click());
@@ -1428,7 +1646,9 @@ viewport.addEventListener("dragleave", (e) => {
 viewport.addEventListener("drop", (e) => {
   e.preventDefault();
   $("dropOverlay").classList.remove("show");
-  importFile(e.dataTransfer.files?.[0]);
+  const file = e.dataTransfer.files?.[0];
+  if (pendingProject) openProjectScan(file);
+  else importFile(file);
 });
 window.addEventListener("keydown", (e) => {
   const key = sceneShortcut(e);
@@ -1450,7 +1670,12 @@ async function prepareOfflineGame() {
       throw new Error($("projectStatus").textContent);
     }
     if (!walkData?.spawn) throw new Error("The game has no valid spawn.");
-    status.textContent = "Use WASD or the arrow keys to move, Space to jump, and R to restart.";
+    $("offlineGameTitle").textContent = model.name || "AGC · Playable game";
+    document.title = $("offlineGameTitle").textContent;
+    $('gameHud').querySelector('strong').textContent = 'PLAYING';
+    status.textContent = matchMedia('(any-pointer: coarse)').matches
+      ? "Hold the arrows to move. Tap Jump to jump and Restart to try again."
+      : "Use WASD or the arrow keys to move, Space to jump, and R to restart.";
     start.disabled = false;
     start.onclick = () => {
       startWalk(true);

@@ -1,11 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { roomFile } from './fixture.js';
 
-test('the bundled example opens and is playable from the toolbar', async ({ page }) => {
+test('Pine Island opens from the welcome screen with a playable route', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Try example' }).click();
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await expect(page.locator('#projectName')).toHaveText('Pine Island');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await expect(page.locator('#gameBtn')).toBeInViewport();
   await page.getByRole('button', { name: 'Game Test' }).click();
+  await expect(page.locator('.inspector')).toBeHidden();
   await expect(page.locator('#gameHudCount')).toHaveText('Collectibles: 0 / 1');
 
   await page.keyboard.down('w');
@@ -14,6 +18,9 @@ test('the bundled example opens and is playable from the toolbar', async ({ page
   await page.keyboard.down('s');
   try { await expect(page.getByRole('heading', { name: 'Game complete!' })).toBeVisible(); }
   finally { await page.keyboard.up('s'); }
+  await page.locator('#gameWinExit').click();
+  await expect(page.locator('.inspector')).toBeVisible();
+  await expect(page.locator('#exportPlayableBtn')).toBeInViewport();
 });
 
 test('cancelling or failing to download the example preserves the current scene', async ({ page }) => {
@@ -25,7 +32,7 @@ test('cancelling or failing to download the example preserves the current scene'
   await page.getByRole('button', { name: 'Try example' }).click();
   await expect(page.locator('#selectionLabel')).toHaveText('Test box 1');
 
-  await page.route('**/examples/generated-scan.glb', route => route.fulfill({ status: 404 }));
+  await page.route('**/examples/pine-island.glb', route => route.fulfill({ status: 404 }));
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Try example' }).click();
   await expect(page.locator('#projectStatus')).toContainText('Could not download the example');

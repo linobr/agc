@@ -47,7 +47,8 @@ export class GameSession {
     this.enabled = new Map(this.definitions.map(o => [o.id,o.enabled]));
     this.inside = new Map(); this.collected = new Set(); this.objectives = new Set();
     this.total = this.definitions.filter(o => o.type === 'collectible').length;
-    this.message = ''; this.won = false; this.elapsed = 0; this.started = this.clock();
+    this.message = ''; this.showingGoalHint = false;
+    this.won = false; this.elapsed = 0; this.started = this.clock();
   }
   finish() { this.won = true; this.elapsed = Math.max(0,(this.clock()-this.started)/1000); }
   act(a) {
@@ -61,6 +62,9 @@ export class GameSession {
   }
   tick(position) {
     if (this.won) return;
+    // A locked-goal hint lasts only for the contact. Rule messages persist.
+    if (this.showingGoalHint) this.message = '';
+    this.showingGoalHint = false;
     this.elapsed = Math.max(0,(this.clock()-this.started)/1000);
     const events = [], active = new Map(this.enabled);
     // All contacts are sampled before actions. Enabling an occupied zone does not synthesize enter.
@@ -84,7 +88,23 @@ export class GameSession {
     // Check goals after pickups/actions so a final pickup inside a goal can unlock it.
     for (const o of this.definitions) if (!this.won && o.type === 'goal' && this.enabled.get(o.id) && this.inside.get(o.id)) {
       if (!o.requireAll || this.collected.size === this.total) this.finish();
-      else this.message = `Collect all items first (${this.collected.size}/${this.total}).`;
+      else this.showingGoalHint = true;
     }
+    if (this.showingGoalHint && !this.won) this.message = `Collect all items first (${this.collected.size}/${this.total}).`;
   }
+}
+
+// A compass for a single pickup and its return goal. Derive the direction from
+// live coordinates so moving the player or reopening an export cannot stale it.
+export function simpleGameHint(session, player) {
+  if (session.won || session.definitions.length !== 2 || session.total !== 1) return '';
+  const goal = session.definitions.find(o => o.type === 'goal');
+  if (!goal?.requireAll || !session.enabled.get(goal.id)) return '';
+  const returning = session.collected.size > 0;
+  const target = returning ? goal : session.definitions.find(o => o.type === 'collectible');
+  if (!session.enabled.get(target.id)) return '';
+  const dx = target.position[0] - player.x, dz = target.position[2] - player.z;
+  if (Math.hypot(dx,dz) < 0.1) return '';
+  const key = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'D →' : 'A ←') : (dz > 0 ? 'S ↓' : 'W ↑');
+  return returning ? `Press ${key} to return to the green goal.` : `Press ${key} to collect the gold gem.`;
 }

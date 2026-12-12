@@ -43,7 +43,8 @@ try {
     await page.locator('#cropStart').click();await page.locator('#cropSize0').fill('6');await page.locator('#cropPreview').click();await page.locator('#loadingOverlay').waitFor({state:'hidden'});assert.match(await page.locator('#cleanupStatus').textContent(),/Preview only/);
     await page.locator('#cropKeep').click();await page.locator('#loadingOverlay').waitFor({state:'hidden'});await page.locator('#cleanupUndo').click();await page.locator('#loadingOverlay').waitFor({state:'hidden'});assert.match(await page.locator('#scanComparison').textContent(),/Crop steps: 0/);
     const download=page.waitForEvent('download');await page.locator('#exportBtn').click();await(await download).saveAs(`${prefix}.agc`);
-    await page.locator('#projectInput').setInputFiles(`${prefix}.agc`);await page.locator('#projectScanInput').setInputFiles(fixture);await page.waitForFunction(()=>document.querySelector('#projectStatus').textContent.includes('Project opened'));
+    await page.locator('#projectInput').setInputFiles(`${prefix}.agc`);await page.locator('#chooseProjectScan').waitFor();
+    await page.locator('#projectScanInput').setInputFiles(fixture);await page.waitForFunction(()=>document.querySelector('#projectStatus').textContent.includes('Project opened'));
   }
   assert.deepEqual(errors,[]);const result={url,real:!!scanPath,comparison,optimization,proxy,walk,timing,errors};await writeFile(`${prefix}.json`,JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 } finally {await browser.close();}

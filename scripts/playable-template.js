@@ -49,8 +49,8 @@ export function playableTemplate() {
           .replace('<body>', '<body class="agc-offline-player">')
           .replace('</body>', () => `<script type="application/json" id="agcOfflineGame">${PLAYABLE_TEMPLATE_MARKER}</script>\n<template id="agcPlayableLicenses">${notices}</template>\n<script type="module">${script}</script>\n</body>`);
         this.emitFile({ type: 'asset', fileName: 'assets/agc-playable-template.html', source: html });
-        const exampleProject = readFileSync(new URL('../public/examples/production-game.agc', import.meta.url), 'utf8');
-        const exampleScan = readFileSync(new URL('../public/examples/generated-scan.glb', import.meta.url));
+        const exampleProject = readFileSync(new URL('../public/examples/pine-island.agc', import.meta.url), 'utf8');
+        const exampleScan = readFileSync(new URL('../public/examples/pine-island.glb', import.meta.url));
         this.emitFile({
           type: 'asset', fileName: 'play/example/index.html', source: makePlayableHTML(html, exampleProject, exampleScan),
         });

@@ -11,6 +11,9 @@ const key = (x, y, z) => `${x},${y},${z}`;
 function cells(box, visit) {
   const lo = box.min.clone().divideScalar(LIMITS.cell).floor();
   const hi = box.max.clone().divideScalar(LIMITS.cell).floor();
+  // At extreme offsets, incrementing an index by one may never advance it.
+  if (!lo.toArray().every(Number.isSafeInteger) || !hi.toArray().every(Number.isSafeInteger))
+    throw new Error('Walk coordinates are too large. Move the scan closer to the origin.');
   if ((hi.x-lo.x+1)*(hi.y-lo.y+1)*(hi.z-lo.z+1) > LIMITS.references)
     throw new Error('Triangle spans too much space. Split the scan into smaller sections.');
   for (let x=lo.x; x<=hi.x; x++) for (let y=lo.y; y<=hi.y; y++) for (let z=lo.z; z<=hi.z; z++) visit(key(x,y,z));
@@ -31,10 +34,12 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
       if (o.isSkinnedMesh || o.isInstancedMesh || o.morphTargetInfluences?.some(Boolean))
         throw new Error('Walk supports static, non-instanced meshes only.');
       const p = o.geometry.attributes.position, index = o.geometry.index;
+      const mirrored = o.matrixWorld.determinant() < 0;
       for (let i=0; i<(index?.count ?? p.count); i+=3) {
         const points = [0,1,2].map(j => new THREE.Vector3().fromBufferAttribute(p, index ? index.getX(i+j) : i+j).applyMatrix4(o.matrixWorld));
         if (!points.every(v => v.toArray().every(Number.isFinite))) throw new Error('Scan contains invalid vertices.');
-        const t = new THREE.Triangle(...points);
+        // Match the renderer's front face when the transform reverses winding.
+        const t = mirrored ? new THREE.Triangle(points[0],points[2],points[1]) : new THREE.Triangle(...points);
         if (t.getArea() < 1e-10) continue;
         t.walkNormal = t.getNormal(new THREE.Vector3());
         t.isScan = entry.kind === 'model';
@@ -137,6 +142,11 @@ export class WalkPlayer {
       this.velocity.y = jumpSpeed;
     }
     const moving = Math.hypot(x,z)>0;
+    // Static friction on a supported slope. Keep falling off unsupported edges.
+    if (this.grounded && !moving && !this.climb && this.data.support(this.position,0.01,0.2)) {
+      this.velocity.set(0,0,0);
+      return;
+    }
     // Probe across the capsule radius, but never move horizontally farther than speed*dt.
     // A step is a bounded, clearance-checked lift over several frames, not a position snap.
     if (this.grounded && moving && !this.climb && this.data.stepHeight>0) {
@@ -159,6 +169,7 @@ export class WalkPlayer {
       else this.velocity.y=lift/dt;
     }
     if (!this.climb) this.velocity.y=Math.max(this.velocity.y-9.82*dt,-15);
+    const previousFootY = this.position.y;
     this.position.addScaledVector(this.velocity,dt);
     this.grounded=false;
     const ts=this.data.nearby(this.position), closest=new THREE.Vector3();
@@ -178,7 +189,9 @@ export class WalkPlayer {
           planeY=t.a.y-(t.walkNormal.x*(c.x-t.a.x)+t.walkNormal.z*(c.z-t.a.z))/t.walkNormal.y;
           overFace=t.containsPoint(new THREE.Vector3(c.x,planeY,c.z));
         }
-        if (n.y>0 && (!walkable || (!overFace && planeY>this.position.y+0.03))) {
+        // A fast landing can cross the floor by more than 3 cm in one tick.
+        // A seam approached from above is not the side of a raised platform.
+        if (n.y>0 && (!walkable || (!overFace && planeY>Math.max(previousFootY,this.position.y)+0.03))) {
           const horizontal=Math.hypot(n.x,n.z);
           if (horizontal>0.001) { n.y=0; n.divideScalar(horizontal); penetration/=horizontal; }
         }

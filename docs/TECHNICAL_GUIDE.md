@@ -17,13 +17,21 @@ Diese Referenz erhält die ausführlichen Verhaltensbeschreibungen der bisherige
 
 ## Controls
 
+**Try example** opens Pine Island. Rebuild its model and project from source with `node scripts/build-island.js`. The two generated files in `public/examples/` must stay together because the project includes the scan checksum. The smaller room fixture remains available for manual import checks.
+
 - **Import GLB** or drop a `.glb` into the viewport.
 - Use Move / Rotate / Scale to edit the selected object's transform. Focus recenters the camera; Ground rests its bounds on the floor; Reset restores its import transform.
-- Choose Static or Physics, then **Test scene**. In test mode, click an object and drag it; release to let it fall. **Reset test** restores the exact edited transforms.
+- Choose Static or Physics, then **Physics Test**. In test mode, click an object and drag it; release to let it fall. **Reset test** restores the exact edited transforms.
 - Show collider overlays to inspect the current simplified bounds. Colliders are deliberately coarse boxes; they are not a repaired scan surface or a walkable-surface guarantee.
 - The included primitives make repeatable physics checks possible without the private scan.
 
 ## Make a small game without code
+
+With a valid spawn and no gameplay objects, **Create starter game** tries four straight 2.25 m routes in world coordinates (−Z, +X, −X, +Z). Each candidate needs continuous support in the same surface region and clearance at the destination. A bounded simulation at 120 Hz checks the trip in both directions with the regular controller and win rules. The first successful route adds a collectible and a return goal, then starts Game Test. If no route passes, the editor keeps the scene unchanged. This check does not search for turns, jumps or longer routes.
+
+**Undo starter game** removes the pair until the first gameplay change or reload. A saved game uses regular version 5 objects. In a simple one-collectible game, the direction hint uses the current player and target positions, including in the standalone export. Custom rule messages take precedence.
+
+For manual placement, use the following steps.
 
 1. Import and align a scan. Check its walkable region and spawn with **Walk Test**.
 2. In **Gameplay**, use **Add Trigger**, **Add Goal** and **Add Collectible**. They appear near the current spawn (or the world origin before a valid spawn exists).
@@ -33,7 +41,7 @@ Diese Referenz erhält die ausführlichen Verhaltensbeschreibungen der bisherige
 6. Click **Game Test**. Movement, slope/step handling and spawn validation are shared with Walk Test. The HUD shows collected/total, completed objective labels, elapsed seconds and rule messages. On success the game freezes and displays time/count plus **Restart game** and **Back to Editor**.
 7. **Restart**, **Respawn**, **R**, or an automatic fall respawn restores every item, activation flag, objective and timer. **Esc** returns to the editor. Save Project to keep the authored configuration; no runtime progress is exported.
 
-The separate **Walk Test** remains a movement/collision diagnostic without gameplay events; **Test scene** remains the original rigid-body test. Gameplay editing is locked while any test is running. Gameplay objects are separate, non-solid, axis-aligned volumes; changing them does not rebuild or modify scan collision. Position is the volume center and size is its full XYZ extent. A player-sized bounding box determines contact, so a trigger can fire near a volume edge and a collectible can be reached through a very thin wall; there is no line-of-sight test.
+The separate **Walk Test** remains a movement/collision diagnostic without gameplay events; **Physics Test** remains the original rigid-body test. Gameplay editing is locked while any test is running. Gameplay objects are separate, non-solid, axis-aligned volumes; changing them does not rebuild or modify scan collision. Position is the volume center and size is its full XYZ extent. A player-sized bounding box determines contact, so a trigger can fire near a volume edge and a collectible can be reached through a very thin wall; there is no line-of-sight test.
 
 Allowed actions are **Show message**, **Activate object**, **Deactivate object**, **Mark objective complete**, and **Finish game**. Targets are gameplay objects only, not scan/physics meshes. Objective completion is an idempotent set of labels shown in the HUD; it is not an additional goal prerequisite. A Finish game rule is an independent win path and can intentionally bypass a goal's collectible requirement.
 
@@ -72,7 +80,7 @@ validation and the decision against embedding large scans.
 
 In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP contains a standalone `index.html` that embeds the original GLB and scene settings. Export requires a valid spawn, a possible win condition and an original scan up to 16 MiB. Browser checksums require a secure context when exporting.
 
-Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. Choose **Play**, then use WASD or the arrow keys to move and Space to jump. The game needs no editor or extra assets. Share the HTML only when you have permission to share the embedded scan. Save the separate `.agc` and GLB for future editing.
+Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. Choose **Play**, then use WASD or the arrow keys to move and Space to jump. On touch devices, hold the on-screen arrows and tap **Jump**. The game needs no editor or extra assets. Share the HTML only when you have permission to share the embedded scan. Save the separate `.agc` and GLB for future editing.
 
 ## Prototype limits
 

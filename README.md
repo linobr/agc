@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Ein lokaler Browser-Editor für interaktive 3D-Scans.</strong><br />
-  Importiere eine GLB-Datei, bereite die Geometrie auf und teste deine Szene.
+  Importiere eine GLB-Datei und erstelle auf geeignetem Boden mit einem Klick ein spielbares Sammelspiel.
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 ## Vorschau
 
 <p align="center">
-  <img src="artifacts/agc-start.png" width="100%" alt="Dokumentierter Startbildschirm des AGC-Prototyps mit 3D-Ansicht und Inspector." />
+  <img src="artifacts/agc-start.png" width="100%" alt="Der AGC-Editor zeigt eine Vorschau von Pine Island neben Import und Beispielstart." />
 </p>
 
 <details>
@@ -59,6 +59,7 @@ Die Aufnahmen zeigen einen früher dokumentierten Prototypstand. Sie sind keine 
 | **Scan-Aufbereitung** | Komponenten analysieren, getrennte Fragmente bereinigen und Crop-Schritte mit Vorschau und Undo anwenden. |
 | **Optimierung** | Original, Cleaned und Optimized vergleichen; einen eigenen Collision Proxy erzeugen oder abstimmen lassen. |
 | **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
+| **Create starter game** | Hin- und Rückweg auf dem Scan simulieren, einen Kristall und ein Ziel setzen und direkt spielen. |
 | **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
 | **Physics Test** | Statische und dynamische Objekte mit vereinfachten Cannon-Kollisionskörpern ausprobieren. |
 | **Projekte** | Einstellungen als `.agc` speichern und mit der ursprünglichen GLB-Datei wieder öffnen. |
@@ -73,12 +74,16 @@ Die Anwendung arbeitet im Browser. Es gibt keinen Upload-Endpunkt, keinen eigene
 
 ## Beispielszene spielen
 
-Die Beispielszene enthält einen künstlich erzeugten Raum, ein Sammelobjekt und ein Ziel.
+Auf **Pine Island** führt eine Holzbrücke zum goldenen Kristall. Sammle ihn ein und kehre zum grünen Ziel zurück. Die Insel ist eine frei nutzbare, [im Projekt erzeugte 3D-Szene](scripts/build-island.js) unter der [ISC-Lizenz](LICENSE).
 
 1. Öffne die [Browser-App](https://linobr.github.io/agc/) und wähle **Try example**. Speichere deine aktuelle Szene vorher, wenn du sie behalten möchtest.
 2. Starte **Game Test**. Gehe mit **W** oder **↑** bis zur Anzeige **Collectibles: 1 / 1**. Gehe mit **S** oder **↓** zurück zum Ziel. Bei Erfolg erscheint **Game complete!**.
 
-Für den manuellen Import lade [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) und [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb) herunter. Behalte beide Dateinamen bei. Wähle **Open Project** für die `.agc` und dann **Choose original GLB** für den Scan.
+![Spieltest auf Pine Island mit Spielfigur, Kristall und Leuchtturm](artifacts/agc-pine-island.png)
+
+Über **Download original GLB** kannst du die Insel zusammen mit dem über **Save Project** gespeicherten Projekt aufbewahren. Die beiden [Inseldateien](public/examples/) liegen auch im Repository.
+
+Für den manuellen Import des bisherigen **Testraums** lade [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) und [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb) herunter. Behalte beide Dateinamen bei. Wähle **Open Project** für die `.agc` und dann **Choose original GLB** für den Scan.
 
 <a id="run-locally"></a>
 
@@ -120,6 +125,16 @@ Datenbasis: [Messprotokoll](AGC_PROGRESS.md) · [Werte und Parameter als JSON](d
 
 ## Dein erstes Minispiel
 
+### Automatisch starten
+
+1. Importiere einen GLB-Scan mit begehbarem Boden. AGC prüft die Oberflächen und sucht einen Startpunkt.
+2. Wähle **Create starter game**. AGC sucht in vier Richtungen einen geraden Weg von 2,25 m und simuliert Hin- und Rückweg mit der Spielfigur.
+3. Folge dem Richtungshinweis zum Kristall und zurück. Mit **Esc** kommst du in den Editor. Dort kannst du die beiden Objekte bearbeiten oder sie vor der ersten Änderung mit **Undo starter game** entfernen.
+
+Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste voraus. Findet AGC keinen geeigneten Weg, kannst du den Startpunkt verschieben oder die Objekte selbst setzen. Beim Wechsel eines Scans mit Spielobjekten entscheidest du zwischen **Start fresh** und **Keep objects and rules**. **Cancel** behält die bisherige Szene.
+
+### Selbst gestalten
+
 1. Importiere und richte einen Scan aus. Prüfe die Bewegung mit **Walk Test**.
 2. Füge in **Gameplay** einen **Trigger**, ein **Collectible** und ein **Goal** hinzu.
 3. Platziere die Objekte über Position und XYZ-Grösse. Trigger und Ziele sind nicht solide.
@@ -153,6 +168,7 @@ Exakte Kontaktregeln, Reihenfolge und Validierung: [Gameplay-Referenz](docs/TECH
 | Editor | Move / Rotate / Scale | Gewähltes Objekt bearbeiten |
 | Editor | Focus / Ground / Reset | Kamera fokussieren, Objekt absetzen oder Import-Transform wiederherstellen |
 | Walk / Game Test | WASD oder Pfeiltasten | Auf der X/Z-Ebene bewegen |
+| Walk / Game Test | Pfeile und Jump auf dem Touchscreen | Bewegen und springen |
 | Walk / Game Test | Leertaste | Vom Boden abspringen |
 | Walk / Game Test | R / Respawn | Zum Start zurückkehren; im Game Test auch den Lauf zurücksetzen |
 | Walk / Game Test | Esc / Back to Editor | Zur Bearbeitung zurückkehren |
@@ -208,6 +224,7 @@ Die Vorschau liegt normalerweise unter **http://localhost:4173/agc/**. Der [Page
 | `src/scan-optimize.js`, `src/scan-intelligence.js` | Optimierung, Proxy-Abstimmung und HUD |
 | `src/walk.js`, `src/walk-regions.js` | Bewegung, Kollisionsprüfung und Regionen |
 | `src/gameplay.js`, `src/gameplay-editor.js` | Spielregeln und Bearbeitung |
+| `src/starter-game.js`, `src/player-model.js` | Wegprüfung, automatisches Minispiel und Spielfigur |
 | `src/project.js` | Projektformat und Validierung |
 | `tests/`, `scripts/` | Regressionstests, Produktionsprüfungen und Benchmarks |
 

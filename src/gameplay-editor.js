@@ -29,7 +29,7 @@ export class GameplayEditor {
     if(this.busy()) return;
     if(this.definitions.length>=GAME_LIMITS.objects) return this.notify('Maximum 100 gameplay objects.');
     const base=this.position();
-    const o={id:crypto.randomUUID(),name:`${type[0].toUpperCase()+type.slice(1)} ${this.definitions.length+1}`,type,
+    const o={id:THREE.MathUtils.generateUUID(),name:`${type[0].toUpperCase()+type.slice(1)} ${this.definitions.length+1}`,type,
       position:[base.x,base.y+(type==='collectible'?.7:1),base.z],size:type==='collectible'?[.5,.5,.5]:[2,2,2],enabled:true,rules:[],
       ...(type==='goal'?{requireAll:false}:{})};
     this.definitions.push(o); this.createNode(o); this.select(o.id); this.onChange();
@@ -37,8 +37,17 @@ export class GameplayEditor {
   createNode(o) {
     const root=new THREE.Group(); root.userData.gameId=o.id;
     const geometry=o.type==='collectible'?new THREE.OctahedronGeometry(.5):new THREE.BoxGeometry(1,1,1);
-    const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:colors[o.type],transparent:true,opacity:o.type==='collectible'?.9:.18,depthWrite:false}));
+    const mesh=new THREE.Mesh(geometry,o.type==='collectible'
+      ? new THREE.MeshStandardMaterial({color:0xffb10a,emissive:0x884b00,flatShading:true,transparent:true})
+      : new THREE.MeshBasicMaterial({color:colors[o.type],transparent:true,opacity:.18,depthWrite:false}));
     root.add(mesh,new THREE.LineSegments(new THREE.EdgesGeometry(geometry),new THREE.LineBasicMaterial({color:colors[o.type]})));
+    if (o.type==='goal') {
+      // Keep the walking area visible in play mode. Only the editor shows the full volume.
+      const pad=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),
+        new THREE.MeshBasicMaterial({color:colors.goal,transparent:true,opacity:0.55,depthWrite:false}));
+      pad.visible=false;
+      root.add(pad);
+    }
     this.nodes.set(o.id,root); this.group.add(root); this.updateNode(o);
   }
   updateNode(o) { const root=this.nodes.get(o.id); root.position.fromArray(o.position); root.scale.fromArray(o.size); root.updateMatrixWorld(true); }
@@ -58,7 +67,7 @@ export class GameplayEditor {
     this.render(); this.sync();
   }
   pick(raycaster) {
-    const hit=raycaster.intersectObjects(this.group.children,true)[0];
+    const hit=raycaster.intersectObjects(this.group.children,true).find(hit=>hit.object.visible);
     return hit ? {id:hit.object.parent.userData.gameId,distance:hit.distance} : null;
   }
   edit(change) {
@@ -113,10 +122,20 @@ export class GameplayEditor {
   sync(session=null) {
     for(const o of this.definitions) {
       const root=this.nodes.get(o.id);
-      root.visible=!session || (session.enabled.get(o.id) && !session.collected.has(o.id));
+      root.visible=!session || (o.type!=='trigger' && session.enabled.get(o.id) && !session.collected.has(o.id));
+      if (o.type==='goal') {
+        const [volume,outline,pad]=root.children;
+        volume.visible=!session;
+        outline.material.transparent=true;
+        outline.material.opacity=session ? 0.3 : 1;
+        pad.visible=!!session;
+        pad.scale.y=Math.min(1,0.055/o.size[1]);
+        pad.position.y=(pad.scale.y-1)/2;
+      }
       root.children[0].material.opacity=!session && !o.enabled ? .06 : o.type==='collectible'?.9:.18;
       const color=!session && this.selectedId===o.id ? 0xff4400 : session && o.type==='goal' && o.requireAll && session.collected.size<session.total ? 0xee9933 : colors[o.type];
       root.children[1].material.color.set(color);
+      if (o.type==='goal') root.children[2].material.color.set(color);
     }
   }
   lock(locked) { $('gameEditorFields').disabled=locked; }

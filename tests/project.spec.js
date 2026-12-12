@@ -16,6 +16,8 @@ async function openProject(page, project) {
   await page.locator("#projectInput").setInputFiles({
     name: "scene.agc", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(project)),
   });
+  // Wait for the settings read before selecting the matching scan.
+  await expect(page.locator("#loadingOverlay")).toBeHidden();
 }
 async function edit(page, vector, axis, value) {
   const input = page.locator(`[data-vector="${vector}"][data-axis="${axis}"]`);
@@ -77,12 +79,10 @@ test("export and reopen a complete editor scene with scan, transforms, colliders
   await page.waitForTimeout(250);
   const duringPhysics = await exportProject(page);
   expect(duringPhysics.objects[0].transform).toEqual(saved.objects[0].transform);
+  expect(duringPhysics.objects[0].initial).toEqual(saved.objects[0].initial);
   await page.locator("#resetTestBanner").click();
   await expect(page.locator('[data-vector="position"][data-axis="y"]')).toHaveValue("4");
-  // Reload to check the original transform reset independently of the physics snapshot.
-  await openProject(page, saved);
-  await page.locator("#projectScanInput").setInputFiles(scanFile());
-  await expect(page.locator("#projectStatus")).toContainText("Project opened");
+  // Stopping physics restores the edited pose. Reset Transform still uses the import baseline.
   await page.locator("#resetTransformBtn").click();
   const reset = await exportProject(page);
   expect(reset.objects[0].transform).toEqual(saved.objects[0].initial);
@@ -109,8 +109,11 @@ test("primitive and empty projects open without a scan; malformed projects prese
   for (const [text, error] of invalid) {
     await page.locator("#projectInput").setInputFiles({ name: "bad.agc", mimeType: "application/json", buffer: Buffer.from(text) });
     await expect(page.locator("#projectStatus")).toContainText(error);
-    expect((await exportProject(page)).objects).toEqual(original.objects);
+    await expect(page.locator("#objectCount")).toHaveText("1");
+    expect(await page.evaluate(() => window.agcDebug.selected?.id)).toBe(original.objects[0].id);
   }
+  // One complete round-trip avoids triggering the browser's rapid download limit.
+  expect((await exportProject(page)).objects).toEqual(original.objects);
   await openProject(page, empty);
   await expect(page.locator("#objectCount")).toHaveText("0");
   await openProject(page, original);
@@ -153,8 +156,21 @@ test("wrong, modified or corrupt scans leave existing scene intact; opening can 
   await expect(page.locator("#objectName")).toHaveValue("generated-scan");
 });
 
+test("a scan name incompatible with the project format leaves the existing scan intact", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#fileInput").setInputFiles(scanFile());
+  await expect(page.locator("#objectCount")).toHaveText("1");
+  const previous = await exportProject(page);
+  await page.locator("#fileInput").setInputFiles({ ...scanFile(), name: "12:34.glb" });
+  await expect(page.locator("#toast")).toContainText("Rename the scan");
+  expect((await exportProject(page)).objects).toEqual(previous.objects);
+});
+
 test("metadata-only projects remain usable without Web Crypto and show the verification limit", async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(crypto, "subtle", { value: undefined }));
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, "subtle", { value: undefined });
+    Object.defineProperty(crypto, "randomUUID", { value: undefined });
+  });
   await page.goto("/");
   await page.locator("#fileInput").setInputFiles(scanFile());
   await expect(page.locator("#objectCount")).toHaveText("1");
@@ -168,6 +184,41 @@ test("metadata-only projects remain usable without Web Crypto and show the verif
   await openProject(page, saved);
   await page.locator("#projectScanInput").setInputFiles(scanFile());
   await expect(page.locator("#projectStatus")).toContainText("requires HTTPS or localhost");
+});
+
+test("reopening a metadata-only project with Web Crypto records a checksum for the next save and export", async ({ page }) => {
+  const project = JSON.parse(await readFile(new URL("../public/examples/production-game.agc", import.meta.url), "utf8"));
+  const source = project.objects.find(o => o.kind === "model").source;
+  const checksum = source.sha256;
+  source.sha256 = null;
+  await page.goto("/");
+  await openProject(page, project);
+  await expect(page.locator("#projectStatus")).toContainText("has no checksum");
+  await page.locator("#projectScanInput").setInputFiles({
+    name: source.fileName, mimeType: "model/gltf-binary",
+    buffer: await readFile(new URL("../public/examples/generated-scan.glb", import.meta.url)),
+  });
+  await expect(page.locator("#projectStatus")).toContainText("Project opened");
+  const saved = await exportProject(page);
+  expect(saved.objects.find(o => o.kind === "model").source.sha256).toBe(checksum);
+});
+
+test("an oversized scale edit keeps the last valid pose and the saved project can reopen", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#fileInput").setInputFiles(scanFile());
+  await expect(page.locator("#objectCount")).toHaveText("1");
+  await edit(page, "scale", "y", 2);
+  // This is a valid numeric scale, but the resulting mesh is 12,000 units high.
+  await edit(page, "scale", "y", 6000);
+  const scaleY = page.locator('[data-vector="scale"][data-axis="y"]');
+  await expect(scaleY).toHaveValue("2");
+  const saved = await exportProject(page);
+  expect(saved.objects[0].transform.scale).toEqual([1, 2, 1]);
+  await page.reload();
+  await openProject(page, saved);
+  await page.locator("#projectScanInput").setInputFiles(scanFile());
+  await expect(page.locator("#projectStatus")).toContainText("Project opened");
+  await expect(scaleY).toHaveValue("2");
 });
 
 test("oversized settings and invalid transformed geometry are rejected before replacing the scene", async ({ page }) => {
