@@ -7,7 +7,7 @@
   font-optical-sizing: auto;
   font-size: 13px;
   --ink: #1e2521;
-  --muted: #858a84;
+  --muted: #5a665e;
   --line: #e6e6df;
   --paper: #fbfbf8;
   --green: #2d7057;
@@ -95,7 +95,7 @@ button {
 }
 .saved-pill {
   font: 10px var(--mono);
-  color: #678c77;
+  color: #426951;
   background: #eff6f0;
   padding: 4px 6px;
   border-radius: 4px;
@@ -222,7 +222,7 @@ button {
 .crumb span {
   font: 10px var(--mono);
   letter-spacing: 0.6px;
-  color: #9a9e99;
+  color: var(--muted);
 }
 .crumb b {
   font-weight: 400;
@@ -626,7 +626,7 @@ button {
 .timeline-label {
   font: 10px var(--mono);
   letter-spacing: 0.5px;
-  color: #838a83;
+  color: var(--muted);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -671,14 +671,14 @@ button {
 }
 .object-chip em {
   font-style: normal;
-  color: #9a9f99;
+  color: var(--muted);
   font-size: 11px;
   margin-left: auto;
 }
 .add-object {
   border: 0;
   background: none;
-  color: #7b827c;
+  color: var(--muted);
   font-size: 10px;
   white-space: nowrap;
 }
@@ -741,7 +741,7 @@ button {
   font: 10px var(--mono);
   letter-spacing: 0.3px;
   background: #f1f2ee;
-  color: #929890;
+  color: var(--muted);
   border-radius: 3px;
   padding: 4px 5px;
 }
@@ -751,7 +751,7 @@ button {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  color: #838a83;
+  color: var(--muted);
 }
 .selection-glyph {
   width: 34px;
@@ -857,7 +857,7 @@ button {
 }
 .vector-field > label {
   display: block;
-  color: #777f78;
+  color: var(--muted);
   font-size: 11px;
   margin-bottom: 5px;
 }
@@ -902,7 +902,7 @@ button {
 }
 .section-state {
   font: 10px var(--mono);
-  color: #a18c61;
+  color: #785c2e;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -942,7 +942,7 @@ button {
 }
 .collision-card span {
   font: 10px var(--mono);
-  color: #929a92;
+  color: var(--muted);
 }
 .eye-button {
   margin-left: auto;
@@ -1381,6 +1381,27 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .game-hud .quiet-button { padding: 7px 9px; background: #ffffff1c; color: #fff; margin: 8px 4px 0 0; font-size: 12px; }
 #gameMessage { margin: 9px 0 0; line-height: 1.45; color: #fbe59f; }
 #gameMessage:empty { display: none; }
+#gameRuleMessage {
+  margin: 5px 0 0;
+  border-left: 2px solid #8eeaca;
+  padding-left: 8px;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+#routeCue {
+  position: absolute;
+  left: 50%;
+  top: 39%;
+  transform: translate(-50%, -50%);
+  border: 1px solid #ffffff57;
+  padding: 5px 11px;
+  border-radius: 18px;
+  color: #ffedaf;
+  background: #0d2926f2;
+  font: 700 14px/1.25 var(--mono);
+  white-space: pre;
+  pointer-events: none;
+}
 #playControls { position: absolute; inset: 0; pointer-events: none; z-index: 13; }
 .key-guide {
   position: absolute;
@@ -1457,6 +1478,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .game-stats { display: grid; gap: 2px; margin-right: auto; font-variant-numeric: tabular-nums; }
   .game-hud .quiet-button { padding: 5px; font-size: 11px; }
   #gameMessage { order: 1; flex: 1 0 auto; max-width: 100%; overflow-wrap: anywhere; }
+  #gameRuleMessage { order: 2; flex-basis: 100%; margin: 0; }
+  #routeCue { top: 49%; }
   .key-guide { font-size: 10px; gap: 4px; padding: 7px; }
   .key-guide kbd { font-size: 10px; margin: 0; }
 }

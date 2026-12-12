@@ -154,7 +154,13 @@ Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste vora
 
 Mit «Verwandle die Umgebung in eine Nachtlandschaft» oder **Night** kannst du die Beleuchtung vor der Übernahme testen. «Mach es Tag» setzt sie auf Tageslicht zurück. Alle vier Schritte sowie Beleuchtungsänderungen sind auch ohne OpenAI möglich.
 
+«Gegner 2» bezeichnet das Objekt mit dem sichtbaren Namen «Enemy 2» oder «Gegner 2». «Der zweite Gegner» meint die zweite Figur in der aktuellen Liste. Nach einer Löschung können das unterschiedliche Figuren sein. Wenn die Zuordnung fehlt oder mehrdeutig ist, wähle das Objekt unter **Gameplay**. Dort legst du auch Positionen wie «auf der Brücke» von Hand fest.
+
+«Setze eine Münze» erweitert eine passende bestehende Route. Sammelregeln funktionieren in beiden Satzstellungen, etwa «Deaktiviere die Wache, wenn ich den Stern einsammle». Teile unterschiedliche Änderungen wie das Einfügen einer Münze und das Beschleunigen eines Gegners auf zwei Vorschauen auf.
+
 **Gameplay → Appearance** bietet für Sammelobjekte Kristall, Münze, Stern und Schatztruhe. Bei mehrdeutigen Auswahlen fragt AGC nach einem präziseren Befehl. Du kannst mehrere Gruppen auf einmal anlegen, etwa «Füge eine Wache und zwei Verfolger hinzu». Nenne für jede Gruppe eine Zahl oder einen Artikel. Passt ein Teil der Liste nicht, bleibt die Szene unverändert. Ein Ziel nach einem Sammelobjekt setzt standardmässig alle Funde voraus. **Game readiness** warnt vor Sofortsiegen, Gegnerkontakt am Start und fehlendem Boden bei benötigten Schaltern.
+
+Bei einer offenen Spielidee wie «Eine spannende Schatzsuche für meine Freunde» kann ein verbundenes Modell die Zusammenstellung vorschlagen. Die Vorschau zeigt, ob du das bisherige Spiel ersetzen würdest. AGC gleicht konkrete Angaben zu Anzahl, Gegnertyp und Tempo mit der Modellantwort ab. Widersprüchliche Vorschläge lassen sich nicht übernehmen. Verwende für lokale Befehle konkrete Mengen und die unterstützten Objekttypen.
 
 ### Schatzsuche ohne API-Schlüssel
 
@@ -233,7 +239,9 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 - Projekte mit Mondlicht, Münzen, Sternen oder Schatztruhen verwenden **v7**. Ohne diese Formen speichert AGC Projekte mit Routen oder Gegnern als **v6**, alle anderen als **v5**. Versionen 1–4 werden beim Öffnen migriert.
 - **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Scan, Prompt und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und der Original-GLB kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
-- Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Bei aktivierten Entwürfen behält **Drafts → Last download → Recover copy** eine Kopie des letzten **Save Project** in diesem Browser, auch wenn der Download abgebrochen wurde. Beim Ausschalten werden diese Kopie und aktive Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Browserdaten können verloren gehen. Behalte eigene Sicherungen beider Dateien.
+- Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
+- Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.
+- Ein anderer Tab kann einen Entwurf als eigene Kopie wiederherstellen. Ändert sich die Vorlage während der Dateiauswahl, bricht AGC die Wiederherstellung ab. Öffne **Drafts** erneut und wähle die aktuelle Version.
 - Laufzeitfortschritt, gesammelte Objekte und Gewinnzustand werden nicht exportiert.
 - Eine fehlgeschlagene Validierung ersetzt die bestehende Szene nicht.
 
@@ -315,7 +323,11 @@ AGC ist ein **MVP für die Szenenbearbeitung**. Im aktuellen Stand gelten unter 
 
 Animierte oder instanzierte Meshes, dünne Flächen, falsche Skalierung und dichte Vegetation können Analyse oder Begehbarkeit begrenzen. Die Zielzahlen der Optimierung sind keine garantierten Ergebnisse. Die tatsächliche Bildrate hängt von Gerät, Browser und Szene ab.
 
-**Game readiness** prüft den Startpunkt, die Siegbedingungen und die Erreichbarkeit von Pflichtobjekten anhand von Stichproben. Wähle eine Warnung, um das Objekt im Editor zu finden. **Export playable ZIP** enthält den vollständigen Originalscan. Bei separat enthaltener GLB prüft der Spieler die Datei mit SHA-256, bevor das Spiel startet. Die [Beispielszene ist direkt spielbar](https://linobr.github.io/agc/play/example/).
+**Game readiness** prüft den Startpunkt und die Siegbedingungen. Deaktiviert ein Pflichtobjekt das einzige Ziel dauerhaft, blockiert AGC den Export. Bei möglichen Hindernissen auf dem direkten Weg erscheint ein Hinweis. Wähle ihn aus und prüfe im **Game Test**, ob es einen Umweg gibt. Die Wandprüfung arbeitet mit Stichproben.
+
+Während des Spiels bleiben eigene Meldungen und Richtungshinweise getrennt sichtbar. Bei niedriger Decke oder einem Ziel ausserhalb des Blickfelds zeigt der Pfeil die nächste Laufrichtung. Die Meterangabe ist der horizontale Abstand zum Ziel.
+
+**Export playable ZIP** enthält den vollständigen Originalscan. Bei separat enthaltener GLB prüft der Spieler die Datei mit SHA-256, bevor das Spiel startet. Die [Beispielszene ist direkt spielbar](https://linobr.github.io/agc/play/example/).
 
 Beim Scanimport und Projektöffnen zeigt AGC den Fortschritt der Analyse. **Cancel analysis** bricht die Analyse ab und behält die aktuelle Szene. Die [technische Referenz](docs/TECHNICAL_GUIDE.md#share-a-playable-zip) beschreibt den Export.
 

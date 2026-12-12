@@ -20,7 +20,30 @@ function instantWin(definitions, walk) {
   return null;
 }
 
-function inspectContactSupport(object, walk) {
+// An obstructed centre does not imply an obstructed contact zone. Try other
+// approach rays at the standable height and check for short local detours.
+// Probe floor geometry only after finding a clear two-leg path.
+function wallInWay(point, positions, walk, budget) {
+  const { spawn } = walk;
+  if (!walk.wallBetween?.(spawn, point, budget)) return false;
+  for (const [x, z] of positions) {
+    if (x === point.x && z === point.z) continue;
+    if (!walk.wallBetween(spawn, new Vector3(x, point.y, z), budget)) return false;
+  }
+  const side = new Vector3(point.z - spawn.z, 0, spawn.x - point.x).normalize();
+  for (const offset of [1.5, -1.5, 3, -3]) {
+    const bend = spawn.clone().lerp(point, 0.5).addScaledVector(side, offset);
+    if (walk.wallBetween(spawn, bend, budget) || walk.wallBetween(bend, point, budget)) continue;
+    if (budget.cells <= 0 || budget.contacts <= 0) return false;
+    const floor = walk.support(bend, 0.35, 0.55);
+    if (floor?.triangle.regionId !== walk.activeRegion.id) continue;
+    bend.y = floor.height + 0.04;
+    if (walk.clear(bend)) return false;
+  }
+  return true;
+}
+
+function inspectContactSupport(object, walk, budget) {
   const [x, y, z] = object.position;
   const [halfX, halfY, halfZ] = object.size.map(size => size / 2);
   const top = y + halfY;
@@ -43,10 +66,15 @@ function inspectContactSupport(object, walk) {
       // Ground the capsule using the same slope clearance as an automatic spawn.
       const foot = hit.height + contactRadius * (1 / hit.triangle.walkNormal.y - 1) + 0.04;
       if (foot < lowestFoot || foot > top) continue;
-      const { valid, regionId } = walk.validateSpawn(new Vector3(probeX, foot, probeZ));
+      const position = new Vector3(probeX, foot, probeZ);
+      const { valid, regionId } = walk.validateSpawn(position);
       if (!valid) continue;
-      if (regionId === walk.activeRegion.id) return null;
-      otherRegion = true;
+      if (regionId !== walk.activeRegion.id) {
+        otherRegion = true;
+        continue;
+      }
+      return wallInWay(position, positions, walk, budget)
+        ? 'A wall crosses the direct path from the start. Test a detour or move this object.' : null;
     }
   }
   return otherRegion
@@ -54,10 +82,19 @@ function inspectContactSupport(object, walk) {
     : 'No standing position confirmed within contact range. Check height, floor support and clearance.';
 }
 
-function reachable(definitions, byId, excluded = new Set()) {
+// All contacts for a frame are sampled before applying rules. Only the last
+// write to a target within one object's event survives to the goal check or
+// the next frame. A trigger's enter and leave events are independent.
+function finalWrites(object) {
+  return object.rules.filter(({ event, action }, i, rules) =>
+    (action.type === 'activate' || action.type === 'deactivate') &&
+    !rules.slice(i + 1).some(later => later.event === event && later.action.targetId === action.targetId));
+}
+
+function reachable(definitions, byId, writes, excluded = new Set()) {
   const pending = new Set(definitions.filter(o => o.enabled && !excluded.has(o)));
   for (const object of pending) {
-    for (const { action } of object.rules) {
+    for (const { action } of writes.get(object)) {
       if (action.type !== 'activate') continue;
       const target = byId.get(action.targetId);
       if (target && !excluded.has(target)) pending.add(target);
@@ -68,9 +105,29 @@ function reachable(definitions, byId, excluded = new Set()) {
 
 const finishes = object => object.rules.some(rule => rule.action.type === 'finishGame');
 
-function canFinish(active, pickups) {
+// All pickups must fire before a requireAll goal can win. A pickup disabling
+// that goal is conclusive only if no reachable event can enable it again.
+// Assume other pickups can be collected in either order.
+function finishPaths(active, pickups, writes) {
+  const disabled = new Map(), activations = new Set();
+  for (const object of active) {
+    for (const { action } of writes.get(object)) {
+      if (action.type === 'activate') activations.add(action.targetId);
+      else if (object.type === 'collectible') disabled.set(action.targetId, object);
+    }
+  }
   const canCollectAll = pickups.every(o => active.has(o));
-  return [...active].some(o => (o.type === 'goal' && (!o.requireAll || canCollectAll)) || finishes(o));
+  const locked = new Map();
+  let possible = false;
+  for (const object of active) {
+    if (finishes(object)) possible = true;
+    if (object.type !== 'goal') continue;
+    if (object.requireAll && !canCollectAll) continue;
+    if (object.requireAll && disabled.has(object.id) && !activations.has(object.id))
+      locked.set(object, disabled.get(object.id));
+    else possible = true;
+  }
+  return { possible, locked, disabled };
 }
 
 // Treat rules as possible, even if a wall or another action may prevent them
@@ -78,16 +135,22 @@ function canFinish(active, pickups) {
 // cannot prove that a player can actually reach its gameplay objects.
 export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpawn, walkData }) {
   const byId = new Map(definitions.map(object => [object.id, object]));
-  const pending = reachable(definitions, byId);
+  const writes = new Map(definitions.map(o => [o, finalWrites(o)]));
+  const pending = reachable(definitions, byId, writes);
   const pickups = definitions.filter(o => o.type === 'collectible');
   const inactiveCollectibles = pickups.filter(o => !pending.has(o));
-  const hasWinCondition = canFinish(pending, pickups);
+  const { possible: hasWinCondition, locked, disabled } = finishPaths(pending, pickups, writes);
 
   const blockers = [];
   if (!hasScan) blockers.push('Import a GLB scan to validate the spawn.');
   else if (!hasWalkData) blockers.push('Recalculate walk surfaces to validate the spawn.');
   else if (!hasSpawn) blockers.push('Place a valid spawn or try Auto Spawn / Reset.');
-  if (!hasWinCondition) blockers.push('Add an active goal or a Finish game rule. Goals that require every collectible also need a way to activate each one.');
+  if (!hasWinCondition) {
+    if (locked.size) {
+      for (const [goal, pickup] of locked)
+        blockers.push(`Required collectible “${pickup.name}” disables “${goal.name}”. Remove the rule or add a way to reactivate the goal.`);
+    } else blockers.push('Add an active goal or a Finish game rule. Goals that require every collectible also need a way to activate each one.');
+  }
 
   const notes = inactiveCollectibles.map(object => ({
     objectId: object.id,
@@ -117,10 +180,10 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
     for (const object of pending) {
       if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) || finishes(object))
         required.add(object);
-      for (const { action } of object.rules) {
+      for (const { action } of writes.get(object)) {
         if (action.type !== 'activate') continue;
         const target = byId.get(action.targetId);
-        if (!target || target.enabled) continue;
+        if (!target || target.enabled && !(target.requireAll && disabled.has(target.id))) continue;
         if (!activators.has(target)) activators.set(target, []);
         activators.get(target).push(object);
       }
@@ -131,17 +194,23 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
     for (const target of candidates)
       for (const source of activators.get(target) ?? []) candidates.add(source);
     const warnings = new Map();
+    const budget = { cells: 2048, contacts: 32000 };
+    const samples = new Map();
     for (const object of candidates) {
-      const warning = inspectContactSupport(object, walkData);
+      // Objects can occupy exactly the same zone, including spawn triggers.
+      const key = [...object.position, ...object.size].join(',');
+      if (!samples.has(key)) samples.set(key, inspectContactSupport(object, walkData, budget));
+      const warning = samples.get(key);
       if (warning) warnings.set(object, warning);
     }
     // A working alternative switch or finish route makes a remote switch
     // optional. These samples are advisory and never block an export.
     if (warnings.size && candidates.size > required.size) {
-      const supported = reachable(definitions, byId, warnings);
-      if (!canFinish(supported, pickups)) {
+      const supported = reachable(definitions, byId, writes, warnings);
+      const remaining = finishPaths(supported, pickups, writes);
+      if (!remaining.possible) {
         for (const target of required) {
-          if (supported.has(target)) continue;
+          if (supported.has(target) && !remaining.locked.has(target)) continue;
           for (const source of activators.get(target) ?? []) required.add(source);
         }
       }

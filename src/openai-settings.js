@@ -66,8 +66,14 @@ export function initOpenAiSettings(onChange) {
     $('aiImport').hidden = enable.hidden = $('aiDownload').hidden = true;
     $('aiLater').hidden = active;
   }
-  async function open() {
+  async function open(event) {
     if (dialog.open) return;
+    // Pointer clicks do not always focus buttons in WebKit. Record the
+    // invoking control explicitly before the modal takes over focus.
+    const opener = event.currentTarget;
+    dialog.addEventListener('close', () => {
+      if (!dialog.open) (opener.getClientRects().length ? opener : settings).focus({ preventScroll: true });
+    }, { once: true });
     clear();
     render();
     dialog.showModal();

@@ -91,7 +91,7 @@ never saved; opening always restores the authored starting state.
 Export during a physics test saves the edited starting transforms, not a transient
 simulation position. Opening always returns to editor mode. Leaving the physics test restores the edited start. Reset Transform restores the imported pose.
 
-Browser drafts recover unsaved settings and keep a separate copy of the last regular project download in case it was cancelled. Disabling autosave removes this copy and the active drafts across open tabs for the same origin. Older drafts remain available for individual deletion. Keep both `.agc` and the GLB as
+Browser drafts recover unsaved settings and keep the last download per working scene, up to eight copies per origin across all tabs. The browser cannot confirm delivery, so check the downloaded file before replacing the scene. Restoring another tab's draft creates an independent working copy. Disabling autosave removes download copies and the active drafts across open tabs for the same origin. Older drafts remain available for individual deletion. Keep both `.agc` and the GLB as
 your backup. See [the project format specification](../AGC_PROJECT_FORMAT.md) for limits,
 validation and the decision against embedding large scans.
 
@@ -109,7 +109,7 @@ The user's Scaniverse palm is a local-only test file and is not included in this
 
 AGC checks the GLB container, resource references, declared buffer and accessor sizes, and node hierarchy before decoding. A scan must carry its own textures and buffers. The production page restricts browser connections to its own origin and the `data:` and `blob:` URLs used for local assets. Development and preview servers listen on loopback by default.
 
-**Game readiness** checks the spawn and whether the configured rules allow a win. It follows activation chains from active objects and flags collectibles that no chain can enable. It samples standing positions within required objects' contact areas and compares them with the spawn's walkable region. Select a warning to locate its object. Use **Game Test** to verify the full route, collisions and rule order.
+**Game readiness** follows activation chains and checks the final action on each target per event. A required pickup that permanently disables the only finish blocks export. Reaching another finish or reactivating the goal can restore a win path. The editor samples standing positions inside contact areas and checks short approaches for walls. The limited obstacle checks can miss longer routes or complex geometry. Select a warning to locate its object. Use **Game Test** to verify the full route, collisions and rule order.
 
 ## Checks
 

@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { readPlayableData } from '../src/playable-export.js';
+import { MAX_PROJECT_BYTES } from '../src/project.js';
 
 const root = await mkdtemp(join(tmpdir(), 'AGC Local '));
 const archive = fileURLToPath(new URL('../dist/agc-local.zip', import.meta.url));
@@ -71,8 +73,16 @@ try {
     const download = page.waitForEvent('download');
     await click(id);
     const file = await (await download).path();
-    outputs.push(id === 'exportBtn' ? await readFile(file, 'utf8') :
-      execFileSync('unzip', ['-p', file, 'index.html'], { encoding:'utf8', maxBuffer:4*1024*1024 }));
+    if (id === 'exportBtn') {
+      outputs.push(await readFile(file, 'utf8'));
+      continue;
+    }
+    const html = execFileSync('unzip', ['-p', file, 'index.html'], { encoding:'utf8', maxBuffer:4*1024*1024 });
+    const embedded = html.match(/<script type="application\/json" id="agcOfflineGame">([^<]+)<\/script>/);
+    assert(embedded, 'Expected a playable payload');
+    const { project, scan } = readPlayableData(embedded[1], MAX_PROJECT_BYTES);
+    assert(project.length && scan.length, 'The example must contain both project and GLB');
+    outputs.push(html, new TextDecoder().decode(project), new TextDecoder().decode(scan));
   }
   for (const content of outputs)
     for (const secret of [key, token, prompt]) assert(!content.includes(secret), 'Unexpected session data in an export or browser storage');

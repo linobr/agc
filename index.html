@@ -127,6 +127,7 @@
               ><span class="axis-z">Z</span><i></i>
             </div>
             <div id="playControls" hidden>
+              <div id="routeCue" aria-hidden="true" hidden></div>
               <span class="key-guide"><kbd>WASD</kbd> Move <kbd>Space</kbd> Jump <span id="pauseGuide"><kbd>P</kbd> Pause</span> <kbd>R</kbd> Restart <span id="escapeGuide"><kbd>Esc</kbd> Exit</span></span>
               <div class="touch-controls" aria-label="Touch controls" role="group">
                 <button data-key="w" aria-label="Move forward">↑</button>
@@ -150,6 +151,7 @@
             <div id="gameHud" class="game-hud" hidden>
               <strong>GAME TEST</strong><div class="game-stats"><span id="gameHudCount"></span><span id="gameHudTime"></span></div>
               <span id="gameHudObjectives"></span><p id="gameMessage" role="status"></p>
+              <p id="gameRuleMessage" role="status" hidden></p>
               <button id="gamePause" class="quiet-button" aria-haspopup="dialog" aria-keyshortcuts="P" title="Pause game (P)">Pause</button>
               <button id="gameSound" class="quiet-button" aria-pressed="false">Sound off</button>
               <button id="gameRestart" class="quiet-button">Restart</button><button id="gameExit" class="quiet-button">Back to Editor</button>
@@ -562,7 +564,7 @@
           <div class="empty-kicker">THIS BROWSER</div>
           <h2 id="draftsTitle">Local drafts</h2>
           <label><input type="checkbox" id="draftsEnabled" /> Save unsaved changes automatically</label>
-          <p>Drafts include settings and object names. Keep your GLB separately. AGC keeps a copy of your most recent Save Project in case the download was cancelled. Turning this off removes that copy and active drafts across open tabs. You can delete older drafts individually.</p>
+          <p>Drafts include settings and object names. Keep your GLB separately. Each scene keeps its last project download, up to eight copies across tabs if space allows. Turning this off removes download copies and active drafts across open tabs. You can delete older drafts individually.</p>
           <div id="draftList"></div>
         </div>
       </dialog>
@@ -617,6 +619,8 @@
           <p>Start fresh to remove existing objects and rules, or keep them in their current positions. The old scene stays intact if the new scan cannot be opened.</p>
           <div class="replace-actions">
             <button id="saveBeforeScan" type="button" class="quiet-button">Save current project</button>
+            <p id="scanSaveError" role="alert" hidden>Could not save. Cancel and check the current project.</p>
+            <label id="scanSaveConfirm" hidden><input type="checkbox" id="scanCopySaved" /> I checked that scene.agc was saved</label>
             <button class="primary-button" value="fresh">Start fresh</button>
             <button class="quiet-button" value="keep">Keep objects and rules</button>
             <button class="quiet-button" value="cancel" autofocus>Cancel</button>

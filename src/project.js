@@ -1,5 +1,6 @@
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresentation } from './scan-cleanup.js';
 import { validateGameplay } from "./gameplay.js";
+import { containsKey } from './prompt-plan.mjs';
 // Write the earliest version that understands every feature in the project.
 const hasEnemy = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === "enemy");
 const hasShape = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.shape !== undefined);
@@ -13,11 +14,15 @@ export const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
 export const MAX_GLB_BYTES = 250 * 1024 * 1024;
 export const fileName = (name) => name.split(/[\\/]/).at(-1);
 const validScanName = name => typeof name === "string" && name.length <= 255 && /^[^\\/:]+\.glb$/i.test(name);
-export async function scanMetadata(file, bytes) {
-  // Validate before import can replace a scene with a scan that cannot be saved.
-  const name = fileName(file.name);
+export function checkScanName(name) {
   if (!validScanName(name))
     throw new Error("Rename the scan to a .glb filename of up to 255 characters without a colon, then try again.");
+  if (containsKey(name))
+    throw new Error("The filename looks like an API key. Rename the GLB before importing.");
+}
+export async function scanMetadata(file, bytes) {
+  const name = fileName(file.name);
+  checkScanName(name);
   const digest = globalThis.crypto?.subtle
     ? await crypto.subtle.digest("SHA-256", bytes)
     : null;
@@ -45,6 +50,14 @@ function pose(value, field) {
   vector(value.scale, 3, `${field} scale`);
   requireValue(value.scale.every((n) => Math.abs(n) >= 0.01 && Math.abs(n) <= 10000), `${field} scale is outside the supported range`);
   return { position: value.position, quaternion: value.quaternion, scale: value.scale };
+}
+// The original GLB is needed on reopen. Its centring transform must be
+// representable in both the initial and edited project poses.
+export function checkImportPose(root, position) {
+  const transform = { ...serializePose(root), position: position.toArray() };
+  if (transform.position.some(n => !Number.isFinite(n) || Math.abs(n) > 1e6))
+    throw new Error("Scan coordinates are too far from the origin. Recenter the model near (0, 0, 0) and export it again.");
+  pose(transform, "scan transform");
 }
 export function parseProject(text) {
   requireValue(typeof text === "string", "expected JSON text");
@@ -109,6 +122,7 @@ export function parseProject(text) {
       entry.cleanup = validateCleanup(o.cleanup);
       const s = o.source;
       requireValue(isRecord(s) && validScanName(s.fileName), "scan filename must be a GLB basename, without a path");
+      checkScanName(s.fileName);
       requireValue(Number.isInteger(s.byteLength) && s.byteLength > 0 && s.byteLength <= MAX_GLB_BYTES, "scan size");
       requireValue(s.sha256 === null || (typeof s.sha256 === "string" && /^[a-f0-9]{64}$/.test(s.sha256)), "scan checksum");
       entry.source = { fileName: s.fileName, byteLength: s.byteLength, sha256: s.sha256 };

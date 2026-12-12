@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { BoxGeometry, Mesh, Vector3 } from 'three';
 import { inspectGameReadiness } from '../src/game-readiness.js';
 import { GameSession } from '../src/gameplay.js';
 import { createEnemy } from '../src/enemies.js';
@@ -82,6 +83,110 @@ test('required switch chains warn on missing support but respect alternative act
     rules: [{ event: 'collected', action: { type: 'activate', targetId: goal.id } }] };
   const exit = { ...goal, enabled: false, requireAll: false };
   expect(inspectGameReadiness([key, exit], options).notes.map(note => note.objectId)).toEqual([key.id]);
+});
+
+test('all required pickup actions run before goal checks, including competing writes to one target', () => {
+  const walkData = analyzeWalk(scanEntries(floorMesh()));
+  const options = { hasScan: true, hasWalkData: true, hasSpawn: true };
+  const [gem, goal] = createStarterGame(walkData).definitions;
+  const rule = type => ({ event: 'collected', action: { type, targetId: goal.id } });
+  const check = (...defs) => inspectGameReadiness(defs, options).blockers;
+  const wins = defs => {
+    const game = new GameSession(defs);
+    game.tick(new Vector3().fromArray(gem.position));
+    game.tick(walkData.spawn);
+    return game.won;
+  };
+  for (const rules of [[rule('deactivate')], [rule('activate'), rule('deactivate')]]) {
+    gem.rules = rules;
+    expect(wins([gem, goal])).toBe(false);
+    expect(check(gem, goal)).toEqual([expect.stringMatching(/Gold gem.*disables.*Return goal/)]);
+    expect(check(gem, goal, { ...goal, id: 'exit' })).toEqual([]);
+    expect(check(gem, { ...goal, requireAll: false })).toEqual([]);
+    const finish = { event: 'collected', action: { type: 'finishGame' } };
+    expect(check({ ...gem, rules: [...rules, finish] }, goal)).toEqual([]);
+  }
+  gem.rules = [rule('deactivate'), rule('activate')];
+  expect(wins([gem, goal])).toBe(true);
+  expect(check(gem, goal)).toEqual([]);
+});
+
+test('alternative pickups and reachable trigger chains can restore a mandatory goal', () => {
+  const walkData = analyzeWalk(scanEntries(floorMesh(12, 12)));
+  const options = { hasScan: true, hasWalkData: true, hasSpawn: true, walkData };
+  const [off, on, goal] = createStarterGame(walkData, 2).definitions;
+  const activate = (targetId, event = 'collected') => ({ event, action: { type: 'activate', targetId } });
+  off.rules = [{ event: 'collected', action: { type: 'deactivate', targetId: goal.id } }];
+  on.rules = [activate(goal.id)];
+  const check = (...defs) => inspectGameReadiness(defs, options);
+  expect(check(off, on, goal)).toEqual({ blockers: [], notes: [] });
+  const game = new GameSession([off, on, goal]);
+  for (const pickup of [off, on]) game.tick(new Vector3().fromArray(pickup.position));
+  game.tick(walkData.spawn);
+  expect(game.won).toBe(true);
+
+  const relay = { ...on, type: 'trigger', name: 'Relay', enabled: false, rules: [activate(goal.id, 'leave')] };
+  expect(check(off, relay, goal).blockers).toHaveLength(1);
+  off.rules.push(activate(relay.id));
+  expect(check(off, relay, goal)).toEqual({ blockers: [], notes: [] });
+  const remote = { ...relay, position: [100, 100, 100] };
+  expect(check(off, remote, goal)).toEqual({ blockers: [], notes: [
+    { objectId: remote.id, message: expect.stringContaining('Relay') },
+  ] });
+  const bypass = { ...relay, id: 'bypass', enabled: true };
+  expect(check(off, remote, goal, bypass)).toEqual({ blockers: [], notes: [] });
+});
+
+test('wall checks allow local detours, low rails, wide goals and enforce a shared probe budget', () => {
+  const goal = { type: 'goal', id: 'exit', name: 'Exit', enabled: true, position: [2, 1, 0],
+    requireAll: false, size: [1, 2, 1], rules: [] };
+  function room(length, height = 3) {
+    const barrier = new Mesh(new BoxGeometry(0.1, height, length));
+    barrier.position.y = height / 2;
+    const walkData = analyzeWalk(scanEntries(floorMesh(16, 16), barrier));
+    walkData.spawn = new Vector3(-2, 0.04, 0);
+    return { hasScan: true, hasWalkData: true, hasSpawn: true, walkData };
+  }
+  const partition = room(16);
+  expect(inspectGameReadiness([goal], partition)).toEqual({ blockers: [], notes: [
+    { objectId: goal.id, message: expect.stringMatching(/Exit.*wall.*direct path/) },
+  ] });
+  for (const open of [room(1), room(16, 0.55)])
+    expect(inspectGameReadiness([goal], open)).toEqual({ blockers: [], notes: [] });
+  expect(inspectGameReadiness([{ ...goal, size: [6, 2, 2] }], partition).notes).toEqual([]);
+
+  const { walkData } = partition;
+  const seen = new Set(), between = walkData.wallBetween;
+  walkData.wallBetween = (from, to, budget) => {
+    seen.add(budget);
+    return between(from, to, budget);
+  };
+  const many = Array.from({ length: 100 }, (_, i) => ({ ...goal, id: String(i), position: [2, 1, 0.01 * i] }));
+  expect(inspectGameReadiness(many, partition).blockers).toEqual([]);
+  expect(seen.size).toBe(1);
+  expect([...seen][0].cells).toBeGreaterThanOrEqual(0);
+  expect([...seen][0].cells).toBeLessThan(2048);
+  const target = new Vector3(2, 0.04, 0);
+  expect(between(walkData.spawn, target, { cells: 1, contacts: 0 })).toBe(false);
+  expect(between(walkData.spawn, target, { cells: 0, contacts: 100 })).toBe(false);
+});
+
+test('a thin dividing wall on one floor gets a selectable advisory and keeps the ZIP available', async ({ page }) => {
+  await loadRoom(page);
+  await page.locator('#addGoal').click();
+  for (const axis of ['x', 'z']) {
+    const input = page.locator('#game-position-' + axis);
+    await input.fill('2');
+    await input.press('Tab');
+  }
+  const warning = page.getByRole('button', { name: /Goal 1.*wall.*direct path/ });
+  await expect(page.locator('#playState')).toHaveText('Review game');
+  await expect(page.locator('#exportPlayableBtn')).toBeEnabled();
+  await warning.click();
+  await expect(page.locator('#gameObjectSelect')).toBeFocused();
+  await page.locator('#game-position-x').fill('-4');
+  await page.locator('#game-position-x').press('Tab');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
 });
 
 async function loadRoom(page) {

@@ -1,6 +1,6 @@
 import { initOpenAiSettings } from './openai-settings.js';
 import { containsKey } from './prompt-plan.mjs';
-import { isRuleRequest, pickupRule } from './pickup-rule.js';
+import { isRuleRequest, pickupRule, canUseStarSwitch } from './pickup-rule.js';
 import { commandPlan, localEditPlan, proposeGame } from './game-prompt.js';
 
 const $ = id => document.getElementById(id);
@@ -117,8 +117,7 @@ export function initPromptEditor({ read, write, busy, display }) {
         cloud = !isRuleRequest(text) && !lightingPreview(text, state.presentation) && !localEditPlan(text, state);
       } catch { /* Local command errors are shown on preview, with no provider call. */ }
     }
-    const objects = read().definitions;
-    $('starSwitch').hidden = !objects.some(o => o.shape === 'star') || !objects.some(o => o.behavior === 'guard');
+    $('starSwitch').hidden = !canUseStarSwitch(read().definitions);
     preview.toggleAttribute('data-cloud', cloud);
     preview.textContent = cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
     localPreview.hidden = !cloud;

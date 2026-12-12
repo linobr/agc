@@ -95,6 +95,42 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     }
     return distance;
   };
+  // Floor regions can span a wall. For readiness advisories, cast a two-sided
+  // ray at chest height. Cache only occupied cells in the existing mesh, so
+  // thousands of floor triangles do not consume the wall query budget.
+  const wallCells = new Map();
+  const wallBetween = (from, to, budget) => {
+    if (budget.cells <= 0 || budget.contacts <= 0) return false;
+    const direction = to.clone().sub(from);
+    const length = direction.length();
+    if (length < 0.3 || length > 24 || Math.abs(direction.y) > 1) return false;
+    const origin = from.clone(), end = to.clone();
+    origin.y += 1.3;
+    end.y += 1.3;
+    const ray = new THREE.Ray(origin, direction.normalize()), hit = new THREE.Vector3();
+    let blocked = false;
+    cells(new THREE.Box3().setFromPoints([origin, end]), k => {
+      if (blocked || budget.cells <= 0 || budget.contacts <= 0) return;
+      budget.cells--;
+      const ids = buckets.get(k);
+      if (!ids) return;
+      let walls = wallCells.get(k);
+      if (!walls) {
+        walls = ids.filter(id => Math.abs(triangles[id].walkNormal.y) <= 0.35);
+        wallCells.set(k, walls);
+      }
+      budget.contacts -= walls.length;
+      if (budget.contacts < 0) return;
+      for (const id of walls) {
+        const t = triangles[id];
+        if (ray.intersectTriangle(t.a, t.b, t.c, false, hit) && hit.distanceToSquared(origin) < length * length) {
+          blocked = true;
+          break;
+        }
+      }
+    });
+    return blocked;
+  };
   const nearby = position => query(new THREE.Box3(
     position.clone().add(new THREE.Vector3(-radius-0.05,-0.05,-radius-0.05)),
     position.clone().add(new THREE.Vector3(radius+0.05,1.85,radius+0.05))));
@@ -142,7 +178,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     if (spawn || attempts>=512) break;
   }
   return { triangles, candidates, regions, activeRegion, area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
-    nearby, clear, support, validateSpawn, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
+    nearby, clear, support, validateSpawn, wallBetween, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
     timings: { walkabilityMs, regionMs, colliderMs, totalMs:performance.now()-started }, comparisons };
 }
 // Keep movement aligned to world axes. Move in immediately at a wall, then

@@ -255,8 +255,13 @@ The editor stores unsaved settings per scene in browser localStorage.
 Drafts contain validated project data, including filenames, object names and rule text.
 No GLB data, prompt history or API session is included. Storage failure preserves
 the unsaved-change warning and the option to download the current project.
-Restore checks the project and original scan again. Saving or deliberately
-discarding the scene removes the active draft. Keep manual backups of both files.
+Restore checks the project, the original scan and the current revision of the
+draft before applying a scene. A second tab restores its own working copy.
+Only the tab that owns a draft can release it when saving or discarding a scene.
+AGC retains the last download per working scene, up to eight recovery copies per
+origin, subject to browser storage limits. The original shared download copy
+remains readable. When no backup can be made the editor keeps its unsaved-change
+warning. Keep manual backups of both files.
 
 ## Version 4: reversible scan cleanup
 

@@ -1,4 +1,4 @@
-import { pickupHint } from './gameplay.js';
+import { pickupHint, simpleGameHint } from './gameplay.js';
 
 // A tenth of a millimetre accommodates cross-platform spawn calculations.
 export function samePoint(a, b, height = 0) {
@@ -56,14 +56,26 @@ export function nextDirection(route, session, player) {
   return towards(route[next][0] - route[next - step][0], route[next][2] - route[next - step][2]);
 }
 
-export function routeHint(route, session, player) {
-  if (!route?.length || !session || !player || session.won) return '';
+// The HUD and the off-screen cue must point the same way, including at bends.
+export function gameGuidance(route, session, player) {
+  if (!session || !player || session.won || session.grace || session.mustReenter) return null;
+  const simple = !route?.length;
+  const hint = simple ? simpleGameHint(session, player) : '';
+  if (simple && !hint) return null;
   const objective = session.definitions.find(o => o.type === 'collectible' && !session.collected.has(o.id))
     || session.definitions.find(o => o.type === 'goal');
-  if (!objective || !session.enabled.get(objective.id)) return '';
-  const direction = nextDirection(route, session, player);
-  if (!direction) return 'Off route. Restart to return to the start.';
+  if (!objective || !session.enabled.get(objective.id)) return null;
+  const dx = objective.position[0] - player.x, dz = objective.position[2] - player.z;
+  const direction = simple ? towards(dx, dz) : nextDirection(route, session, player);
+  if (!direction) return { text: 'Off route. Restart to return to the start.' };
   const count = session.collected.size;
   const target = count === session.total ? 'return to the green goal' : pickupHint(objective, count, session.total);
-  return `Press ${direction.key} ${direction.arrow} to ${target}.`;
+  return {
+    text: hint || `Press ${direction.key} ${direction.arrow} to ${target}.`,
+    position: objective.position, arrow: direction.arrow, distance: Math.hypot(dx, dz),
+  };
+}
+
+export function routeHint(route, session, player) {
+  return route?.length ? gameGuidance(route, session, player)?.text || '' : '';
 }

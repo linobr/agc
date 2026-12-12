@@ -232,3 +232,153 @@ test('a changed draft in another tab must be reviewed before restoring', async (
   await expect(other.locator('#objectCount')).toHaveText('2');
   await other.close();
 });
+
+// Browser download cancellation is invisible to an anchor click. Exercise it
+// with real Chromium download rejection and isolated, synthetic scenes.
+test.describe('download safeguards', () => {
+  test.use({ acceptDownloads: false });
+  async function blocked(page, button) {
+    const pending = page.waitForEvent('download');
+    await page.locator(button).click();
+    expect(await (await pending).failure()).toBeTruthy();
+  }
+
+  test('saving a different scene in this tab preserves the previous download backup', async ({ page }) => {
+    await page.goto('./');
+    await page.click('#addBoxBtn');
+    await blocked(page, '#exportBtn');
+    await page.click('#newSceneBtn');
+    await expect(page.locator('#objectCount')).toHaveText('0');
+    await page.click('#addBoxBtn');
+    await page.click('#addBoxBtn');
+    await blocked(page, '#exportBtn');
+    const sizes = await page.evaluate(() => Object.keys(localStorage)
+      .filter(key => key.startsWith('agc.lastDownload.'))
+      .map(key => JSON.parse(localStorage.getItem(key)).project.objects.length).sort());
+    expect(sizes).toEqual([1, 2]);
+    await page.click('#draftsBtn');
+    await expect(page.getByRole('button', { name:'Recover copy' })).toHaveCount(2);
+  });
+
+  test('another tab cannot replace my only download backup', async ({ page, context }) => {
+    await page.goto('./');
+    await page.locator('#addBoxBtn').click();
+    await blocked(page, '#exportBtn');
+    const other = await context.newPage();
+    await other.goto('./');
+    await other.locator('#addBoxBtn').click();
+    await other.locator('#addBoxBtn').click();
+    await blocked(other, '#exportBtn');
+    await page.reload();
+    await page.locator('#draftsBtn').click();
+    const copies = page.locator('#draftList > div').filter({ hasText: 'Last download' });
+    await expect(copies).toHaveCount(2);
+    await copies.last().getByText('Recover copy').click();
+    await expect(page.locator('#objectCount')).toHaveText('1');
+    await blocked(page, '#exportBtn');
+    await page.locator('#draftsBtn').click();
+    await expect(copies).toHaveCount(2);
+    await page.locator('#draftsEnabled').uncheck();
+    await expect(copies).toHaveCount(0);
+    await other.close();
+  });
+
+  test('save before replacing a scan requires confirmation and preserves a backup', async ({ page }) => {
+    await openRoom(page);
+    await page.locator('#addCollectible').click();
+    await page.locator('#fileInput').setInputFiles({ ...roomFile(), name: 'other.glb' });
+    await blocked(page, '#saveBeforeScan');
+    const dialog = page.locator('#replaceDialog');
+    await expect(dialog.locator('[value=fresh]')).toBeDisabled();
+    await expect(dialog.locator('[value=keep]')).toBeDisabled();
+    await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#fileInput')).toHaveValue('');
+    await expect(page.locator('#gameCount')).toHaveText('1/100');
+    await page.locator('#fileInput').setInputFiles({ ...roomFile(), name: 'other.glb' });
+    await dialog.locator('[value=fresh]').click();
+    await expect(page.locator('#projectName')).toHaveText('other');
+    await page.locator('#draftsBtn').click();
+    await page.getByRole('button', { name: 'Recover copy' }).click();
+    await expect(page.locator('#chooseProjectScan')).toBeVisible();
+    await page.locator('#projectScanInput').setInputFiles(roomFile());
+    await expect(page.locator('#gameCount')).toHaveText('1/100');
+  });
+
+  test('quota failure keeps the previous draft and the current scene protected until storage recovers', async ({ page }) => {
+    await page.goto('./');
+    await page.locator('#addBoxBtn').click();
+    await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith('agc.')) throw new DOMException('Quota', 'QuotaExceededError');
+        return write.call(this, key, value);
+      };
+      window.restoreStorage = () => { Storage.prototype.setItem = write; };
+    });
+    const count = () => page.evaluate(() => JSON.parse(localStorage[Object.keys(localStorage)
+      .find(key => key.startsWith('agc.draft.'))]).project.objects.length);
+    await page.locator('#addBoxBtn').click();
+    await blocked(page, '#exportBtn');
+    await expect(page.locator('#draftsBtn')).toHaveText('Draft unavailable');
+    expect(await count()).toBe(1);
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.locator('#newSceneBtn').click();
+    await expect(page.locator('#objectCount')).toHaveText('2');
+    await page.evaluate(() => window.restoreStorage());
+    await page.locator('#draftsBtn').click();
+    expect(await count()).toBe(2);
+  });
+});
+
+test('a delayed scan restore rechecks its source after the file picker', async ({ page, context }) => {
+  await openRoom(page);
+  await page.locator('#addCollectible').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  const other = await context.newPage();
+  await other.goto('./');
+  await other.locator('#recoverDraft').click();
+  await other.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(other.locator('#chooseProjectScan')).toBeVisible();
+  await page.locator('#addGoal').click();
+  await page.locator('#draftsBtn').click();
+  await other.locator('#projectScanInput').setInputFiles(roomFile());
+  await expect(other.locator('#projectStatus')).toContainText('another tab');
+  await expect(other.locator('#objectCount')).toHaveText('0');
+  await expect(other.locator('#chooseProjectScan')).toBeHidden();
+  await other.close();
+});
+
+test('a draft changing during the unsaved dialog leaves the previous scene and draft intact', async ({ page, context }) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  const other = await context.newPage();
+  await other.goto('./');
+  await other.locator('#addBoxBtn').click();
+  await other.locator('#objectName').fill('Other work');
+  await other.locator('#draftsBtn').click();
+  await other.locator('#draftList > div').filter({ hasText: 'Test box 1' }).getByText('Restore').click();
+  await expect(other.locator('#unsavedDialog')).toBeVisible();
+  await page.locator('#addBoxBtn').click();
+  await page.locator('#draftsBtn').click();
+  await other.locator('#discardChange').click();
+  await expect(other.locator('#projectStatus')).toContainText('another tab');
+  await expect(other.locator('#projectName')).toHaveText('Other work');
+  await expect(other.locator('#draftsBtn')).toHaveText('Draft saved');
+  await other.close();
+});
+
+test('reloading while typing in a scene field commits through normal validation', async ({ page }) => {
+  await openRoom(page);
+  await page.locator('#objectName').fill('Unfinished title');
+  await expect(page.locator('#objectName')).toBeFocused();
+  await page.reload();
+  await page.locator('#recoverDraft').click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(page.locator('#chooseProjectScan')).toBeVisible();
+  await page.locator('#projectScanInput').setInputFiles(roomFile());
+  await expect(page.locator('#projectName')).toHaveText('Unfinished title');
+});

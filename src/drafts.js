@@ -5,18 +5,30 @@ const $ = id => document.getElementById(id);
 const prefix = 'agc.draft.v1.';
 const preference = 'agc.disableDrafts';
 const downloadCopy = 'agc.lastDownload.v1';
+const isDownload = key => key === downloadCopy || key.startsWith(downloadCopy + '.');
+const maxDownloads = 8;
 
 // Camera navigation and tool selection are saved, but are not edits by themselves.
 function signature({ editor, ...settings }) {
   return JSON.stringify(settings);
 }
 
-// Each new scene gets its own slot. If another tab changes a restored copy,
-// fork the next edit instead of overwriting that tab's work.
+// Only a reload may reuse this tab's slots. New tabs, including duplicated
+// tabs with cloned sessionStorage, must never take ownership of the originals.
 export function initDrafts({ read, serialize, open, save, newId, busy }) {
   const button = $('draftsBtn'), panel = $('draftsDialog'), guard = $('unsavedDialog');
   let baseline = signature(read()), slot = null, timer, enabled = true, dirty = false;
   let failed = false, last = baseline;
+  let owner = newId();
+  try {
+    if (performance.getEntriesByType('navigation')[0]?.type === 'reload')
+      owner = sessionStorage.getItem('agc.tab') || owner;
+    sessionStorage.setItem('agc.tab', owner);
+  } catch { /* An isolated slot still works when tab storage is unavailable. */ }
+  // Repeat saves of this working scene replace its own copy. Starting another
+  // scene must not erase the only backup of a cancelled download in this tab.
+  const newDownloadKey = () => downloadCopy + '.' + newId();
+  let downloadKey = newDownloadKey();
   try { enabled = localStorage.getItem(preference) !== '1'; } catch { failed = true; }
   const status = () => {
     button.textContent = failed ? 'Draft unavailable' : !enabled ? 'Drafts off'
@@ -33,7 +45,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     slot = null;
   }
   function snapshot(data) {
-    const raw = JSON.stringify({ time: Date.now(), project: data });
+    const raw = JSON.stringify({ time: Date.now(), owner, project: data });
     // Avoid persisting a credential accidentally pasted into an object name.
     if (containsKey(raw)) throw new Error();
     return raw;
@@ -79,37 +91,56 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     clearTimeout(timer);
     timer = setTimeout(() => { if (!busy()) check(); }, 450);
   }
-  function saved(restored = null) {
+  function beginScene(restored = null) {
+    // A tab recovering its own download resumes that specific scene. Copies
+    // opened from other tabs keep a separate identity even across reloads.
+    downloadKey = restored && isDownload(restored.key) && JSON.parse(restored.raw).owner === owner
+      ? restored.key : newDownloadKey();
+    markSaved(restored);
+  }
+  function markSaved(restored = null) {
     clearTimeout(timer);
-    release();
-    slot = restored?.key === downloadCopy ? null : restored;
+    if (!restored || restored.key !== slot?.key) release();
+    // A restoration is a new working copy unless this tab owns the draft.
+    // Saving or discarding it cannot release another tab's recovery slot.
+    slot = restored && !isDownload(restored.key) && JSON.parse(restored.raw).owner === owner ? restored : null;
     last = signature(read());
     baseline = restored ? null : last;
     dirty = !!restored;
     if (restored && !slot) {
-      // Editing the restored scene must never overwrite the download copy.
       last = null;
       check();
     }
     status();
     render();
   }
-  function exported() {
+  function exported(keepDraft = false) {
     // A download click cannot tell us whether the browser saved the file.
-    // Retain one validated copy before releasing this tab's active draft.
+    // Without a recoverable copy, keep the ordinary unsaved-change guard.
     try {
-      if (canStore()) {
-        localStorage.setItem(downloadCopy, snapshot(read()));
-        failed = false;
+      if (!canStore()) {
+        check();
+        return false;
       }
+      const copies = Object.keys(localStorage).filter(isDownload);
+      if (!copies.includes(downloadKey) && copies.length >= maxDownloads) throw new Error();
+      localStorage.setItem(downloadKey, snapshot(read()));
+      failed = false;
     } catch {
       // Keep any existing recovery slot and the unsaved-change warning.
       dirty = signature(read()) !== baseline;
       failed = true;
       status();
-      return;
+      return false;
     }
-    saved();
+    if (keepDraft) check();
+    else markSaved();
+    return true;
+  }
+  function isCurrent(item) {
+    if (!item) return true;
+    try { return localStorage.getItem(item.key) === item.raw; }
+    catch { return false; }
   }
   function confirmReplacement() {
     if (!check()) return Promise.resolve(true);
@@ -142,8 +173,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     list.replaceChildren();
     try {
       const items = [];
-      for (const key of Object.keys(localStorage).filter(key => key.startsWith(prefix) || key === downloadCopy)) {
-        if (key === slot?.key) continue;
+      for (const key of Object.keys(localStorage).filter(key => key.startsWith(prefix) || isDownload(key))) {
         const raw = localStorage.getItem(key);
         try {
           const { time, project } = JSON.parse(raw);
@@ -156,10 +186,10 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
         const row = document.createElement('div'), title = document.createElement('span');
         const restore = document.createElement('button'), remove = document.createElement('button');
         const model = item.project?.objects.find(entry => entry.kind === 'model');
-        const copy = item.key === downloadCopy;
-        const name = item.project ? (model?.name || 'Scene') + ' · ' + new Date(item.time).toLocaleString()
+        const copy = isDownload(item.key), active = item.key === slot?.key;
+        const name = item.project ? (model?.name || item.project.objects[0]?.name || 'Scene') + ' · ' + new Date(item.time).toLocaleString()
           : 'Unreadable draft';
-        title.textContent = (copy ? 'Last download · ' : '') + name;
+        title.textContent = (copy ? 'Last download · ' : active ? 'Current draft · ' : '') + name;
         restore.textContent = copy ? 'Recover copy' : 'Restore';
         restore.disabled = !item.project;
         restore.onclick = () => {
@@ -181,11 +211,15 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
             render();
           } catch { list.textContent = 'Storage unavailable.'; }
         };
-        row.append(title, restore, remove);
+        // Offer the last valid snapshot even when recent edits cannot be stored.
+        row.append(title, restore);
+        if (!active) row.append(remove);
         list.append(row);
       }
-      if (!items.length) list.textContent = slot ? 'This scene has a local draft.' : 'No saved drafts yet.';
-      $('recoverDraft').hidden = !items.some(item => item.key !== downloadCopy);
+      if (!items.length) list.textContent = 'No saved drafts yet.';
+      if (items.filter(item => isDownload(item.key)).length >= maxDownloads)
+        list.prepend('Download backup limit reached. Delete an older copy to make room for a new project.');
+      $('recoverDraft').hidden = !items.some(item => !isDownload(item.key) && item.key !== slot?.key);
     } catch { list.textContent = 'Storage unavailable. Use Save Project to keep your work.'; }
   }
   button.onclick = $('recoverDraft').onclick = () => {
@@ -201,7 +235,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     else last = null;
     try {
       localStorage.setItem(preference, enabled ? '0' : '1');
-      if (!enabled) localStorage.removeItem(downloadCopy);
+      if (!enabled) for (const key of Object.keys(localStorage).filter(isDownload)) localStorage.removeItem(key);
       failed = false;
     } catch { failed = true; }
     check();
@@ -225,15 +259,22 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
       catch { /* Opening the drafts panel reports storage failures. */ }
     }
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) check(); });
-  window.addEventListener('pagehide', check);
+  function flush() {
+    // A reload can happen before a focused inspector field fires change.
+    // Commit through the editor's validation. Never touch prompt or key input.
+    const field = document.activeElement;
+    if (field?.matches('.inspector input:is([type="number"],[type="text"],:not([type]))')) field.blur();
+    return check();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  window.addEventListener('pagehide', flush);
   window.addEventListener('beforeunload', event => {
-    if (check()) {
+    if (flush()) {
       event.preventDefault();
       event.returnValue = true;
     }
   });
   status();
   render();
-  return { schedule, saved, exported, check, confirmReplacement, fingerprint: () => signature(read()) };
+  return { schedule, beginScene, exported, check, isCurrent, confirmReplacement, fingerprint: () => signature(read()) };
 }
