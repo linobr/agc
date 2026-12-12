@@ -63,7 +63,7 @@ export function makeCollectibleModel(shape) {
   const root = new THREE.Group(), geometry = modelGeometry(shape);
   const body = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
     vertexColors: true, flatShading: true, roughness: .57, metalness: .12,
-    emissive: shape ? 0x321500 : 0x884b00,
+    emissive: shape === 'chest' ? 0x321500 : shape ? 0x6f3905 : 0x884b00,
   }));
   const outline = new THREE.LineSegments(
     new THREE.EdgesGeometry(shape ? new THREE.BoxGeometry() : geometry),
@@ -72,7 +72,10 @@ export function makeCollectibleModel(shape) {
   root.add(body, outline);
   root.userData.animate = (elapsed, selected, enabled) => {
     const time = reducedMotion?.matches ? 0 : elapsed;
-    body.rotation.y = shape === 'chest' ? -.2 + .1 * Math.sin(time * 1.8) : time * 1.65;
+    // Keep the star readable from the elevated play camera, even mid-spin.
+    body.rotation.x = shape === 'star' ? -.35 : 0;
+    body.rotation.y = shape === 'chest' ? -.2 + .1 * Math.sin(time * 1.8)
+      : shape === 'star' ? .55 * Math.sin(time * 2) : time * 1.65;
     body.position.y = shape ? Math.sin(time * 3) * .025 : 0;
     if (body.material.transparent !== !enabled) {
       body.material.transparent = !enabled;

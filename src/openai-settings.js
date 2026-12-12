@@ -18,7 +18,14 @@ function post(body, signal, keepalive = false) {
 export function initOpenAiSettings(onChange) {
   const dialog = $('aiDialog'), key = $('aiKey'), file = $('aiFile'), enable = $('aiEnable');
   const settings = $('aiSettings'), welcome = $('aiWelcome'), error = $('aiError');
-  let token = null, generation = 0, verified = false, expiry;
+  const limit = $('aiSingle');
+  let token = null, generation = 0, verified = false, expiry, single = false, attempts = 0;
+  const limited = () => single && attempts > 0;
+  function usage() {
+    if (limited()) return 'One-request limit reached. Use local previews or reconnect in AI settings.';
+    if (single) return 'One OpenAI request available in this session.';
+    return 'OpenAI requests in this session · ' + attempts;
+  }
   function renewExpiry() {
     clearTimeout(expiry);
     expiry = setTimeout(() => {
@@ -54,7 +61,8 @@ export function initOpenAiSettings(onChange) {
     $('aiKeyStatus').hidden = !active;
     settings.classList.toggle('connected', active);
     $('aiTitle').textContent = active ? (verified ? 'OpenAI connected' : 'Key loaded') : 'Use OpenAI';
-    $('aiActive').hidden = $('aiDisconnect').hidden = $('aiDone').hidden = !active;
+    $('aiUsage').hidden = $('aiActive').hidden = $('aiDisconnect').hidden = $('aiDone').hidden = !active;
+    $('aiUsage').textContent = active ? usage() : '';
     $('aiImport').hidden = enable.hidden = $('aiDownload').hidden = true;
     $('aiLater').hidden = active;
   }
@@ -75,7 +83,7 @@ export function initOpenAiSettings(onChange) {
       if (!res.ok || (await res.json()).available !== true) throw new Error();
       if (generation !== version || !dialog.open) return;
       $('aiImport').hidden = enable.hidden = false;
-      key.disabled = enable.disabled = $('aiChoose').disabled = false;
+      limit.disabled = key.disabled = enable.disabled = $('aiChoose').disabled = false;
       key.focus();
     } catch {
       if (generation === version) showError('Local AI service unavailable. Start AGC Local and try again.');
@@ -102,16 +110,19 @@ export function initOpenAiSettings(onChange) {
       return;
     }
     const version = ++generation;
-    key.disabled = enable.disabled = $('aiChoose').disabled = true;
+    limit.disabled = key.disabled = enable.disabled = $('aiChoose').disabled = true;
+    const oneRequest = limit.checked;
     showError();
     try {
-      const request = post({ key: key.value.trim() }, AbortSignal.timeout(5000));
+      const request = post({ key: key.value.trim(), ...(oneRequest && { single: true }) }, AbortSignal.timeout(5000));
       key.value = '';
       const res = await request;
       const id = res.ok && (await res.json()).token;
       if (!id || typeof id !== 'string') throw new Error();
       if (generation !== version || !dialog.open) return revoke(id);
       token = id;
+      attempts = 0;
+      single = oneRequest;
       verified = false;
       renewExpiry();
       close();
@@ -120,7 +131,7 @@ export function initOpenAiSettings(onChange) {
       onChange();
     } catch {
       if (generation !== version) return;
-      key.disabled = enable.disabled = $('aiChoose').disabled = false;
+      limit.disabled = key.disabled = enable.disabled = $('aiChoose').disabled = false;
       showError('Could not start a session. Check your local server and try again.');
     }
   };
@@ -155,6 +166,10 @@ export function initOpenAiSettings(onChange) {
 
   async function plan(prompt, signal) {
     const id = token;
+    if (!id || limited()) throw new Error('Reconnect in AI settings to send another request.');
+    attempts++;
+    $('aiUsage').textContent = usage();
+    $('promptUsage').textContent = usage();
     let res, data;
     try {
       renewExpiry();
@@ -175,6 +190,8 @@ export function initOpenAiSettings(onChange) {
       onChange(data?.error === 'key' ? 'OpenAI rejected this API key. Open AI settings to enter a new key.'
         : 'OpenAI session expired. Reconnect in AI settings.');
     }
+    if (res.status === 409) throw new Error(data?.error === 'limit' ? 'OpenAI request limit reached. Use a local preview.'
+      : 'A preview is already running. Wait for it to finish.');
     if (res.status === 422) throw new Error(unsupported);
     if (res.status === 403) throw new Error('Check API key permissions and GPT-6 Luna access in your OpenAI project.');
     if (res.status === 429) throw new Error(data?.error === 'quota'
@@ -182,5 +199,5 @@ export function initOpenAiSettings(onChange) {
     if (res.status === 504) throw new Error('OpenAI timed out. Try a shorter prompt.');
     throw new Error('OpenAI is unavailable. Retry or disconnect in AI settings to use local commands.');
   }
-  return { get active() { return !!token; }, plan };
+  return { get active() { return !!token; }, get limited() { return !!token && limited(); }, usage, plan };
 }

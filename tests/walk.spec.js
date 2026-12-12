@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { roomFile, scanFile } from './fixture.js';
 import { floorMesh, scanEntries } from './walk-fixtures.js';
-import { analyzeWalk, WalkPlayer } from '../src/walk.js';
+import { analyzeWalk, chaseCamera, WalkPlayer } from '../src/walk.js';
+import { BoxGeometry, Mesh, PerspectiveCamera, Vector3 } from 'three';
 
 test('scan walk: supported spawn, gravity, movement, wall, respawn and editor', async ({ page }) => {
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
@@ -140,4 +141,34 @@ test('mirroring a scan horizontally preserves the floor, while flipping it upsid
 test('walk analysis rejects offsets beyond the precision of its spatial grid', () => {
   const farFloor = floorMesh(8, 8, 0, 2 ** 54);
   expect(() => analyzeWalk(scanEntries(farFloor))).toThrow('Walk coordinates are too large');
+});
+
+test('the camera sees the first pickup, pulls inside walls and ceilings and eases back', () => {
+  const foot = new Vector3(0, .04, 0), camera = new PerspectiveCamera(42, 1.5, .03, 500);
+  const aim = scene => chaseCamera(analyzeWalk(scene));
+  const follow = aim(scanEntries(floorMesh(20, 20)));
+  expect(follow(camera, foot, 0)).toBe(true);
+  camera.updateMatrixWorld();
+  const top = new Vector3(0, 1.84, 0).project(camera);
+  const star = new Vector3(0, .49, -2.25).project(camera);
+  expect(star.y).toBeGreaterThan(top.y);
+  const wall = new Mesh(new BoxGeometry(5, 6, .04));
+  wall.position.set(0, 3, .65);
+  const constrained = aim(scanEntries(floorMesh(20, 20), wall));
+  expect(constrained(camera, foot, 0)).toBe(false);
+  expect(camera.position.z).toBeLessThan(.6);
+  const justOutside = new Vector3(0, .04, 1);
+  const previous = camera.position.z;
+  constrained(camera, justOutside, .016);
+  expect(camera.position.z - justOutside.z).toBeLessThan(previous + .1);
+  for (let i = 0; i < 60; i++) constrained(camera, justOutside, .016);
+  expect(camera.position.z).toBeCloseTo(5.1);
+  const roof = floorMesh(20, 20, 0, 2.3);
+  for (const angle of [Math.PI / 2, -Math.PI / 2]) {
+    roof.rotation.x = angle;
+    const low = aim(scanEntries(floorMesh(20, 20), roof));
+    expect(low(camera, foot, 0)).toBe(false);
+    expect(camera.position.y).toBeLessThan(2.3);
+    expect(camera.position.y).toBeGreaterThan(1.48);
+  }
 });

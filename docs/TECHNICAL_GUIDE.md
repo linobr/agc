@@ -35,11 +35,15 @@ Diese Referenz erhält die ausführlichen Verhaltensbeschreibungen der bisherige
 
 ### Prompt and 3D preview
 
-Choose **Prompt** on a scan with a valid start. Try “Create a game with 3 gems and a patrolling enemy” or “Setze zwei Kristalle und ein Ziel”. **Preview changes** draws separate models and a dashed route in the viewport. Nothing in the preview is saved. **Apply changes** commits the proposed objects. **Replace gameplay** replaces all existing gameplay and rules. **Discard** closes the preview. **Undo** restores the previous definitions and route in one step. A scene change invalidates outstanding requests and stale undo state.
+Choose **Prompt** on a scan with a valid start. Try “Create a game with 3 gems and a patrolling enemy” or “Setze zwei Kristalle und ein Ziel”. **Preview changes** draws separate models and a dashed route in the viewport. Nothing in the preview is saved. **Apply changes** commits the proposed objects. **Replace gameplay** replaces all existing gameplay and rules. **Discard** closes the preview. **Undo** and **Redo** retain up to 20 applied edits in this tab. A new edit clears the redo branch. Changes to gameplay, spawn, walk data or lighting invalidate stale history and proposals.
 
 The static site uses a small German/English command parser. On loopback, Vite dev and preview can use the local Apple Foundation Models framework through Swift on a compatible Mac with the system model available. The optional endpoint accepts a same-origin JSON request containing only `prompt` (up to 400 characters and a 2 KiB request body). It processes one request at a time. Model output can specify an action, counts, behaviour and pace. All coordinates and IDs come from the editor. Projects and offline games contain the applied result only. They do not retain prompt text or depend on a model for playback.
 
-A new game can have 1–5 gems and up to four new enemies per prompt. Adding an enemy to a blank scan also creates a gem and return goal. Other commands change or remove enemies in an existing game. A rule that targets an enemy must be edited before removing the group. If the model is unavailable, the preview identifies the command parser.
+A new game can have 1–5 gems and up to four new enemies per prompt. Adding an enemy to a blank scan also creates a gem and return goal. Other commands change or remove enemies in an existing game. A rule that targets an enemy must be edited before removing the group. If the Mac model is unavailable, the preview identifies the command parser.
+
+**Treasure run** creates a star, coin, chest and guard in a single local preview. **Star switch** adds a collected event that disables the guard. Each group in a mixed prompt needs an explicit number or article. If any placement fails, the proposal is discarded in full. Use ordinals to distinguish duplicates, for example “When I collect the second star, disable the first guard”. These changes reuse the existing gameplay and project formats.
+
+With a key connected, only **Preview with OpenAI** can send a prompt to the local OpenAI relay. **Preview locally** uses built-in commands. The optional one-request setting is enforced by the relay for that session before dispatch. Cancelling or failing an attempt does not restore it. The UI counts attempts, not token usage or charges. The editor does not automatically retry. To exercise the packaged editor without an API key run `npm run build` and `node scripts/verify-portable.js`. This check unpacks the ZIP and preloads a fake provider in a separate local process. The fake provider ships only with the tests.
 
 ### Enemies
 
@@ -53,7 +57,7 @@ For manual placement, use the following steps.
 2. In **Gameplay**, use **Add Trigger**, **Add Goal** and **Add Collectible**. They appear near the current spawn (or the world origin before a valid spawn exists).
 3. Select a gameplay object from the dropdown or by clicking it in the scene. Edit its name, world-space position and XYZ size in the Gameplay inspector. Trigger boxes are blue, goals green and collectibles gold; the selected outline is orange. **Delete gameplay object** also removes rules targeting that object, with a notice.
 4. On a trigger, **Add rule**, select **Player enters zone** or **Player leaves zone**, then an action. Collectibles offer **Collectible collected**. A message is plain text; activation actions choose another gameplay object; objective actions take a label. Multiple rules run in their displayed order, up to eight per object.
-5. Goals finish the game on contact. Enable **Require all collectibles** to lock the goal until every defined collectible is collected. This includes initially inactive collectibles: add an activation rule if you intend to use them. Gold items disappear when collected. A locked goal has an orange outline during play.
+5. Goals finish the game on contact. Enable **Require all collectibles** to lock the goal until every defined collectible is collected. This includes initially inactive collectibles: add an activation rule if you intend to use them. Gold items disappear when collected. A locked goal has an orange floor pad during play. The editor shows the full contact volume.
 6. Click **Game Test**. Movement, slope/step handling and spawn validation are shared with Walk Test. The HUD shows collected/total, completed objective labels, elapsed seconds and rule messages. On success the game freezes and displays time/count plus **Restart game** and **Back to Editor**.
 7. **Restart**, **Respawn**, **R**, or an automatic fall respawn restores every item, activation flag, objective and timer. **Esc** returns to the editor. Save Project to keep the authored configuration; no runtime progress is exported.
 
@@ -65,7 +69,7 @@ Allowed actions are **Show message**, **Activate object**, **Deactivate object**
 
 At most 100 gameplay objects and eight rules per object. Names/objective labels are limited to 100 characters, messages to 500; sizes are 0.1–100 m per axis. Projects validate known types, field sets, unique IDs and existing target references before replacing the current scene. Executable/unknown gameplay fields and persisted runtime fields are rejected. Messages/names are rendered as text. There is no JavaScript action, expression parser, `eval`, network action or timer action.
 
-Each fixed physics step first snapshots contacts/active flags and gathers enter, leave and collected events. It then executes matching actions in object/rule order, then checks goals. Actions do not emit events, so activation references (even self-references) cannot recursively execute. Activating a trigger while the player is already inside does not create an enter event: leave and re-enter to fire it. A player starting inside an active zone counts as entering on the first step. Pickups fire once per run, and reactivating a collected item does not uncollect it. A final pickup while already inside an active goal unlocks that goal immediately. Time measures wall-clock seconds since restart, including time while the tab is hidden, and freezes on success.
+Each fixed physics step first snapshots contacts/active flags and gathers enter, leave and collected events. It then executes matching actions in object/rule order, then checks goals. Actions do not emit events, so activation references (even self-references) cannot recursively execute. Activating a trigger while the player is already inside does not create an enter event: leave and re-enter to fire it. A player starting inside an active zone counts as entering on the first step. Pickups fire once per run, and reactivating a collected item does not uncollect it. A final pickup while already inside an active goal unlocks that goal immediately. Time measures active play since restart. The clock and movement stop while the tab is hidden, a modal is open or the user selects Pause (P). In an exported game, Change mode returns to the play mode picker.
 
 The game editor supports the rule actions listed above. Trigger volumes remain axis-aligned. Invalid geometric spawn blocks Game Test.
 
@@ -81,13 +85,13 @@ opening** keeps the current scene. Empty and primitive-only projects open direct
 Transforms, object names, primitive colors, body behavior, collider shape and
 visibility, reset transforms, selection, active tool and camera are restored.
 Project v5 stores slope limit, step height, minimum region area, spawn mode/coordinates,
-gameplay definitions/rules and scan cleanup recipes. Versions 1–4 migrate to v5. A project with enemies or a generated route saves as version 6. A custom collectible shape requires version 7.
+gameplay definitions/rules and scan cleanup recipes. Versions 1–4 migrate to v5. A project with enemies or a generated route saves as version 6. A custom collectible shape or moonlight requires version 7.
 Collected items, completed objectives, enabled overrides, time and win state are
 never saved; opening always restores the authored starting state.
 Export during a physics test saves the edited starting transforms, not a transient
 simulation position. Opening always returns to editor mode. Leaving the physics test restores the edited start. Reset Transform restores the imported pose.
 
-Browser drafts recover unsaved settings. Keep both `.agc` and the GLB as
+Browser drafts recover unsaved settings and keep a separate copy of the last regular project download in case it was cancelled. Disabling autosave removes this copy and the active drafts across open tabs for the same origin. Older drafts remain available for individual deletion. Keep both `.agc` and the GLB as
 your backup. See [the project format specification](../AGC_PROJECT_FORMAT.md) for limits,
 validation and the decision against embedding large scans.
 
@@ -141,7 +145,7 @@ The private source GLB is intentionally absent. See [AGC_PROGRESS.md](../AGC_PRO
 
 Import and project opening analyze the scene once. Slope, step-height and region-area input changes recalculate when committed (blur/Enter); no scan analysis runs per frame. Move/Rotate/Scale and added objects invalidate the derived data; click **Recalculate walk surfaces** afterwards. Original GLB geometry and the separate Cannon Physics Test remain unchanged.
 
-**WASD / arrows** move along world X/Z (W = −Z, D = +X). **Space** jumps when grounded, **R / Respawn** resets, and **Esc / Back to Editor** restores the editor camera. One scene unit is assumed to be one metre; align Y up and scale the scan before analysis. The fixed chase camera does not collide with walls.
+**WASD / arrows** move along world X/Z (W = −Z, D = +X). **Space** jumps when grounded, **R / Respawn** resets, and **Esc / Back to Editor** restores the editor camera. One scene unit is assumed to be one metre; align Y up and scale the scan before analysis. The camera follows a fixed world direction. A ray from the player to the desired camera position shortens the viewing distance at walls or ceilings in the collision mesh. The avatar hides at close range. The check covers the centre of the view, so edges and differences between a simplified proxy and the original scan may still clip.
 
 ### Connected regions and slope
 

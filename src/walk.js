@@ -82,6 +82,19 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     cells(box, k => { for (const id of buckets.get(k) || []) ids.add(id); });
     return [...ids].map(id => triangles[id]);
   };
+  // The short chase-camera segment uses the same collision mesh and spatial
+  // grid as the player. Check both sides of thin scan surfaces.
+  const cameraClearance = (origin, direction, length) => {
+    const end = origin.clone().addScaledVector(direction, length);
+    const candidates = query(new THREE.Box3().setFromPoints([origin, end]));
+    const ray = new THREE.Ray(origin, direction), hit = new THREE.Vector3();
+    let distance = length;
+    for (const t of candidates) {
+      if (ray.intersectTriangle(t.a, t.b, t.c, false, hit))
+        distance = Math.min(distance, Math.max(0, hit.distanceTo(origin) - 0.16));
+    }
+    return distance;
+  };
   const nearby = position => query(new THREE.Box3(
     position.clone().add(new THREE.Vector3(-radius-0.05,-0.05,-radius-0.05)),
     position.clone().add(new THREE.Vector3(radius+0.05,1.85,radius+0.05))));
@@ -129,9 +142,33 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     if (spawn || attempts>=512) break;
   }
   return { triangles, candidates, regions, activeRegion, area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
-    nearby, clear, support, validateSpawn, references, duplicates, filteredRegions, slopeCos, stepHeight,
+    nearby, clear, support, validateSpawn, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
     timings: { walkabilityMs, regionMs, colliderMs, totalMs:performance.now()-started }, comparisons };
 }
+// Keep movement aligned to world axes. Move in immediately at a wall, then
+// ease back out to avoid abrupt zooms as the player clears an obstacle.
+export function chaseCamera(walk) {
+  const offset = new THREE.Vector3(0, 3.32, 4.1);
+  const full = offset.length(), direction = offset.normalize();
+  const eye = new THREE.Vector3(), target = new THREE.Vector3();
+  let clearance = full, distance = full, last = null;
+  return (camera, foot, dt) => {
+    if (!last || !last.equals(foot)) {
+      eye.copy(foot).y += 1.48;
+      clearance = walk.cameraClearance(eye, direction, full);
+      if (!last || last.distanceToSquared(foot) > 4) distance = clearance;
+      if (!last) last = new THREE.Vector3();
+      last.copy(foot);
+    }
+    distance = Math.min(clearance, distance + dt * 6);
+    camera.position.copy(eye).addScaledVector(direction, distance);
+    target.set(foot.x, foot.y + .9, foot.z - 1.5);
+    camera.lookAt(target);
+    // If the camera has moved to eye level, keep the avatar out of the way.
+    return distance > 2.35;
+  };
+}
+
 export class WalkPlayer {
   constructor(data) { this.data=data; this.position=data.spawn.clone(); this.velocity=new THREE.Vector3(); this.grounded=false; this.respawn(); }
   respawn() { this.respawnVersion = (this.respawnVersion || 0) + 1; this.position.copy(this.data.spawn).y += 0.35; this.velocity.set(0,0,0); this.grounded=false; this.climb=null; }

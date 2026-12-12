@@ -38,6 +38,8 @@ jobs:
         run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Run Playwright tests
         run: npm test
+      - name: Verify the portable editor with a simulated OpenAI response
+        run: node scripts/verify-portable.js
       - name: Verify the published example against the production build
         run: |
           npm run preview -- --host 127.0.0.1 --port 4189 --strictPort &

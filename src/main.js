@@ -9,13 +9,14 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { localGlbResourceURL, readLocalGlb } from "./glb.js";
 import * as CANNON from "cannon-es";
 import "./style.css";
-import { analyzeWalk, WalkPlayer, triangleOverlay } from "./walk.js";
+import { analyzeWalk, chaseCamera, WalkPlayer, triangleOverlay } from "./walk.js";
 import { makePlayer } from './player-model.js';
 import { createStarterGame, matchesRoute, routeHint } from './starter-game.js';
 import { findEnemyPosition } from './enemies.js';
 import { initGameAudio } from './game-audio.js';
 import { initDrafts } from './drafts.js';
 import { initPromptEditor } from './prompt-editor.js';
+import { containsKey } from './prompt-plan.mjs';
 import { islandPreview } from './island-preview.js';
 import { GameSession, simpleGameHint } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
@@ -29,6 +30,7 @@ const canvas = $("sceneCanvas"),
   viewport = $("viewport");
 const helpDialog = $("helpDialog");
 const gameAudio = initGameAudio($('gameSound'), canvas);
+const touchInput = matchMedia('(any-pointer: coarse)');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#eef0ec");
 const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 500);
@@ -198,7 +200,7 @@ function moving(key, arrow) {
 }
 for (const button of document.querySelectorAll('[data-key]')) {
   button.addEventListener('pointerdown', event => {
-    if (!walkPlayer || gameSession?.won || event.button !== 0) return;
+    if (!walkPlayer || gameSession?.won || gameSession?.paused || trialLost || event.button !== 0) return;
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
     if (button.dataset.key === 'jump') walkKeys.add('jump');
@@ -566,6 +568,7 @@ function serializeProject(project = projectData()) {
   // The parser cannot check world bounds without the mesh.
   for (const entry of objects) if (!testMode) boundsFor(entry.root);
   const text = JSON.stringify(project, null, 2);
+  if (containsKey(text)) throw new Error("Remove the API key from project names or rule text before saving or sharing.");
   parseProject(text); // Never export state this version cannot open.
   if (new TextEncoder().encode(text).byteLength > MAX_PROJECT_BYTES) {
     throw new Error("Project exceeds the 2 MB settings limit.");
@@ -590,7 +593,7 @@ function saveProject(duringSwitch = false) {
     const text = serializeProject();
     const blob = new Blob([text], { type: "application/json" });
     download(blob, "scene.agc");
-    if (!duringSwitch) drafts?.saved();
+    if (!duringSwitch) drafts?.exported();
     projectMessage(objects.some(o => o.kind === 'model')
       ? "Project exported. Keep the original GLB beside scene.agc to reopen it."
       : "Project exported. Primitive geometry is included.");
@@ -785,7 +788,7 @@ async function applyProject(project, {
   prompts?.reset();
   for (const entry of [...objects]) removeEntry(entry);
   gameplayEditor.load(project.gameplay);
-  collidersVisible = project.editor.collidersVisible;
+  collidersVisible = !offlineGame && project.editor.collidersVisible;
   $("colliderToggle").classList.toggle("on", collidersVisible);
   for (const { data, root, scan } of prepared) {
     const entry = addEntry(root, data.name, data.kind);
@@ -1537,7 +1540,7 @@ function startWalk(withGame = false) {
     return;
   }
   setSpawnMode(false);
-  walkView = { position: camera.position.clone(), target: orbit.target.clone(), near: camera.near, far: camera.far };
+  walkView = { position: camera.position.clone(), target: orbit.target.clone(), near: camera.near, far: camera.far, follow: chaseCamera(walkData) };
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
   trialSeconds = withGame ? Number($(offlineGame ? 'offlineMode' : 'gameMode').value) : 0;
   trialLost = false;
@@ -1582,9 +1585,32 @@ function stopWalk() {
   select(selected, !!gameplayEditor.selected); setTool(tool);
   if (returnFocus) returnFocus.focus({ preventScroll: true });
 }
+// A hidden tab and a modal can overlap. Resume only when both are gone.
+function syncPause() {
+  if (!walkPlayer) return;
+  const pause = document.hidden || !!document.querySelector('dialog[open]');
+  if (pause) {
+    clearWalkInput();
+    walkAccumulator = 0;
+  }
+  if (!trialLost && !gameSession?.won) gameSession?.setPaused(pause);
+}
+const dialogObserver = new MutationObserver(syncPause);
+for (const dialog of document.querySelectorAll('dialog'))
+  dialogObserver.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+document.addEventListener('visibilitychange', syncPause);
+const pauseDialog = $('pauseDialog');
+function pauseGame() {
+  if (!gameSession || gameSession.won || trialLost || gameSession.paused) return;
+  $('pauseStatus').textContent = $('gameHudCount').textContent + ' · ' + $('gameHudTime').textContent;
+  pauseDialog.showModal();
+}
+$('gamePause').onclick = pauseGame;
+$('gameResume').onclick = () => pauseDialog.close();
+pauseDialog.addEventListener('close', () => { if (gameSession) canvas.focus({ preventScroll: true }); });
 function updateWalk(dt) {
-  if (!walkPlayer || gameSession?.won || trialLost || document.querySelector('dialog[open]')) return;
-  if (gameSession && trialSeconds && performance.now() - gameSession.started >= trialSeconds * 1000) {
+  if (!walkPlayer || gameSession?.won || trialLost || document.hidden || document.querySelector('dialog[open]')) return;
+  if (gameSession && trialSeconds && gameSession.time() >= trialSeconds) {
     trialLost = true;
     clearWalkInput();
     updateGameHud();
@@ -1615,9 +1641,7 @@ function updateWalk(dt) {
   const visual = walkHelpers.getObjectByName('player');
   visual.position.copy(p).y += 0.9;
   visual.userData.move(dt, x, z, walkPlayer.grounded);
-  // Fixed world-axis chase camera: no pointer lock required.
-  camera.position.copy(p).add(new THREE.Vector3(0,3.2,4.6));
-  camera.lookAt(p.clone().add(new THREE.Vector3(0,0.96,-1.35)));
+  visual.visible = walkView.follow(camera, p, dt) && $('walkMarkers').checked;
   $("walkTelemetry").textContent = `Player: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} · ${walkPlayer.grounded ? 'grounded' : 'falling'}`;
 }
 function setHudText(id, value) {
@@ -1635,14 +1659,17 @@ function updateGameHud() {
   $('gameHudTime').classList.toggle('hurry', trialSeconds > 0 && remaining <= 10);
   setHudText('gameHudObjectives', `Objectives complete: ${[...gameSession.objectives].join(' · ')}`);
   $('gameHudObjectives').hidden = !gameSession.objectives.size;
-  const message = gameSession.showingGoalHint || !gameSession.message
-    ? routeHint(gameRoute, gameSession, walkPlayer.position) || simpleGameHint(gameSession, walkPlayer.position) || gameSession.message
-    : gameSession.message;
-  setHudText('gameMessage', message);
+  const hint = gameSession.showingGoalHint || !gameSession.message
+    ? routeHint(gameRoute, gameSession, walkPlayer.position) || simpleGameHint(gameSession, walkPlayer.position)
+    : '';
+  const direction = touchInput.matches ? hint.replace(/^Press [WASD] ([↑↓←→]) /, 'Hold $1 ') : hint;
+  setHudText('gameMessage', direction || gameSession.message);
+  const wasHidden = $('gameWin').hidden;
   $('gameWin').hidden = !gameSession.won && !trialLost;
   if (trialLost || gameSession.won) {
     setHudText('gameResult', trialLost ? 'Time’s up!' : 'Game complete!');
     setHudText('gameWinStats', trialLost ? trialSeconds + ' s · ' + count : elapsed + ' · ' + count);
+    if (wasHidden) $('gameWinRestart').focus({ preventScroll: true });
   }
 }
 $('gameBtn').onclick = () => startWalk(true);
@@ -1671,7 +1698,13 @@ function sceneShortcut(event) {
 }
 window.addEventListener('keydown', e => {
   if (!walkPlayer) return;
+  if (pauseDialog.open && e.key.toLowerCase() === 'p' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    pauseDialog.close();
+    return;
+  }
   const k = sceneShortcut(e);
+  if (k === 'p' && gameSession && !e.repeat) { e.preventDefault(); pauseGame(); return; }
   if (k === ' ') {
     if (gameSession?.won || trialLost || (e.target instanceof Element && e.target.closest('button, summary'))) return;
     e.preventDefault();
@@ -1679,7 +1712,10 @@ window.addEventListener('keydown', e => {
     if (!e.repeat) walkKeys.add('jump');
     return;
   }
-  if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) { e.preventDefault(); walkKeys.add(k); }
+  if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) {
+    e.preventDefault();
+    if (!gameSession?.won && !trialLost && (!e.repeat || walkKeys.has(k))) walkKeys.add(k);
+  }
   if (k==='r') respawnWalk();
   if (k==='escape' && !offlineGame) stopWalk();
 });
@@ -1828,22 +1864,30 @@ $("cancelProject").addEventListener("click", () => {
   $("loadingOverlay").hidden = true;
   projectMessage("Opening cancelled. Current scene kept.");
 });
-viewport.addEventListener("dragenter", (e) => {
-  e.preventDefault();
-  $("dropOverlay").classList.add("show");
-});
-viewport.addEventListener("dragover", (e) => e.preventDefault());
-viewport.addEventListener("dragleave", (e) => {
-  if (!viewport.contains(e.relatedTarget))
+if (offlineGame) {
+  // Only the verified scan picker may supply a file to an exported game.
+  for (const type of ['dragenter', 'dragover', 'drop']) window.addEventListener(type, event => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+  }, true);
+} else {
+  viewport.addEventListener("dragenter", (e) => {
+    e.preventDefault();
+    $("dropOverlay").classList.add("show");
+  });
+  viewport.addEventListener("dragover", (e) => e.preventDefault());
+  viewport.addEventListener("dragleave", (e) => {
+    if (!viewport.contains(e.relatedTarget))
+      $("dropOverlay").classList.remove("show");
+  });
+  viewport.addEventListener("drop", (e) => {
+    e.preventDefault();
     $("dropOverlay").classList.remove("show");
-});
-viewport.addEventListener("drop", (e) => {
-  e.preventDefault();
-  $("dropOverlay").classList.remove("show");
-  const file = e.dataTransfer.files?.[0];
-  if (pendingProject) openProjectScan(file);
-  else importFile(file);
-});
+    const file = e.dataTransfer.files?.[0];
+    if (pendingProject) openProjectScan(file);
+    else importFile(file);
+  });
+}
 window.addEventListener("keydown", (e) => {
   const key = sceneShortcut(e);
   if (key === "escape" && spawnMode) setSpawnMode(false);
@@ -1901,7 +1945,7 @@ async function prepareOfflineGame() {
     $("offlineGameTitle").textContent = model.name || "AGC · Playable game";
     document.title = $("offlineGameTitle").textContent;
     $('gameHud').querySelector('strong').textContent = 'PLAYING';
-    status.textContent = matchMedia('(any-pointer: coarse)').matches
+    status.textContent = touchInput.matches
       ? "Hold the arrows to move. Tap Jump to jump and Restart to try again."
       : "Use WASD or the arrow keys to move, Space to jump, and R to restart.";
     start.disabled = false;
@@ -1918,6 +1962,15 @@ if (offlineGame) {
   for (const option of $('gameMode').options) $('offlineMode').append(option.cloneNode(true));
   $("offlineLicenses").append($("agcPlayableLicenses").content.cloneNode(true));
   $("offlineGameIntro").hidden = false;
+  for (const id of ['gameOptions', 'pauseOptions']) {
+    $(id).hidden = false;
+    $(id).onclick = () => {
+      if (pauseDialog.open) pauseDialog.close();
+      stopWalk();
+      $('offlineGameIntro').hidden = false;
+      $('offlineMode').focus();
+    };
+  }
   prepareOfflineGame();
 }
 if (import.meta.env.DEV)

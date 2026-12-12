@@ -121,3 +121,25 @@ test("OpenAI refusals, unsafe plans and provider errors never reach the editor v
     expect(calls).toHaveLength(i);
   }
 });
+
+test('one-request mode counts an attempt before dispatch, even on failure or concurrent previews', async () => {
+  const { post, calls, replies, connect } = await start();
+  for (const body of [{ key, single: 1 }, { key, single: true, prompt }, { key, single: 'true' }])
+    expect((await post(body)).status).toBe(400);
+  const token = JSON.parse((await post({ key, single: true })).text).token;
+  let release;
+  replies.push(new Promise(resolve => { release = resolve; }));
+  const first = post({ token, prompt });
+  await expect.poll(() => calls.length).toBe(1);
+  try {
+    expect(await post({ token, prompt })).toMatchObject({ status: 409, text: JSON.stringify({error:'limit'}) });
+  } finally {
+    release(Response.json({}, { status: 429 }));
+  }
+  expect((await first).status).toBe(429);
+  expect((await post({ token, prompt })).status).toBe(409);
+  expect(calls).toHaveLength(1);
+  expect((await post({ token: await connect(), prompt })).status).toBe(200);
+  expect(calls).toHaveLength(2);
+  expect((await post({ token, disconnect:true })).status).toBe(200);
+});

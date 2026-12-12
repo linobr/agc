@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { inspectGameReadiness } from '../src/game-readiness.js';
 import { GameSession } from '../src/gameplay.js';
+import { createEnemy } from '../src/enemies.js';
 import { createStarterGame } from '../src/starter-game.js';
 import { analyzeWalk } from '../src/walk.js';
 import { roomFile } from './fixture.js';
@@ -32,6 +33,55 @@ test('spawn checks distinguish locked returns, reachable instant wins and rules'
   expect(hidden.enabled).toBe(false);
   trigger.rules.push({ event: 'enter', action: { type: 'deactivate', targetId: goal.id } });
   expect(notes([trigger, hidden, goal])).toEqual([]);
+});
+
+test('active guards and moving enemies at spawn warn only on real contact', () => {
+  const walkData = analyzeWalk(scanEntries(floorMesh()));
+  const options = { hasScan: true, hasWalkData: true, hasSpawn: true, walkData };
+  const { x, y, z } = walkData.spawn;
+  const game = createStarterGame(walkData);
+  for (const behavior of ['guard', 'chase', 'patrol']) {
+    const enemy = createEnemy([x, y + 0.6, z], behavior);
+    const definitions = [...game.definitions, enemy];
+    expect(new GameSession(definitions).tick(walkData.spawn, 0, walkData)).toBe('caught');
+    expect(inspectGameReadiness(definitions, options)).toEqual({
+      blockers: [], notes: [{ objectId: enemy.id, message: expect.stringContaining('touches the player at spawn') }],
+    });
+    enemy.enabled = false;
+    expect(inspectGameReadiness(definitions, options).notes).toEqual([]);
+    enemy.enabled = true;
+    enemy.position[0] += 1;
+    expect(inspectGameReadiness(definitions, options).notes).toEqual([]);
+  }
+});
+
+test('required switch chains warn on missing support but respect alternative activations and finishes', () => {
+  const walkData = analyzeWalk(scanEntries(floorMesh()));
+  const options = { hasScan: true, hasWalkData: true, hasSpawn: true, walkData };
+  const [gem, goal] = createStarterGame(walkData).definitions;
+  gem.enabled = false;
+  const activate = targetId => ({ event: 'enter', action: { type: 'activate', targetId } });
+  const relay = { ...gem, type: 'trigger', id: 'relay', name: 'Relay', rules: [activate(gem.id)] };
+  const remote = { ...relay, enabled: true, id: 'remote', name: 'Remote switch',
+    position: [100, 100, 100], rules: [activate(relay.id)] };
+  const alternative = { ...remote, id: 'near', name: 'Near switch', position: goal.position };
+  const check = (...extra) => inspectGameReadiness([gem, goal, relay, remote, ...extra], options);
+  expect(check()).toEqual({ blockers: [], notes: [
+    { objectId: remote.id, message: expect.stringMatching(/Remote switch.*No standing position/) },
+  ] });
+  expect(check(alternative).notes).toEqual([]);
+  alternative.rules = [activate(gem.id)];
+  expect(check(alternative).notes).toEqual([]);
+  alternative.rules = [{ event: 'leave', action: { type: 'finishGame' } }];
+  expect(check(alternative).notes).toEqual([]);
+  // A dependency cycle with just one way in still needs the remote switch.
+  gem.rules = [{ event: 'collected', action: { type: 'activate', targetId: relay.id } }];
+  expect(check().notes.map(note => note.objectId)).toEqual([remote.id]);
+  // A collectible can also be the sole switch used to open a non-collecting goal.
+  const key = { ...gem, enabled: true, position: remote.position,
+    rules: [{ event: 'collected', action: { type: 'activate', targetId: goal.id } }] };
+  const exit = { ...goal, enabled: false, requireAll: false };
+  expect(inspectGameReadiness([key, exit], options).notes.map(note => note.objectId)).toEqual([key.id]);
 });
 
 async function loadRoom(page) {

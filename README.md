@@ -141,7 +141,7 @@ Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste vora
 1. Lade einen Scan mit gültigem Startpunkt oder wähle **Try example**. Öffne **Prompt** und schreibe «Erstelle ein Spiel mit drei Kristallen und einem patrouillierenden Gegner.»
 2. **Preview changes** zeigt den Vorschlag direkt auf der Karte. Prüfe die gestrichelte Route und die Platzierung der Gegner. Bei **Replace gameplay** ersetzt der Vorschlag alle bisherigen Spielobjekte und Regeln. **Discard** verwirft ihn.
 3. Übernimm den Vorschlag und starte **Game Test**. Wenn dich ein Gegner berührt, kehrst du mit den gesammelten Kristallen zum Start zurück. Musst du dort das Spiel beenden, verlasse die Zielzone kurz und kehre zurück.
-4. Mit **Esc** kommst du zurück. **Undo** macht die letzte Übernahme bis zur nächsten Bearbeitung rückgängig. «Füge einen Gegner hinzu», «Lass alle Gegner langsam verfolgen» und «Entferne alle Gegner» verändern die Gegner im vorhandenen Spiel. Einzelne Gegner lassen sich unter **Gameplay** bearbeiten.
+4. Mit **Esc** kommst du zurück. **Undo** und **Redo** bewegen dich durch die letzten 20 übernommenen Prompt-Änderungen. Manuelle Änderungen am Spiel, an der Karte oder Beleuchtung sowie ein Projektwechsel löschen diesen Verlauf. «Füge einen Gegner hinzu», «Lass alle Gegner langsam verfolgen» und «Entferne alle Gegner» verändern die Gegner im vorhandenen Spiel. Einzelne Gegner lassen sich unter **Gameplay** bearbeiten.
 
 ### Ein Spiel Schritt für Schritt ändern
 
@@ -154,21 +154,28 @@ Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste vora
 
 Mit «Verwandle die Umgebung in eine Nachtlandschaft» oder **Night** kannst du die Beleuchtung vor der Übernahme testen. «Mach es Tag» setzt sie auf Tageslicht zurück. Alle vier Schritte sowie Beleuchtungsänderungen sind auch ohne OpenAI möglich.
 
-**Gameplay → Appearance** bietet für Sammelobjekte Kristall, Münze, Stern und Schatztruhe. Bei mehrdeutigen Auswahlen fragt AGC nach einem präziseren Befehl. Gemischte Gegnergruppen fügst du nacheinander hinzu. Ein Ziel nach einem Sammelobjekt setzt standardmässig alle Funde voraus. **Game readiness** weist auf einen Sofortsieg am Start hin.
+**Gameplay → Appearance** bietet für Sammelobjekte Kristall, Münze, Stern und Schatztruhe. Bei mehrdeutigen Auswahlen fragt AGC nach einem präziseren Befehl. Du kannst mehrere Gruppen auf einmal anlegen, etwa «Füge eine Wache und zwei Verfolger hinzu». Nenne für jede Gruppe eine Zahl oder einen Artikel. Passt ein Teil der Liste nicht, bleibt die Szene unverändert. Ein Ziel nach einem Sammelobjekt setzt standardmässig alle Funde voraus. **Game readiness** warnt vor Sofortsiegen, Gegnerkontakt am Start und fehlendem Boden bei benötigten Schaltern.
 
-Über **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 120 Sekunden. Der Spieler kann diesen Modus auch im exportierten Spiel auswählen. **Sound off** schaltet auf Wunsch lokale Klangeffekte ein. Nach dem Verlassen des Spiels ist der Ton wieder aus.
+### Schatzsuche ohne API-Schlüssel
+
+1. Öffne **Try example → Prompt → Treasure run** und prüfe die Vorschau. Die lokale Eingabe «Erstelle ein Spiel mit einem Stern, einer Münze, einer Schatztruhe und einer Wache» erzeugt dieselbe Szene. **Replace gameplay** ersetzt das bisherige Spiel auf der Insel.
+2. Wähle **Star switch** oder schreibe «Wenn ich den Stern einsammle, deaktiviere die Wache.» Nach der Übernahme steht die neue Regel beim Stern unter **Gameplay**. Bei mehreren Sternen oder Wachen nenne ihre Reihenfolge, etwa «den zweiten Stern» oder «die erste Wache».
+3. Mit **Night** kannst du eine Nachtvariante übernehmen. Starte **Game Test**, gehe mit **W** über die Brücke und kehre nach allen drei Fundstücken mit **S** zurück. Beim Einsammeln des Sterns verschwindet die Wache bis zum Neustart.
+
+Über **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 120 Sekunden. Der Spieler kann diesen Modus auch im exportierten Spiel auswählen. **Sound off** schaltet auf Wunsch lokale Klangeffekte ein. Nach dem Verlassen des Spiels ist der Ton wieder aus. **Pause** oder **P** unterbricht das Spiel. Bei einem Tabwechsel oder einem offenen Dialog hält auch die Uhr an. Im exportierten Spiel führt **Change mode** im Pausenmenü oder nach dem Lauf zur Moduswahl.
 
 ![KI-Vorschau mit drei Kristallen und einer Patrouille auf Pine Island](artifacts/agc-prompt.png)
 
-**On-device AI** nutzt auf unterstützten Macs das lokale Systemmodell von Apple. Starte AGC mit `npm run dev` oder nach dem Build mit `npm run preview`. Dafür müssen das Modell und die Swift-Entwicklerwerkzeuge auf dem Gerät verfügbar sein. Auf statischem Hosting und ohne lokales Modell zeigt **Commands** den regelbasierten Modus an. Probiere die Beispielschaltflächen oder kurze Befehle. Alle drei Modi bearbeiten Sammelspiele und Gegner. Eigene Spiellogik und neue 3D-Modelle können sie bisher nicht erzeugen.
+**On-device AI** nutzt auf unterstützten Macs das lokale Systemmodell von Apple. Starte AGC mit `npm run dev` oder nach dem Build mit `npm run preview`. Dafür müssen das Modell und die Swift-Entwicklerwerkzeuge auf dem Gerät verfügbar sein. Auf statischem Hosting und ohne lokales Modell zeigt **Commands** den regelbasierten Modus an. Probiere die Beispielschaltflächen oder kurze Befehle. Alle drei Modi bearbeiten Sammelspiele und Gegner. Die lokale Spracheingabe kann einzelne Sammelregeln anlegen. Frei programmierbare Spiellogik und neu generierte 3D-Modelle werden bisher nicht unterstützt.
 
 ### OpenAI mit eigenem Schlüssel (optional)
 
 1. Wähle **Set up OpenAI** oder überspringe den Schritt mit **Skip**. Über **AI** oben rechts kommst du später wieder zur Einrichtung.
-2. Auf der öffentlichen Website führt **Download AGC Local** zum lokalen Editor. Sichere zunächst die Projektdatei und die Original-GLB. Entpacke das ZIP und installiere bei Bedarf [Node.js 22 oder neuer](https://nodejs.org/). Öffne **Start AGC.command** auf dem Mac oder **Start AGC.cmd** unter Windows. Alternativ startest du im entpackten Ordner `node agc.mjs` und öffnest die angezeigte Adresse. Wähle dort **Open Project**, um die Szene weiterzubearbeiten. Wer AGC mit `npm run dev` oder `npm run preview` startet, kann diesen Schritt überspringen.
-3. Klicke im lokalen Editor auf **Set up OpenAI**. Füge deinen [eigenen OpenAI-Projektschlüssel](https://platform.openai.com/api-keys) ein oder wähle über **Import .txt** eine kleine Datei, die nur den Schlüssel enthält. Bestätige mit **Use OpenAI**. Halte Schlüsseldateien ausserhalb des Projektordners.
-4. Wähle **Try example → Prompt** und beschreibe dein Spiel. Erst beim Klick auf **Preview changes** sendet AGC bei Bedarf den Prompt an [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Nach dem Import ist dein Schlüssel ungeprüft. Die erste erfolgreiche OpenAI-Vorschau bestätigt die Verbindung. Vorschauen mit OpenAI können [API-Guthaben](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) kosten, auch wenn du den Vorschlag verwirfst. Die Abrechnung ist vom ChatGPT-Abo getrennt.
-5. Über **OpenAI → Disconnect** entfernst du den Schlüssel. Auch nach einem Neuladen musst du ihn neu eingeben.
+2. Wenn du die statische Ausgabe dieser Version verwendest, erhältst du über **Download AGC Local** den lokalen Editor. Sichere zunächst die Projektdatei und die Original-GLB. Entpacke das ZIP und installiere bei Bedarf [Node.js 22 oder neuer](https://nodejs.org/). Öffne **Start AGC.command** auf dem Mac oder **Start AGC.cmd** unter Windows. Alternativ startest du im entpackten Ordner `node agc.mjs` und öffnest die angezeigte Adresse. Wähle dort **Open Project**, um die Szene weiterzubearbeiten. Wer AGC mit `npm run dev` oder `npm run preview` startet, kann diesen Schritt überspringen.
+3. Klicke im lokalen Editor auf **Set up OpenAI**. Füge deinen [eigenen OpenAI-Projektschlüssel](https://platform.openai.com/api-keys) ein oder wähle über **Import .txt** eine kleine Datei, die nur den Schlüssel enthält. Für einen ersten Versuch kannst du **Limit this session to one OpenAI request** einschalten. Bestätige mit **Use OpenAI**. Halte Schlüsseldateien ausserhalb des Projektordners.
+4. Wähle **Try example → Prompt** und beschreibe dein Spiel. Mit **Preview locally** bleibt die Eingabe auf dem Gerät. Ausschliesslich **Preview with OpenAI** sendet den Prompt an [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Nach dem Import ist dein Schlüssel ungeprüft. Die erste erfolgreiche OpenAI-Vorschau bestätigt die Verbindung. Vorschauen mit OpenAI können [API-Guthaben](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) kosten, auch wenn du den Vorschlag verwirfst. Die Abrechnung ist vom ChatGPT-Abo getrennt.
+5. AGC zeigt an, wie viele Anfragen du in diesem Tab gestartet hast. Bei aktivem Limit zählt auch ein abgebrochener oder fehlgeschlagener Versuch. Danach bleiben lokale Befehle verfügbar. Das Limit gilt für die aktuelle Sitzung und legt keinen Geldbetrag fest.
+6. Über **OpenAI → Disconnect** entfernst du den Schlüssel. Auch nach einem Neuladen musst du ihn neu eingeben.
 
 Der lokale Dienst hält den Schlüssel im Arbeitsspeicher. Jeder Tab erhält eine eigene zufällige Sitzungskennung. Nach 30 Minuten ohne Anfrage löscht der Dienst die Sitzung automatisch. AGC merkt sich die Einführung und lokale Projektentwürfe pro Browseradresse. Bei belegtem Standardport startet AGC Local an einer anderen Adresse mit getrennten Einstellungen. Speichere den Schlüssel auch im Passwortmanager nur, wenn du das ausdrücklich möchtest.
 
@@ -211,6 +218,7 @@ Exakte Kontaktregeln, Reihenfolge und Validierung: [Gameplay-Referenz](docs/TECH
 | Walk / Game Test | WASD oder Pfeiltasten | Auf der X/Z-Ebene bewegen |
 | Walk / Game Test | Pfeile und Jump auf dem Touchscreen | Bewegen und springen |
 | Walk / Game Test | Leertaste | Vom Boden abspringen |
+| Game Test / Export | P / Pause | Spiel und Uhr anhalten oder fortsetzen |
 | Walk / Game Test | R / Respawn | Zum Start zurückkehren; im Game Test auch den Lauf zurücksetzen |
 | Walk / Game Test | Esc / Back to Editor | Zur Bearbeitung zurückkehren |
 | Physics Test | Objekt anklicken und ziehen | Dynamisches Objekt bewegen und loslassen |
@@ -225,7 +233,7 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 - Projekte mit Mondlicht, Münzen, Sternen oder Schatztruhen verwenden **v7**. Ohne diese Formen speichert AGC Projekte mit Routen oder Gegnern als **v6**, alle anderen als **v5**. Versionen 1–4 werden beim Öffnen migriert.
 - **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Scan, Prompt und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und der Original-GLB kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
-- Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Ein manueller Download oder bewusstes Verwerfen entfernt den aktiven Entwurf. Browserdaten können verloren gehen. Behalte eigene Sicherungen beider Dateien.
+- Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Bei aktivierten Entwürfen behält **Drafts → Last download → Recover copy** eine Kopie des letzten **Save Project** in diesem Browser, auch wenn der Download abgebrochen wurde. Beim Ausschalten werden diese Kopie und aktive Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Browserdaten können verloren gehen. Behalte eigene Sicherungen beider Dateien.
 - Laufzeitfortschritt, gesammelte Objekte und Gewinnzustand werden nicht exportiert.
 - Eine fehlgeschlagene Validierung ersetzt die bestehende Szene nicht.
 
@@ -267,7 +275,7 @@ Die Vorschau liegt normalerweise unter **http://localhost:4173/agc/**. Der [Page
 | `src/walk.js`, `src/walk-regions.js` | Bewegung, Kollisionsprüfung und Regionen |
 | `src/gameplay.js`, `src/gameplay-editor.js` | Spielregeln und Bearbeitung |
 | `src/starter-game.js`, `src/player-model.js` | Wegprüfung, automatisches Minispiel und Spielfigur |
-| `src/game-prompt.js`, `src/prompt-editor.js` | Spielvorschläge, Vorschau und Rückgängig |
+| `src/game-prompt.js`, `src/prompt-editor.js`, `src/pickup-rule.js` | Spielvorschläge, lokale Sammelregeln, Vorschau und Verlauf |
 | `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optionales Sprachmodell auf dem Mac |
 | `src/openai-settings.js`, `scripts/openai-prompt.mjs` | Optionale OpenAI-Sitzung im lokalen Editor |
 | `scripts/portable-editor.js`, `scripts/portable-server.mjs` | Download für den lokalen Editor |

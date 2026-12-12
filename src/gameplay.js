@@ -68,6 +68,17 @@ export class GameSession {
     this.spawnGoals = new Set(); this.mustReenter = false;
     this.ruleMessage = ''; this.goalLocked = false;
     this.won = false; this.finishedBy = null; this.elapsed = 0; this.started = this.clock();
+    this.pausedAt = null;
+  }
+  get paused() { return this.pausedAt !== null; }
+  time() { return Math.max(0, ((this.pausedAt ?? this.clock()) - this.started) / 1000); }
+  setPaused(value) {
+    if (this.won || this.paused === value) return;
+    if (value) this.pausedAt = this.clock();
+    else {
+      this.started += this.clock() - this.pausedAt;
+      this.pausedAt = null;
+    }
   }
   get showingGoalHint() { return this.goalLocked && !this.grace && !this.won && !this.mustReenter; }
   get message() {
@@ -76,7 +87,7 @@ export class GameSession {
     if (this.showingGoalHint) return `Collect all items first (${this.collected.size}/${this.total}).`;
     return this.ruleMessage;
   }
-  finish(sourceId) { this.won = true; this.finishedBy = sourceId; this.elapsed = Math.max(0,(this.clock()-this.started)/1000); }
+  finish(sourceId) { this.won = true; this.finishedBy = sourceId; this.elapsed = this.time(); }
   act(a, sourceId) {
     switch(a.type) {
       case 'showMessage': this.ruleMessage = a.text; break;
@@ -87,9 +98,9 @@ export class GameSession {
     }
   }
   tick(position, dt = 1 / 120, walkData = null) {
-    if (this.won) return;
+    if (this.won || this.paused) return;
     this.goalLocked = false; this.mustReenter = false;
-    this.elapsed = Math.max(0,(this.clock()-this.started)/1000);
+    this.elapsed = this.time();
     if (this.enemies.size) {
       dt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 10)) : 0;
       this.grace = Math.max(0, this.grace - dt);

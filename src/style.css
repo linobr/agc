@@ -1154,7 +1154,7 @@ button {
 #gameReadinessSummary { font-weight: 600; color: #765223; }
 #gameReadinessSummary[data-state="ready"] { color: #245d48; }
 
-.game-hud > span { display: block; margin-top: 4px; }
+.game-hud > span, .game-stats > span { display: block; margin-top: 4px; }
 #gameMessage { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 100px; overflow: auto; }
 #gameHudObjectives { max-height: 70px; overflow: auto; overflow-wrap: anywhere; }
 .game-win { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: #183425aa; }
@@ -1452,9 +1452,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
     max-height: 35%;
   }
   .game-hud > strong { display: none; }
-  .game-hud > span, .game-hud #gameHudCount, #gameMessage, .game-hud .quiet-button { margin: 0; }
+  .game-hud > span, .game-stats > span, .game-hud #gameHudCount, #gameMessage, .game-hud .quiet-button { margin: 0; }
+  .game-hud { column-gap: 6px; padding: 7px 8px; }
+  .game-stats { display: grid; gap: 2px; margin-right: auto; font-variant-numeric: tabular-nums; }
   .game-hud .quiet-button { padding: 5px; font-size: 11px; }
-  #gameMessage { order: 1; flex-basis: 100%; }
+  #gameMessage { order: 1; flex: 1 0 auto; max-width: 100%; overflow-wrap: anywhere; }
   .key-guide { font-size: 10px; gap: 4px; padding: 7px; }
   .key-guide kbd { font-size: 10px; margin: 0; }
 }
@@ -1619,3 +1621,19 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 .game-mode select { border: 1px solid #c4d7ca; border-radius: 7px; background: white; padding: 6px 9px; color: #205b45; font: inherit; }
 #gameHudTime.hurry { color: #ffca7c; font-weight: 700; }
 .offline-game-intro .game-mode { margin: 8px 0 16px; font-size: 14px; }
+
+/* Distinguish a paid preview before the user clicks it. */
+.ai-single { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 15px; }
+.ai-single input { width: 17px; height: 17px; accent-color: #14674e; }
+#promptUsage, #aiDialog #aiUsage { color: #245344; font-size: 12px; line-height: 1.5; margin: 8px 0 0; }
+#previewPrompt[data-cloud] { background: #205b45; color: #fff; }
+#pauseDialog { width: min(340px, calc(100vw - 24px)); color: var(--ink); }
+#pauseStatus { font-size: 14px; margin-bottom: 20px; }
+#gameResume, #pauseOptions, #gameOptions { min-height: 40px; }
+#playControls:not(:has(~ #gameHud:not([hidden]))) #pauseGuide { display: none; }
+@media (any-pointer: coarse) {
+  .game-hud .quiet-button { min-height: 34px; }
+}
+@container scene (max-width: 510px) {
+  #pauseGuide { display: none; }
+}

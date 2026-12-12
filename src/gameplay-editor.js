@@ -233,10 +233,14 @@ export class GameplayEditor {
         const [volume,outline,pad]=root.children;
         volume.visible=!session;
         outline.material.transparent=true;
-        outline.material.opacity=session ? 0.3 : 1;
+        outline.material.opacity=session ? 0.88 : 1;
         pad.visible=!!session;
         pad.scale.y=Math.min(1,0.055/o.size[1]);
         pad.position.y=(pad.scale.y-1)/2;
+        // Outline the pad underfoot during play. The contact volume remains
+        // visible in the editor and keeps its full height for collision.
+        outline.scale.y=session ? pad.scale.y : 1;
+        outline.position.y=session ? pad.position.y : 0;
       }
       root.children[0].material.opacity=!session && !o.enabled ? .06 : .18;
       const color=!session && this.selectedId===o.id ? 0xff4400 : session && o.type==='goal' && o.requireAll && session.collected.size<session.total ? 0xee9933 : colors[o.type];

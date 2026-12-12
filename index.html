@@ -127,7 +127,7 @@
               ><span class="axis-z">Z</span><i></i>
             </div>
             <div id="playControls" hidden>
-              <span class="key-guide"><kbd>WASD</kbd> Move <kbd>Space</kbd> Jump <kbd>R</kbd> Restart <span id="escapeGuide"><kbd>Esc</kbd> Exit</span></span>
+              <span class="key-guide"><kbd>WASD</kbd> Move <kbd>Space</kbd> Jump <span id="pauseGuide"><kbd>P</kbd> Pause</span> <kbd>R</kbd> Restart <span id="escapeGuide"><kbd>Esc</kbd> Exit</span></span>
               <div class="touch-controls" aria-label="Touch controls" role="group">
                 <button data-key="w" aria-label="Move forward">↑</button>
                 <button data-key="a" aria-label="Move left">←</button>
@@ -148,14 +148,16 @@
             </div>
             <output id="performanceHud" hidden aria-label="Performance HUD"></output>
             <div id="gameHud" class="game-hud" hidden>
-              <strong>GAME TEST</strong><span id="gameHudCount"></span><span id="gameHudTime"></span>
+              <strong>GAME TEST</strong><div class="game-stats"><span id="gameHudCount"></span><span id="gameHudTime"></span></div>
               <span id="gameHudObjectives"></span><p id="gameMessage" role="status"></p>
+              <button id="gamePause" class="quiet-button" aria-haspopup="dialog" aria-keyshortcuts="P" title="Pause game (P)">Pause</button>
               <button id="gameSound" class="quiet-button" aria-pressed="false">Sound off</button>
               <button id="gameRestart" class="quiet-button">Restart</button><button id="gameExit" class="quiet-button">Back to Editor</button>
             </div>
             <div id="gameWin" class="game-win" hidden role="dialog" aria-labelledby="gameResult">
               <div><h2 id="gameResult">Game complete!</h2><p id="gameWinStats"></p>
               <button id="gameWinRestart" class="primary-button">Restart game</button>
+              <button id="gameOptions" class="quiet-button" hidden>Change mode</button>
               <button id="gameWinExit" class="quiet-button">Back to Editor</button></div>
             </div>
             <section id="offlineGameIntro" class="offline-game-intro" aria-labelledby="offlineGameTitle" hidden>
@@ -237,6 +239,8 @@
               <div class="section-title"><label for="gamePrompt">DESCRIBE YOUR GAME</label><button class="type-chip" id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button></div>
               <textarea id="gamePrompt" rows="3" maxlength="400" placeholder="Create a game with 3 gems and a patrolling enemy" aria-describedby="promptHelp" spellcheck="false"></textarea>
               <div class="prompt-examples" aria-label="Try a prompt">
+                <button data-prompt="Create a game with a star, a coin, a treasure chest and a guard">Treasure run</button>
+                <button id="starSwitch" data-prompt="When I collect the star, disable the guard" hidden>Star switch</button>
                 <button data-prompt="Setze zwei Kristalle und ein Ziel">2 gems</button>
                 <button data-prompt="Add a patrolling enemy">+ Patrol</button>
                 <button data-prompt="Make all enemies chase me slowly">Slow chase</button>
@@ -245,12 +249,15 @@
                 <button data-prompt="Switch to moonlight">Night</button>
               </div>
               <p class="fine-print" id="promptHelp">Use a short German or English command. Your scan stays on this device.</p>
+              <p id="promptUsage" hidden></p>
               <p id="promptStatus" role="status" hidden></p>
               <div class="prompt-actions">
                 <button id="previewPrompt" class="quiet-button" disabled>Preview changes</button>
+                <button id="localPreview" class="quiet-button" hidden>Preview locally</button>
                 <button id="applyPrompt" class="primary-button" hidden>Apply</button>
                 <button id="cancelPrompt" class="quiet-button" hidden>Discard</button>
                 <button id="undoPrompt" class="quiet-button" hidden>Undo</button>
+                <button id="redoPrompt" class="quiet-button" hidden>Redo</button>
               </div>
             </section>
             <section id="objectPanel" class="panel-section" tabindex="-1">
@@ -525,6 +532,15 @@
           </div>
         </aside>
       </main>
+      <dialog id="pauseDialog" class="help-dialog" aria-labelledby="pauseTitle">
+        <div class="dialog">
+          <div class="empty-kicker">PAUSED</div>
+          <h2 id="pauseTitle">Game paused</h2>
+          <p id="pauseStatus"></p>
+          <button id="gameResume" class="primary-button" autofocus>Resume</button>
+          <button id="pauseOptions" class="quiet-button" hidden>Change mode</button>
+        </div>
+      </dialog>
       <dialog id="unsavedDialog" class="help-dialog" aria-labelledby="unsavedTitle">
         <div class="dialog">
           <div class="empty-kicker">UNSAVED CHANGES</div>
@@ -546,7 +562,7 @@
           <div class="empty-kicker">THIS BROWSER</div>
           <h2 id="draftsTitle">Local drafts</h2>
           <label><input type="checkbox" id="draftsEnabled" /> Save unsaved changes automatically</label>
-          <p>Drafts contain project settings and object names. Keep your GLB separately. Saving or discarding a scene clears its draft. Turning this off removes the active draft.</p>
+          <p>Drafts include settings and object names. Keep your GLB separately. AGC keeps a copy of your most recent Save Project in case the download was cancelled. Turning this off removes that copy and active drafts across open tabs. You can delete older drafts individually.</p>
           <div id="draftList"></div>
         </div>
       </dialog>
@@ -555,7 +571,7 @@
           <button id="aiClose" class="dialog-close" aria-label="Close AI settings">×</button>
           <div class="empty-kicker">OPTIONAL · GAME PROMPTS</div>
           <h2 id="aiTitle">Use OpenAI</h2>
-          <div id="aiPrivacy"><b>Preview changes</b> can send your prompt to OpenAI (GPT-6 Luna) and use API credits. Direct edits run locally. Your scan stays here.</div>
+          <div id="aiPrivacy">Only <b>Preview with OpenAI</b> sends your prompt to OpenAI (GPT-6 Luna) and may use API credits. Local previews keep your text and scan here.</div>
           <div id="aiImport" hidden>
             <div class="ai-key-label">
               <label for="aiKey">Your OpenAI API key</label>
@@ -566,7 +582,8 @@
               <button id="aiChoose" class="quiet-button">Import .txt</button>
               <input id="aiFile" type="file" accept=".txt,text/plain" hidden />
             </div>
-            <p id="aiNote">The first OpenAI request checks your key. AGC keeps it in memory on this computer for this tab. Reload, disconnect or leave it idle for 30 minutes to end the session.</p>
+            <label class="ai-single"><input type="checkbox" id="aiSingle" /> Limit this session to one OpenAI request</label>
+            <p id="aiNote">Loading the key is free. Only the first OpenAI preview checks it. A failed or cancelled attempt counts toward the limit. Reload, disconnect or leave it idle for 30 minutes to clear the key.</p>
           </div>
           <div id="aiDownload" hidden>
             <p>Use your own key in the local editor. It runs on your computer and keeps your key off this website.</p>
@@ -583,7 +600,8 @@
             <a class="primary-button" href="./agc-local.zip" download>Download AGC Local ↓</a>
           </div>
           <p id="aiKeyStatus" role="status" hidden></p>
-          <p id="aiActive" hidden>Choose <b>Prompt</b> after opening a scene. Your key is removed on disconnect or after 30 minutes of inactivity.</p>
+          <p id="aiUsage" hidden></p>
+          <p id="aiActive" hidden>Choose <b>Prompt</b> in your scene. Local previews are always available. The key stays in memory for this tab until reload, disconnect or 30 minutes of inactivity.</p>
           <p id="aiError" role="alert" hidden></p>
           <div class="ai-actions">
             <button id="aiLater" class="quiet-button">Skip for now</button>
@@ -625,7 +643,7 @@
             </li>
             <li>
               <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. For small scans, Fit scan to map scales the scene while keeping the source file unchanged.
-              <br><b>Prompt</b> accepts German or English. Preview a new game, add enemies, change their behaviour or remove them. Apply confirms the preview. Undo is available until the next edit. Choose <b>AI</b> to set up or disconnect your personal OpenAI key in the local editor.
+              <br><b>Prompt</b> accepts German or English. Preview a new game, add enemies, change their behaviour or remove them. Apply confirms the preview. Undo and redo up to 20 applied prompts. Manual changes to the game, map or lighting clear this history. Choose <b>AI</b> to set up or disconnect your personal OpenAI key in the local editor.
               <br><b>Enemies</b> can patrol an axis, stand guard or chase you. Contact returns you to the start with your gems. Restart resets the entire game.
               <b>Game Test</b> previews your goals, collectibles and triggers.
               <b>Physics Test</b> starts the separate physics test.

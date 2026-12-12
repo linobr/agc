@@ -149,3 +149,86 @@ test('two tabs restoring the same draft fork their work after a change', async (
   await expect.poll(sizes).toEqual([1,2]);
   await second.close();
 });
+
+test('a cancelled project download leaves one recoverable copy, separate from subsequent edits', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  await save(page);
+  await page.locator('#addBoxBtn').click();
+  // Browsers do not report cancellation to the editor.
+  await page.evaluate(() => document.addEventListener('click', event => {
+    if (event.target.download === 'scene.agc') event.preventDefault();
+  }, true));
+  await page.locator('#exportBtn').click();
+  await page.reload();
+  await expect(page.locator('#recoverDraft')).toBeHidden();
+  await page.locator('#draftsBtn').click();
+  await expect(page.locator('#draftList > div')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Recover copy' }).click();
+  await expect(page.locator('#objectCount')).toHaveText('2');
+  await page.locator('#addBoxBtn').click();
+  await page.locator('#draftsBtn').click();
+  const sizes = await page.evaluate(() => Object.keys(localStorage)
+    .filter(k => k.startsWith('agc.draft.') || k.startsWith('agc.lastDownload.'))
+    .map(k => JSON.parse(localStorage[k]).project.objects.length).sort());
+  expect(sizes).toEqual([2, 3]);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#draftList').getByText('Delete', { exact: true }).click();
+  await expect(page.locator('#draftList')).not.toContainText('Last download');
+  await page.reload();
+  await expect(page.locator('#recoverDraft')).toBeVisible();
+});
+
+test('turning off drafts in one tab also stops the other tab and clears the download copy', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  await save(page);
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  const other = await page.context().newPage();
+  await other.goto('./');
+  await other.locator('#draftsBtn').click();
+  await other.locator('#draftsEnabled').uncheck();
+  await expect(page.locator('#draftsBtn')).toHaveText('Drafts off');
+  await page.locator('#addBoxBtn').click();
+  expect(JSON.parse(await save(page)).objects).toHaveLength(3);
+  await page.reload();
+  await page.locator('#draftsBtn').click();
+  await expect(page.locator('#draftList')).toHaveText('No saved drafts yet.');
+  await other.close();
+});
+
+test('deleting a draft elsewhere keeps it deleted until the scene changes again', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  const other = await page.context().newPage();
+  await other.goto('./');
+  await other.locator('#recoverDraft').click();
+  other.once('dialog', dialog => dialog.accept());
+  await other.locator('#draftList').getByText('Delete', { exact: true }).click();
+  await page.locator('#draftsBtn').click();
+  await expect(page.locator('#draftList')).toHaveText('No saved drafts yet.');
+  await expect(page.locator('#saveState')).toHaveText('EDITED');
+  await page.locator('#draftsClose').click();
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  await other.close();
+});
+
+test('a changed draft in another tab must be reviewed before restoring', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#addBoxBtn').click();
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  const other = await page.context().newPage();
+  await other.goto('./');
+  await other.locator('#recoverDraft').click();
+  await page.locator('#addBoxBtn').click();
+  await page.locator('#draftsBtn').click();
+  await other.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(other.locator('#draftList')).toContainText('changed in another tab');
+  await expect(other.locator('#objectCount')).toHaveText('0');
+  await other.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(other.locator('#objectCount')).toHaveText('2');
+  await other.close();
+});

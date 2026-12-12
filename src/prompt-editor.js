@@ -1,5 +1,6 @@
 import { initOpenAiSettings } from './openai-settings.js';
 import { containsKey } from './prompt-plan.mjs';
+import { isRuleRequest, pickupRule } from './pickup-rule.js';
 import { commandPlan, localEditPlan, proposeGame } from './game-prompt.js';
 
 const $ = id => document.getElementById(id);
@@ -44,7 +45,15 @@ async function readPlan(prompt, useModel, signal) {
 export function initPromptEditor({ read, write, busy, display }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
-  let pending = null, proposal = null, previous = null, availability = null, shown = null;
+  const redo = $('redoPrompt'), localPreview = $('localPreview'), meter = $('promptUsage');
+  let pending = null, proposal = null, availability = null, shown = null;
+  // Retain authored settings only, never scan bytes, provider data or prompts.
+  const past = [], future = [];
+  let anchor = null;
+  function clearHistory() {
+    past.length = future.length = 0;
+    anchor = null;
+  }
   const help = $('promptHelp'), defaultHelp = help.textContent;
   let apple = false;
   const openAi = initOpenAiSettings(reason => {
@@ -56,7 +65,7 @@ export function initPromptEditor({ read, write, busy, display }) {
   function updateMode() {
     $('promptMode').textContent = openAi.active ? 'OpenAI' : apple ? 'On-device AI' : 'Commands';
     help.textContent = openAi.active
-      ? 'Supported follow-up edits run locally. Other previews send your text to OpenAI using your API credits. Your scan stays here.'
+      ? 'Only “Preview with OpenAI” sends your text and can use API credits. Your scan stays here.'
       : apple ? 'German or English. Only your text goes to the local model on this Mac.' : defaultHelp;
   }
   const snapshot = () => {
@@ -87,8 +96,8 @@ export function initPromptEditor({ read, write, busy, display }) {
         updateMode();
       });
     }
-    if (previous && !current(previous)) {
-      previous = null;
+    if (anchor && !current(anchor)) {
+      clearHistory();
       if (!pending && !proposal) message();
     }
     if (pending && !current(pending) || proposal && !current(proposal))
@@ -99,15 +108,33 @@ export function initPromptEditor({ read, write, busy, display }) {
       $('previewBadge').hidden = !shown;
     }
     preview.hidden = !!(pending || proposal);
-    preview.disabled = !input.value.trim();
+    const text = input.value.trim();
+    preview.disabled = !text;
+    let cloud = false;
+    if (openAi.active && !openAi.limited && text && !preview.hidden) {
+      try {
+        const state = read();
+        cloud = !isRuleRequest(text) && !lightingPreview(text, state.presentation) && !localEditPlan(text, state);
+      } catch { /* Local command errors are shown on preview, with no provider call. */ }
+    }
+    const objects = read().definitions;
+    $('starSwitch').hidden = !objects.some(o => o.shape === 'star') || !objects.some(o => o.behavior === 'guard');
+    preview.toggleAttribute('data-cloud', cloud);
+    preview.textContent = cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
+    localPreview.hidden = !cloud;
+    meter.hidden = !openAi.active;
+    meter.textContent = openAi.active ? openAi.usage() : '';
     apply.hidden = !proposal;
     apply.textContent = proposal?.replace ? 'Replace gameplay' : 'Apply changes';
     cancel.hidden = !proposal && !pending;
     cancel.textContent = pending ? 'Cancel' : 'Discard';
-    undo.hidden = !previous || !!pending || !!proposal;
+    undo.hidden = !past.length || !!pending || !!proposal;
+    redo.hidden = !future.length || !!pending || !!proposal;
+    undo.title = 'Undo prompt (' + past.length + ')';
+    redo.title = 'Redo prompt (' + future.length + ')';
   }
   function reset() {
-    previous = null;
+    clearHistory();
     input.value = '';
     discard();
     refresh();
@@ -130,9 +157,13 @@ export function initPromptEditor({ read, write, busy, display }) {
     apply.focus({ preventScroll: true });
   };
   cancel.onclick = () => { discard(); refresh(); input.focus(); };
-  preview.onclick = async () => {
+  // Only the explicitly labelled action can spend credits. Re-evaluate
+  // eligibility at dispatch so stale UI cannot turn a local click into a paid one.
+  preview.onclick = () => runPreview(preview.hasAttribute('data-cloud'));
+  localPreview.onclick = () => runPreview(false);
+  async function runPreview(allowCloud) {
     const text = input.value.trim();
-    if (busy() || pending || !text || text.length > 400) return;
+    if (busy() || pending || proposal || !text || text.length > 400) return;
     if (containsKey(text)) return input.oninput();
     const request = pending = { ...snapshot(), controller: new AbortController() };
     const timer = setTimeout(() => request.controller.abort(), 45000);
@@ -145,12 +176,18 @@ export function initPromptEditor({ read, write, busy, display }) {
         message('Local edit · ' + lighting.summary);
         return;
       }
+      if (isRuleRequest(text)) {
+        proposal = { ...snapshot(), ...pickupRule(text, read()) };
+        message('Local rule · ' + proposal.summary);
+        return;
+      }
       const local = localEditPlan(text, read());
-      if (!local && openAi.active) message('Asking OpenAI for a game edit…');
+      const useCloud = !local && allowCloud && openAi.active && !openAi.limited;
+      if (useCloud) message('Asking OpenAI for a game edit…');
       const useModel = !local && !openAi.active && await availability;
       if (pending !== request) return;
       const { plan, source } = local ? { plan: local, source: 'Local edit' }
-        : openAi.active ? await openAi.plan(text, request.controller.signal)
+        : useCloud ? await openAi.plan(text, request.controller.signal)
           : await readPlan(text, useModel, request.controller.signal);
       if (pending !== request) return;
       if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
@@ -167,26 +204,41 @@ export function initPromptEditor({ read, write, busy, display }) {
         status.scrollIntoView({ block: 'nearest' });
       }
     }
-  };
+  }
+  function capture(lighting) {
+    const { definitions, route, starter, presentation } = read();
+    return lighting ? { presentation: { ...presentation } } : { ...structuredClone({ definitions, route }), starter };
+  }
+  function commit(state) {
+    // Loading gameplay triggers a synchronous refresh before its route is set.
+    anchor = null;
+    write(state);
+    anchor = snapshot();
+  }
   apply.onclick = () => {
     if (!proposal || busy() || !current(proposal)) return refresh();
-    const { definitions, route, starter, presentation } = read();
     const next = proposal;
-    const before = structuredClone(next.presentation ? { presentation } : { definitions, route });
-    proposal = previous = null;
-    write(next);
-    previous = { ...snapshot(), before: { ...before, starter } };
+    const before = capture(next.presentation);
+    proposal = null;
+    commit(next);
+    past.push({ before, after: capture(next.presentation) });
+    if (past.length > 20) past.shift();
+    future.length = 0;
     message('Changes applied. Try Game Test or fine-tune objects in Gameplay.');
     input.value = '';
     refresh();
   };
-  undo.onclick = () => {
-    if (!previous || busy() || !current(previous)) return refresh();
-    const state = previous.before;
-    previous = null;
-    write(state);
-    message('Restored your previous game.');
+  function travel(from, to, direction) {
+    if (!from.length || !anchor || pending || proposal || busy() || !current(anchor)) return refresh();
+    const step = from.at(-1);
+    commit(step[direction]);
+    to.push(from.pop());
+    message(direction === 'before' ? 'Restored your previous game.' : 'Reapplied the change.');
     refresh();
-  };
+    const target = from.length ? (direction === 'before' ? undo : redo) : (direction === 'before' ? redo : undo);
+    target.focus({ preventScroll: true });
+  }
+  undo.onclick = () => travel(past, future, 'before');
+  redo.onclick = () => travel(future, past, 'after');
   return { refresh, reset };
 }

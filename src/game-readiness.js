@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import { GameSession } from './gameplay.js';
+import { enemyTouches } from './enemies.js';
 
 const contactRadius = 0.3;
 const playerHeight = 1.8;
@@ -53,28 +54,34 @@ function inspectContactSupport(object, walk) {
     : 'No standing position confirmed within contact range. Check height, floor support and clearance.';
 }
 
+function reachable(definitions, byId, excluded = new Set()) {
+  const pending = new Set(definitions.filter(o => o.enabled && !excluded.has(o)));
+  for (const object of pending) {
+    for (const { action } of object.rules) {
+      if (action.type !== 'activate') continue;
+      const target = byId.get(action.targetId);
+      if (target && !excluded.has(target)) pending.add(target);
+    }
+  }
+  return pending;
+}
+
+const finishes = object => object.rules.some(rule => rule.action.type === 'finishGame');
+
+function canFinish(active, pickups) {
+  const canCollectAll = pickups.every(o => active.has(o));
+  return [...active].some(o => (o.type === 'goal' && (!o.requireAll || canCollectAll)) || finishes(o));
+}
+
 // Treat rules as possible, even if a wall or another action may prevent them
 // from firing. This can prove a game has no configured way to finish, but
 // cannot prove that a player can actually reach its gameplay objects.
 export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpawn, walkData }) {
   const byId = new Map(definitions.map(object => [object.id, object]));
-  const pending = definitions.filter(object => object.enabled);
-  const canActivate = new Set(pending.map(object => object.id));
-  for (const object of pending) {
-    for (const { action } of object.rules) {
-      if (action.type !== 'activate' || canActivate.has(action.targetId)) continue;
-      const target = byId.get(action.targetId);
-      if (!target) continue;
-      canActivate.add(target.id);
-      pending.push(target);
-    }
-  }
-
-  const inactiveCollectibles = definitions.filter(object => object.type === 'collectible' && !canActivate.has(object.id));
-  const hasWinCondition = pending.some(object =>
-    (object.type === 'goal' && (!object.requireAll || !inactiveCollectibles.length)) ||
-    object.rules.some(rule => rule.action.type === 'finishGame')
-  );
+  const pending = reachable(definitions, byId);
+  const pickups = definitions.filter(o => o.type === 'collectible');
+  const inactiveCollectibles = pickups.filter(o => !pending.has(o));
+  const hasWinCondition = canFinish(pending, pickups);
 
   const blockers = [];
   if (!hasScan) blockers.push('Import a GLB scan to validate the spawn.');
@@ -86,6 +93,14 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
     objectId: object.id,
     message: `Enable “${object.name}” or add an activation rule from an active object.`,
   }));
+  if (walkData?.spawn) {
+    for (const enemy of definitions) {
+      if (!enemy.enabled || enemy.type !== 'enemy') continue;
+      if (enemyTouches(new Vector3().fromArray(enemy.position), walkData.spawn, walkData)) {
+        notes.push({ objectId: enemy.id, message: `“${enemy.name}” touches the player at spawn. Move the enemy or the start position.` });
+      }
+    }
+  }
   if (hasWinCondition && walkData?.spawn) {
     const winner = byId.get(instantWin(definitions, walkData));
     if (winner) {
@@ -96,13 +111,43 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
     }
   }
   if (walkData?.spawn && walkData.activeRegion) {
-    const needsCollectibles = pending.some(object => object.type === 'goal' && object.requireAll);
+    const needsCollectibles = [...pending].some(object => object.type === 'goal' && object.requireAll);
+    const required = new Set();
+    const activators = new Map();
     for (const object of pending) {
-      const needsContact = object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) ||
-        object.rules.some(rule => rule.action.type === 'finishGame');
-      if (!needsContact) continue;
+      if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) || finishes(object))
+        required.add(object);
+      for (const { action } of object.rules) {
+        if (action.type !== 'activate') continue;
+        const target = byId.get(action.targetId);
+        if (!target || target.enabled) continue;
+        if (!activators.has(target)) activators.set(target, []);
+        activators.get(target).push(object);
+      }
+    }
+    // Trace only activation chains that lead to required contacts. Set
+    // iteration visits newly added prerequisites and stops at cycles.
+    const candidates = new Set(required);
+    for (const target of candidates)
+      for (const source of activators.get(target) ?? []) candidates.add(source);
+    const warnings = new Map();
+    for (const object of candidates) {
       const warning = inspectContactSupport(object, walkData);
-      if (warning) notes.push({ objectId: object.id, message: `“${object.name}”: ${warning}` });
+      if (warning) warnings.set(object, warning);
+    }
+    // A working alternative switch or finish route makes a remote switch
+    // optional. These samples are advisory and never block an export.
+    if (warnings.size && candidates.size > required.size) {
+      const supported = reachable(definitions, byId, warnings);
+      if (!canFinish(supported, pickups)) {
+        for (const target of required) {
+          if (supported.has(target)) continue;
+          for (const source of activators.get(target) ?? []) required.add(source);
+        }
+      }
+    }
+    for (const [object, warning] of warnings) {
+      if (required.has(object)) notes.push({ objectId: object.id, message: `“${object.name}”: ${warning}` });
     }
   }
   return { blockers, notes };

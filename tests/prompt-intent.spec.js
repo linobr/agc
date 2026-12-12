@@ -27,8 +27,8 @@ test('ambiguous, mixed and negated commands cannot silently select every enemy',
     expect(() => edit(state, text)).toThrow();
     expect(() => proposeGame(remove, state, text)).toThrow();
   }
-  expect(() => edit(state, 'Füge eine Wache und zwei Verfolger hinzu')).toThrow(/one enemy group/);
-  expect(() => edit(state, 'Add a patrol and a guard')).toThrow(/one enemy group/);
+  expect(() => edit(state, 'Entferne die Wache und füge zwei Verfolger hinzu')).toThrow();
+  expect(() => edit(state, 'Add a patrol and remove a guard')).toThrow();
   expect(() => edit(state, 'Mach nur den linken Gegner langsamer')).toThrow();
   expect(() => edit(state, 'Make the red enemies faster')).toThrow();
   expect(edit(state, 'Entferne alle Gegner').definitions).toEqual(state.definitions.slice(0, -2));
@@ -96,8 +96,54 @@ test('new coins, stars and treasure chests keep previous collectible shapes', ()
   const pickups = chests.definitions.filter(o => o.type === 'collectible');
   expect(pickups.map(o => o.shape)).toEqual(['coin', 'coin', 'star', 'chest']);
   expect(pickups.at(-1).name).toContain('Treasure chest');
-  expect(() => edit(chests, 'Add two coins and a star')).toThrow(/one type/);
+  expect(() => edit(chests, 'Add two coins and a star')).toThrow(/Cannot extend/);
   expect(() => edit(chests, 'Add a chest near the entrance')).toThrow(/position/);
+});
+
+test('multiple groups are placed in order, without overwriting existing IDs, rules or routes', () => {
+  const walk = analyzeWalk(scanEntries(floorMesh(30, 30)));
+  const start = edit({ walk, definitions: [] }, 'Create a game with one treasure chest and a crystal');
+  start.definitions[0].rules.push({ event: 'collected', action: { type: 'showMessage', text: 'Found' } });
+  const prior = structuredClone(start.definitions);
+  const pair = edit(start, 'Add a star and two coins');
+  expect(pair.replace).toBe(false);
+  expect(pair.definitions.slice(0, prior.length)).toEqual(prior);
+  expect(pair.definitions.slice(-3).map(o => o.shape)).toEqual(['star', 'coin', 'coin']);
+  expect(matchesRoute(pair.route, walk.spawn, pair.definitions)).toBe(true);
+  const enemies = edit(pair, 'Füge eine Wache und zwei Verfolger hinzu');
+  expect(enemies.route).toEqual(pair.route);
+  expect(enemies.definitions.slice(-3).map(o => o.behavior)).toEqual(['guard', 'chase', 'chase']);
+  const more = edit(enemies, 'Add one slow patrol, two fast chasers and a guard');
+  expect(more.definitions.slice(-4).map(o => [o.behavior, o.speed])).toEqual([
+    ['patrol', 0.65], ['chase', 2.4], ['chase', 2.4], ['guard', 1.2],
+  ]);
+  expect(() => edit(more, 'Add a patrol and a guard')).toThrow(/8 enemies/);
+  expect(start.definitions).toEqual(prior);
+});
+
+test('a compound request cannot silently lose a group or fall back to a partial model plan', () => {
+  const state = example(), before = structuredClone(state.definitions);
+  for (const text of [
+    'Add a chaser and two guards and a dragon', 'Add a star and two coins near the exit',
+    'Add a guard and a dragon', 'Add a star and a spaceship', 'Add a coin, a guard and a dragon',
+    'Füge drei Wachen und zwei Verfolger hinzu', 'Add a guard or two chasers',
+    'Add 0 stars and a coin', 'Add 2.5 stars and two coins', 'Add four stars and two coins',
+    'Add a fast guard and a chaser', 'Add two stars and remove a coin',
+  ]) expect(() => localEditPlan(text, state)).toThrow();
+  const text = 'Add a patrol and a guard';
+  expect(() => proposeGame(commandPlan('Add a patrol'), state, text)).toThrow();
+  expect(edit(state, text).definitions.slice(-2).map(o => o.behavior)).toEqual(['patrol', 'guard']);
+  expect(state.definitions).toEqual(before);
+});
+
+test('a late placement failure leaves even the first group unapplied', () => {
+  const walk = analyzeWalk(scanEntries(floorMesh(1.5, 8)));
+  walk.spawn = new Vector3(0, 0.04, 0);
+  const state = edit({ walk, definitions: [] }, '1 gem');
+  const before = structuredClone(state.definitions);
+  expect(edit(state, 'Add a guard').definitions.at(-1).behavior).toBe('guard');
+  expect(() => edit(state, 'Add a guard and three chasers')).toThrow(/No clear position/);
+  expect(state.definitions).toEqual(before);
 });
 
 test('Pine Island leaves space for the tutorial chest after both enemies have been placed', async () => {
@@ -151,5 +197,19 @@ test('a targeted follow-up works locally and can be undone with a provider enabl
   await page.locator('#applyPrompt').click();
   await page.locator('#undoPrompt').click();
   await expect(page.locator('#promptStatus')).toContainText('Restored');
+  await page.locator('#gamePrompt').fill('Erstelle ein Spiel mit einem Stern, einer Münze und einer Schatztruhe und einer Wache.');
+  await page.locator('#previewPrompt').click();
+  await expect(page.locator('#promptStatus')).toContainText('1 star, 1 coin, 1 treasure chest');
+  await expect(page.locator('#promptStatus')).toContainText('stand guard');
+  await expect(page.locator('#gameCount')).toHaveText('4/100');
+  await page.locator('#applyPrompt').click();
+  await expect(page.locator('#gameCount')).toHaveText('5/100');
+  await page.locator('#gamePrompt').fill('Füge eine Wache und zwei Verfolger hinzu');
+  await page.locator('#previewPrompt').click();
+  await expect(page.locator('#promptStatus')).toContainText('Add 2 enemies to chase');
+  await page.locator('#applyPrompt').click();
+  await expect(page.locator('#gameCount')).toHaveText('8/100');
+  await page.locator('#undoPrompt').click();
+  await expect(page.locator('#gameCount')).toHaveText('5/100');
   expect(calls).toEqual([['key']]);
 });

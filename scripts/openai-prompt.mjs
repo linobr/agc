@@ -70,10 +70,10 @@ export function createOpenAiHandler({ fetch = globalThis.fetch, ttlMs = 30 * 60 
     if (typeof body === 'number') return send(body);
     if (res.destroyed) return;
     const fields = Object.keys(body).length;
-    if (fields === 1 && validKey(body.key)) {
+    if (validKey(body.key) && (fields === 1 || (fields === 2 && body.single === true))) {
       if (sessions.size >= 32) return send(429);
       const token = randomBytes(32).toString('hex');
-      const session = { key: body.key };
+      const session = { key: body.key, single: body.single === true, attempted: false };
       sessions.set(token, session);
       touch(token, session);
       return send(200, { token });
@@ -86,7 +86,10 @@ export function createOpenAiHandler({ fetch = globalThis.fetch, ttlMs = 30 * 60 
       forget(token);
       return send(200);
     }
+    if (session.single && session.attempted) return send(409, { error: 'limit' });
     if (session.request) return send(409);
+    // Count before dispatch. A cancelled request may already have reached OpenAI.
+    session.attempted = true;
     touch(token, session);
     const controller = session.request = new AbortController();
     const abort = () => controller.abort();
