@@ -66,6 +66,7 @@ test('command preview is isolated, discard restores the scene, undo protects lat
   await expect(page.locator('#previewBadge')).toBeVisible();
   expect(await page.evaluate(() => window.agcDebug.gameplay.editor.previewGroup.children.length)).toBe(4);
   const before = await save(page);
+  await expect(page.locator('#projectStatus')).toContainText('Only applied changes are saved');
   expect(before.version).toBe(5);
   expect(before.gameplay).toEqual([]);
   await page.locator('#cancelPrompt').click();

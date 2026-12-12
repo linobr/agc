@@ -154,13 +154,19 @@ export function parseProject(text) {
   // The perspective depth coefficient must stay nonzero at WebGL's float precision.
   const depth = Math.fround(2 * near * far / (far - near));
   requireValue(Number.isFinite(depth) && depth > 0, "camera clipping planes cannot produce a valid projection");
-  return {
+  const project = {
     format: p.format, version: p.version, presentation: p.presentation,
     gameplay: p.gameplay, walk: p.walk, objects,
     ...(p.route === undefined ? {} : { route: p.route }),
     editor: { selectedId: e.selectedId, tool: e.tool, collidersVisible: e.collidersVisible,
       camera: { position, target, near, far } },
   };
+  // Inspect decoded, retained values, including JSON escapes, before any
+  // imported name or message reaches the editor or the offline player.
+  if (containsKey(JSON.stringify(project))) {
+    throw new Error("Remove the API key from the project file before opening it.");
+  }
+  return project;
 }
 export function serializePose(root) {
   return { position: root.position.toArray(), quaternion: root.quaternion.toArray(), scale: root.scale.toArray() };

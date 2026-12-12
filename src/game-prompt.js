@@ -2,7 +2,7 @@ import { createStarterGame, matchesRoute } from './starter-game.js';
 import { COLLECTIBLE_SHAPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy, findEnemyPosition } from './enemies.js';
 import { speeds, behaviors, checkPlan } from './prompt-plan.mjs';
-import { interpret, verifyIntent } from './prompt-intent.js';
+import { interpret, matchesEnemyNumber, nextEnemyName, verifyIntent } from './prompt-intent.js';
 export { checkPlan };
 
 export function commandPlan(text) {
@@ -40,10 +40,8 @@ function editEnemies(plan, definitions, { role, index, number, all }) {
   const candidates = existing.filter(o => !role || o.behavior === role);
   // “Enemy 2” is a visible label. “The second enemy” is a list position.
   // Deleting or renaming a neighbor must not retarget the numbered label.
-  const targets = number ? candidates.filter(o => {
-    const name = o.name.trim().toLowerCase();
-    return name === 'enemy ' + number || name === 'gegner ' + number;
-  }) : index ? candidates.slice(index - 1, index) : candidates;
+  const targets = number ? candidates.filter(o => matchesEnemyNumber(o, number))
+    : index ? candidates.slice(index - 1, index) : candidates;
   if (!existing.length) throw new Error('This game has no enemies yet. Try “Add a patrolling enemy”.');
   if (!targets.length) throw new Error('No matching enemy. Check the list in Gameplay.');
   if (!all && targets.length !== 1) throw new Error('Several matches. To change every enemy, say “all enemies”. To change one, select it in Gameplay.');
@@ -113,7 +111,6 @@ export function proposeGame(plan, state, prompt = '') {
   }
   const startCount = definitions.filter(o => o.type === 'enemy').length;
   if (startCount + enemies > GAME_LIMITS.enemies) throw new Error('A game supports up to 8 enemies.');
-  let number = startCount + 1;
   const opponents = intent.brief && enemies
     ? [{ behavior: plan.behavior, pace: plan.pace, count: enemies }]
     : intent.opponents || [];
@@ -125,8 +122,7 @@ export function proposeGame(plan, state, prompt = '') {
       const position = findEnemyPosition(state.walk, definitions, route);
       if (!position) throw new Error('No clear position for every enemy. Try fewer enemies or move the start.');
       const enemy = createEnemy(position, behavior, speed, radius);
-      while (definitions.some(o => o.name === 'Enemy ' + number)) number++;
-      enemy.name = 'Enemy ' + number++;
+      enemy.name = nextEnemyName(definitions);
       definitions.push(enemy);
     }
     summary += 'Add ' + count + (count === 1 ? ' enemy' : ' enemies') + ' to ' + behaviorText + '. ';

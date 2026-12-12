@@ -156,6 +156,8 @@ Mit «Verwandle die Umgebung in eine Nachtlandschaft» oder **Night** kannst du 
 
 «Gegner 2» bezeichnet das Objekt mit dem sichtbaren Namen «Enemy 2» oder «Gegner 2». «Der zweite Gegner» meint die zweite Figur in der aktuellen Liste. Nach einer Löschung können das unterschiedliche Figuren sein. Wenn die Zuordnung fehlt oder mehrdeutig ist, wähle das Objekt unter **Gameplay**. Dort legst du auch Positionen wie «auf der Brücke» von Hand fest.
 
+Das gilt auch für Sammelregeln. «Wenn ich die 1. Münze einsammle, deaktiviere den 2. Gegner» verwendet die Reihenfolge. «Deaktiviere Gegner 2, wenn ich die Münze einsammle» verwendet den Namen des Gegners.
+
 «Setze eine Münze» erweitert eine passende bestehende Route. Sammelregeln funktionieren in beiden Satzstellungen, etwa «Deaktiviere die Wache, wenn ich den Stern einsammle». Teile unterschiedliche Änderungen wie das Einfügen einer Münze und das Beschleunigen eines Gegners auf zwei Vorschauen auf.
 
 **Gameplay → Appearance** bietet für Sammelobjekte Kristall, Münze, Stern und Schatztruhe. Bei mehrdeutigen Auswahlen fragt AGC nach einem präziseren Befehl. Du kannst mehrere Gruppen auf einmal anlegen, etwa «Füge eine Wache und zwei Verfolger hinzu». Nenne für jede Gruppe eine Zahl oder einen Artikel. Passt ein Teil der Liste nicht, bleibt die Szene unverändert. Ein Ziel nach einem Sammelobjekt setzt standardmässig alle Funde voraus. **Game readiness** warnt vor Sofortsiegen, Gegnerkontakt am Start und fehlendem Boden bei benötigten Schaltern.
@@ -328,6 +330,8 @@ Animierte oder instanzierte Meshes, dünne Flächen, falsche Skalierung und dich
 Während des Spiels bleiben eigene Meldungen und Richtungshinweise getrennt sichtbar. Bei niedriger Decke oder einem Ziel ausserhalb des Blickfelds zeigt der Pfeil die nächste Laufrichtung. Die Meterangabe ist der horizontale Abstand zum Ziel.
 
 **Export playable ZIP** enthält den vollständigen Originalscan. Bei separat enthaltener GLB prüft der Spieler die Datei mit SHA-256, bevor das Spiel startet. Die [Beispielszene ist direkt spielbar](https://linobr.github.io/agc/play/example/).
+
+Auch ausgeblendete und zugeschnittene Bereiche bleiben im Originalscan enthalten. Entferne private Bereiche vor dem Import dauerhaft aus der GLB, bevor du das Spiel teilst. Übernimm oder verwirf offene Vorschauen vor dem Export. **Cancel export** stoppt die Vorbereitung. Wenn du währenddessen die Szene wechselst oder Spielregeln bearbeitest, verwirft AGC die veraltete Ausgabe.
 
 Beim Scanimport und Projektöffnen zeigt AGC den Fortschritt der Analyse. **Cancel analysis** bricht die Analyse ab und behält die aktuelle Szene. Die [technische Referenz](docs/TECHNICAL_GUIDE.md#share-a-playable-zip) beschreibt den Export.
 

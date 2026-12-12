@@ -132,7 +132,7 @@ let objects = [],
   loadToken = 0,
   toastTimer,
   pendingProject = null, pendingDraft = null, pendingApproval = null;
-let drafts, exporting = false;
+let drafts, activeExport = null;
 let activeScanAnalysis = null;
 let walkSettings = { ...DEFAULT_WALK }, spawnMode = false;
 let walkData = null, walkPlayer = null, walkSignature = '', walkView = null, walkAccumulator = 0;
@@ -417,6 +417,7 @@ function readScan(file, token) {
   });
 }
 function showLoading(message) {
+  cancelExport();
   $("loadingOverlay").hidden = false;
   $("loadProgress").textContent = message;
   $("progressBar").style.width = "50%";
@@ -639,26 +640,52 @@ function saveProject(duringSwitch = false) {
     download(blob, "scene.agc");
     const backedUp = !duringSwitch && drafts?.exported();
     const reminder = objects.some(o => o.kind === 'model') ? ' Keep the original GLB with it.' : '';
-    projectMessage('Check Downloads for scene.agc.' + reminder +
+    const previewNote = !$('cancelPrompt').hidden ? ' Only applied changes are saved. The prompt preview is excluded.' : '';
+    projectMessage('Check Downloads for scene.agc.' + reminder + previewNote +
       (duringSwitch || backedUp ? '' : ' No local backup was made. Unsaved-change warnings stay on.'));
     return true;
   } catch (error) { projectMessage(`Could not save project: ${error.message}`); }
 }
 function reviewBeforePlay() {
+  if ($('previewBadge').hidden && !$('cancelPrompt').hidden) {
+    $('cancelPrompt').focus();
+    notify('Wait for the preview or cancel it first.');
+    return true;
+  }
   if ($('previewBadge').hidden) return false;
   $('previewBadge').click();
   notify('Apply or discard your preview first.');
   return true;
 }
+function cancelExport(message = 'Export cancelled. No ZIP was downloaded.') {
+  if (!activeExport) return;
+  activeExport.abort();
+  activeExport = null;
+  projectMessage(message);
+  updateGameReadiness();
+}
 async function exportPlayable() {
   if (reviewBeforePlay()) return;
+  if (scanEditor.preview) {
+    $('cropCancelPreview').focus();
+    projectMessage('Apply or cancel the crop preview first. The ZIP always includes the full original scan.');
+    return;
+  }
   if (!$("loadingOverlay").hidden || pendingProject) {
     projectMessage("Finish or cancel opening the current file before exporting.");
     return;
   }
-  const button = $("exportPlayableBtn");
-  if (exporting) return;
-  exporting = button.disabled = true;
+  if (activeExport || offlineGame) return;
+  const job = activeExport = new AbortController();
+  const { signal } = job;
+  const cancel = $('cancelExport');
+  cancel.textContent = 'Cancel export';
+  cancel.hidden = false;
+  if (document.activeElement === $('exportPlayableBtn')) cancel.focus({ preventScroll: true });
+  $('exportPlayableBtn').hidden = $('exportPlayableBtn').disabled = true;
+  const timeout = setTimeout(() => {
+    if (activeExport === job) cancelExport('Export timed out loading the player. Try again.');
+  }, 30000);
   try {
     invalidateWalk();
     const model = objects.find(entry => entry.kind === "model");
@@ -670,21 +697,40 @@ async function exportPlayable() {
     if (!scan) throw new Error("Reopen your original scan to export this game.");
     if (!model.source?.sha256) throw new Error("Reopen your scan over HTTPS or localhost before exporting.");
     const text = serializeProject();
+    // Camera moves and tool selection do not change the playable game.
+    const original = drafts.fingerprint();
+    const stillCurrent = () => {
+      if (signal.aborted) return false;
+      if (objects.includes(model) && original === drafts.fingerprint()) return true;
+      cancelExport('Scene changed. Export again to include your edits.');
+      return false;
+    };
     projectMessage("Preparing the game and original GLB…");
     const response = await fetch(`${import.meta.env.BASE_URL}assets/agc-playable-template.html`, {
-      mode: "same-origin", redirect: "error",
+      mode: "same-origin", redirect: "error", signal,
     });
     if (!response.ok) throw new Error("Open the production build to export a playable HTML file.");
-    const zip = await archivePlayableGame(await response.text(), text, scan);
+    const template = await response.text();
+    clearTimeout(timeout);
+    if (!stillCurrent()) return;
+    const zip = await archivePlayableGame(template, text, scan, {
+      signal, onProgress: percent => { cancel.textContent = `Cancel export · ${percent}%`; },
+    });
+    if (!stillCurrent()) return;
     download(zip, "agc-playable.zip");
     projectMessage(model.exportScanFile
       ? "Extract both files. Open index.html and choose scan.glb from the same folder to play offline."
       : "Unzip and open index.html, or put it on a static website to share by link. The original GLB is embedded.");
   } catch (error) {
-    projectMessage(`Could not export playable ZIP: ${error.message}`);
+    if (!signal.aborted) projectMessage(`Could not export playable ZIP: ${error.message}`);
   } finally {
-    exporting = false;
-    updateGameReadiness();
+    clearTimeout(timeout);
+    if (activeExport === job) {
+      const restoreFocus = document.activeElement === cancel;
+      activeExport = null;
+      updateGameReadiness();
+      if (restoreFocus) $('exportPlayableBtn').focus({ preventScroll: true });
+    }
   }
 }
 async function openProject(file, recovered = null, approval = null) {
@@ -1331,19 +1377,24 @@ function updateGuide(blockers, notes) {
   $('gameBtn').disabled = playing || !hasScan || !hasRules;
   $('testBtn').disabled = !!walkPlayer || !objects.length;
   $('gameModeRow').hidden = !hasScan || !hasRules || playing;
-  $('exportPlayableBtn').hidden = !hasScan || !hasRules;
+  $('exportPlayableBtn').hidden = !!activeExport || !hasScan || !hasRules;
+  $('cancelExport').hidden = !activeExport;
   $('welcomeGuide').hidden = !empty;
   $('openExampleBtn').hidden = empty;
   $('newSceneBtn').hidden = empty;
   $('aiTransfer').hidden = empty;
   $('aiSaveScan').hidden = !hasScan;
   $('downloadScan').hidden = !model?.exportScanBytes && !model?.exportScanFile;
-  $('exportPlayableBtn').disabled = exporting || blockers.length > 0 || !model?.source?.sha256 || $('downloadScan').hidden;
+  $('exportPlayableBtn').disabled = !!activeExport || blockers.length > 0 || !model?.source?.sha256 || $('downloadScan').hidden;
   const exportNote = $('exportNote');
-  exportNote.hidden = !hasScan || !!(model.source?.sha256 && model.exportScanBytes);
-  if (!exportNote.hidden) exportNote.textContent = model.source?.sha256
-    ? 'Large ZIP · Extract both files and choose scan.glb when the game opens.'
-    : 'Reopen the original GLB over HTTPS or localhost to enable ZIP export.';
+  const cropped = model?.scan?.cleanup.crop;
+  exportNote.hidden = !hasScan || !!(model.source?.sha256 && model.exportScanBytes && !cropped);
+  if (!exportNote.hidden) {
+    const warning = cropped ? 'The ZIP includes the full original scan, even areas removed by cropping.' : '';
+    const hint = !model.source?.sha256 ? 'Reopen the original GLB over HTTPS or localhost to enable ZIP export.'
+      : model.exportScanFile ? 'Large ZIP · Extract both files and choose scan.glb when the game opens.' : '';
+    exportNote.textContent = [warning, hint].filter(Boolean).join(' ');
+  }
   document.querySelector('[data-panel="scanPanel"]').disabled = !hasScan;
   $('nextStep').hidden = !hasScan || playing;
   const canCreate = !hasRules && !!walkData?.spawn;
@@ -1906,6 +1957,11 @@ helpDialog.addEventListener("click", (e) => {
 });
 $("exportBtn").addEventListener("click", () => saveProject());
 $("exportPlayableBtn").addEventListener("click", exportPlayable);
+window.addEventListener('pagehide', () => cancelExport());
+$("cancelExport").addEventListener("click", () => {
+  cancelExport();
+  $('exportPlayableBtn').focus({ preventScroll: true });
+});
 $("downloadScan").onclick = () => {
   const model = objects.find(o => o.kind === 'model');
   if (!model?.exportScanBytes && !model?.exportScanFile) return;
@@ -1919,6 +1975,7 @@ $("newSceneBtn").onclick = async () => {
   $("importEmptyBtn").focus();
 };
 function resetScene() {
+  cancelExport();
   clearPendingProject();
   return applyProject({
     presentation: DEFAULT_PRESENTATION, walk: DEFAULT_WALK, objects: [], gameplay: [],

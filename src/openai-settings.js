@@ -78,6 +78,9 @@ export function initOpenAiSettings(onChange) {
     render();
     dialog.showModal();
     if (token) return $('aiDone').focus();
+    await prepareImport();
+  }
+  async function prepareImport() {
     if (!local) {
       $('aiSaveScene').textContent = 'Save Project';
       $('aiDownload').hidden = false;
@@ -193,8 +196,14 @@ export function initOpenAiSettings(onChange) {
       verified = false;
       token = null;
       render();
-      onChange(data?.error === 'key' ? 'OpenAI rejected this API key. Open AI settings to enter a new key.'
-        : 'OpenAI session expired. Reconnect in AI settings.');
+      const reason = data?.error === 'key' ? 'OpenAI rejected this API key.' : 'OpenAI session expired.';
+      onChange(reason + ' Reconnect in AI settings.');
+      if (dialog.open) {
+        clear();
+        showError(reason + ' Enter your key to reconnect.');
+        void prepareImport();
+      }
+      throw new Error(reason);
     }
     if (res.status === 409) throw new Error(data?.error === 'limit' ? 'OpenAI request limit reached. Use a local preview.'
       : 'A preview is already running. Wait for it to finish.');

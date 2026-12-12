@@ -34,9 +34,25 @@ function openBrief(text) {
     /^(?:fun|exciting|adventurous|relaxing|challenging|friendly|mysterious|spooky|playful|easy|simple|hard|short|little|(?:spannend|lustig|knifflig|einfach|schwierig|entspannt|leicht|geheimnisvoll|kurz|klein|gruselig|abenteuerlich)e[sr]?)$/.test(word));
 }
 
-function ordinal(word = '') {
+// Share the same references across enemy edits and pickup rules. A trailing
+// number belongs to the visible name, a leading ordinal is a list position.
+export function matchesEnemyNumber(object, number) {
+  if (object.type !== 'enemy') return false;
+  const name = object.name.trim().toLowerCase();
+  return name === 'enemy ' + number || name === 'gegner ' + number;
+}
+
+// Keep the usual count + 1 unless a deletion or a rename left that label in use.
+export function nextEnemyName(definitions) {
+  let number = definitions.filter(o => o.type === 'enemy').length + 1;
+  while (definitions.some(o => matchesEnemyNumber(o, number))) number++;
+  return 'Enemy ' + number;
+}
+
+export function ordinal(word = '') {
+  word = word.replace(/ü/g, 'u');
   if (ordinals.includes(word)) return ordinals.indexOf(word) + 1;
-  if (/^[1-8](st|nd|rd|th)$/.test(word)) return Number(word[0]);
+  if (/^(?:1st|2nd|3rd|[4-8]th|[1-8]\.)$/.test(word)) return Number(word[0]);
   if (/e[nmrs]?$/.test(word)) return german.indexOf(word.replace(/e[nmrs]?$/, '')) + 1 || null;
   return null;
 }
@@ -79,6 +95,10 @@ function editIntent(text) {
     return { target, plan: { action: 'remove', gems: 0, enemies: 0, behavior: 'patrol', pace: 'normal' } };
   }
 
+  // Destination instructions require manual placement in Gameplay.
+  const motion = tokens.includes('move') || tokens.includes('bewegen');
+  if (motion && tokens.some(word => /^(?:to|zu|auf|me|mir|mich)$/.test(word)))
+    throw new Error('Use Gameplay to position objects manually. For pursuit, try “Make all enemies chase me”.');
   let pace = speedChange || 'keep', behavior = 'keep';
   for (const word of tokens) {
     if (speed.test(word)) {
@@ -86,13 +106,14 @@ function editIntent(text) {
       pace = paceOf(word);
       continue;
     }
-    if (/^(?:to|be|a|move|me|should|the|speed|auf|zu|einer?|einem|mich|soll(?:en)?|machen|geschwindigkeit|bewegen|sich)$/.test(word)) continue;
+    if (/^(?:to|be|a|move|me|should|the|speed|auf|zu|einer?|einem|mich|mir|soll(?:en)?|machen|geschwindigkeit|bewegen|sich)$/.test(word)) continue;
     const role = /^(?:chase|chasing|pursue|follow|folg(?:en|t)|verfolg(?:en|t)|jag(?:en|t)|verfolger)$/.test(word) ? 'chase'
       : /^(?:guard|stationary|still|wachter|wache|stehen)$/.test(word) ? 'guard'
       : /^(?:patrol|patrolling|patrouille|patrouillier(?:en|t))$/.test(word) ? 'patrol' : null;
     if (!role || behavior !== 'keep') throw new Error(scopeError);
     behavior = role;
   }
+  if ((motion || changingSpeed) && behavior !== 'keep') throw new Error(scopeError);
   if (behavior === 'guard' && pace !== 'keep') throw new Error(unsupported);
   return { target, plan: checkPlan({ action: 'tune', gems: 0, enemies: 0, behavior, pace }) };
 }
@@ -102,18 +123,24 @@ function editIntent(text) {
 function creationIntent(text) {
   const add = /^(?:add|place|fuge|fug|erganze|setze|setz|platziere) /;
   const game = /^(?:(?:a|ein|eine) )?(?:(?:new|neues|neue) )?(?:game|spiel|runde|schatzsuche|treasure hunt)(?:(?: with| mit| fur| for) |$)/;
-  let adds = add.test(text) || /\b(?:more|another|additional|extra|noch|weitere[nrs]?|zusatzliche[nrs]?|hinzu)\b/.test(text);
+  const additional = /\b(?:more|another|additional|extra|noch|weitere[nrs]?|zusatzliche[nrs]?|hinzu)\b/.test(text);
+  let adds = add.test(text) || additional;
   let list = text.replace(add.test(text) ? add : create, '').replace(/ hinzu$/, '');
+  // Keep explicitly counted groups binding even after a descriptive title.
+  const title = list.match(/^(.+?) (?:with|mit) (.+)$/);
+  if (title && openBrief(title[1])) list = 'game with ' + title[2];
   const newGame = game.test(list);
   if (adds && newGame) throw new Error(listHelp);
-  list = list.replace(game, '');
+  // German relative clauses require a comma, which would otherwise split a group.
+  list = list.replace(game, '').replace(/(?: hinzu)?,\s*(?=(?:der|die) mich verfolg(?:t|en)\b)/g, ' ');
   const parts = list ? list.split(/\s*,\s*(?:(?:und|and)\s+)?|\s+(?:and|und|plus|with|mit)\s+|\s*\+\s*/) : [];
   const pickups = [], opponents = [];
   let gems = 0, enemies = 0;
   for (const [index, part] of parts.entries()) {
     if (/^(?:a goal|ein ziel)$/.test(part) && gems && index === parts.length - 1) {
       // This built-in example asks for a new game with a return goal.
-      if (adds && !/^setze? /.test(text)) throw new Error(listHelp);
+      if (additional || adds && !/^setze? /.test(text))
+        throw new Error('To extend the route, add just the collectibles. Keep the existing return goal.');
       adds = false;
       continue;
     }

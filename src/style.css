@@ -700,12 +700,12 @@ button {
 #playState[data-ready="true"] { color: #167052; }
 .play-actions { display: flex; gap: 8px; }
 .play-actions button { flex: 1; padding: 10px 5px; }
-.play-actions .quiet-button, #exportPlayableBtn, #repairBtn {
+.play-actions .quiet-button, #exportPlayableBtn, #cancelExport, #repairBtn {
   border: 1px solid #cbdad1;
   color: #204e3f;
   background: #fff;
 }
-#exportPlayableBtn, #repairBtn, #starterBtn, #undoStarterBtn { width: 100%; }
+#repairBtn, #starterBtn, #undoStarterBtn { width: 100%; }
 #stepHint { margin: 0 0 12px; line-height: 1.5; }
 #nextStep { background: #f0f8f3; }
 #nextStep .section-title { margin-bottom: 8px; color: #257258; }
@@ -1161,7 +1161,7 @@ button {
 .game-win > div { padding: 28px; border-radius: 10px; background: #fff; text-align: center; }
 .game-win[hidden], .game-hud[hidden] { display: none; }
 
-#exportPlayableBtn { margin-top: 8px; }
+#exportPlayableBtn, #cancelExport { margin-top: 8px; width: 100%; }
 .agc-offline-player { overflow: hidden; }
 .agc-offline-player .shell,
 .agc-offline-player .workspace,

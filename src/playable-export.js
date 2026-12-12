@@ -111,7 +111,8 @@ export function archivePlayableHTML(html) {
   return archive(html);
 }
 
-export async function archivePlayableGame(template, projectText, scan) {
+export async function archivePlayableGame(template, projectText, scan, { signal, onProgress } = {}) {
+  signal?.throwIfAborted();
   const size = scan instanceof Blob ? scan.size : scan?.byteLength;
   if (!size || size > MAX_GLB_BYTES) throw new Error('Select the original GLB up to 250 MiB.');
   const project = parseProject(projectText);
@@ -121,6 +122,7 @@ export async function archivePlayableGame(template, projectText, scan) {
   }
   if (size <= MAX_EMBEDDED_SCAN_BYTES) {
     const bytes = scan instanceof Blob ? await scan.arrayBuffer() : scan;
+    signal?.throwIfAborted();
     return archivePlayableHTML(makePlayableHTML(template, projectText, bytes));
   }
 
@@ -133,7 +135,11 @@ export async function archivePlayableGame(template, projectText, scan) {
   let crc = 0xffffffff;
   for (let i = 0; i < size; i += chunk) {
     const bytes = await file.slice(i, i + chunk).arrayBuffer();
+    signal?.throwIfAborted();
+    if (bytes.byteLength !== Math.min(chunk, size - i)) throw new Error('Could not read the entire original GLB.');
     crc = updateCRC(new Uint8Array(bytes), crc);
+    onProgress?.(Math.floor((i + bytes.byteLength) / size * 100));
+    signal?.throwIfAborted();
   }
   return archive(html, file, crc);
 }

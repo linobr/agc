@@ -211,3 +211,77 @@ test('key-like text pasted into an object blocks both exports and storage until 
   await page.locator('#exportBtn').click();
   expect(await readFile(await (await saved).path(), 'utf8')).not.toContain(fake);
 });
+
+test('a rejected key while settings are open allows reconnecting without resending the prompt', async ({ page }) => {
+  const { promise, resolve } = Promise.withResolvers();
+  const posts = await mock(page, async route => {
+    await promise;
+    await route.fulfill({ status: 401, json: { error: 'key', detail: fake } });
+  });
+  await start(page);
+  await page.click('#previewPrompt');
+  await expect.poll(() => posts.length).toBe(2);
+  await page.click('#aiSettings');
+  await expect(page.locator('#aiDone')).toBeVisible();
+  resolve();
+  await expect(page.locator('#aiError')).toContainText('rejected');
+  await expect(page.locator('#aiDialog')).not.toContainText(fake);
+  await expect(page.locator('#aiKey')).toBeFocused();
+  await expect(page.locator('#aiKey')).toHaveValue('');
+  await page.locator('#aiSingle').check();
+  await page.fill('#aiKey', fake);
+  await page.click('#aiEnable');
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview with OpenAI');
+  await expect(page.locator('#promptUsage')).toContainText('One OpenAI request available');
+  await expect(page.locator('#gamePrompt')).toHaveValue(prompt);
+  expect(posts).toEqual([{ key: fake }, { token, prompt }, { key: fake, single: true }]);
+});
+
+test('an unfinished preview cannot silently export or play the previous game', async ({ page }) => {
+  const { promise, resolve } = Promise.withResolvers();
+  const posts = await mock(page, async route => {
+    await promise;
+    await route.fulfill({ json: { plan: commandPlan('2 gems') } }).catch(() => {});
+  });
+  let requests = 0;
+  await page.route('**/assets/agc-playable-template.html', route => { requests++; return route.abort(); });
+  await page.click('#aiSettings');
+  await page.fill('#aiKey', fake);
+  await page.click('#aiEnable');
+  await page.click('#tryIslandBtn');
+  await page.fill('#gamePrompt', prompt);
+  await page.click('#previewPrompt');
+  await expect.poll(() => posts.length).toBe(2);
+  for (const action of ['#exportPlayableBtn', '#gameBtn']) {
+    await page.click(action);
+    await expect(page.locator('#cancelPrompt')).toBeFocused();
+    await expect(page.locator('#gameHud')).toBeHidden();
+  }
+  await page.click('#cancelPrompt');
+  resolve();
+  await expect(page.locator('#previewPrompt')).toBeEnabled();
+  expect(requests).toBe(0);
+  expect(posts.length).toBe(2);
+});
+
+test('project imports reject key-like content even in escaped JSON before switching scenes', async ({ page }) => {
+  const file = new URL('../public/examples/pine-island.agc', import.meta.url);
+  const project = JSON.parse(await readFile(file, 'utf8'));
+  await page.goto('./');
+  await page.click('#addBoxBtn');
+  const savedName = await page.inputValue('#objectName');
+  for (const item of [project.objects[0], project.gameplay[0]]) {
+    const previous = item.name;
+    item.name = fake;
+    const text = JSON.stringify(project).replace('sk-', '\\u0073k-');
+    await page.locator('#projectInput').setInputFiles({
+      name: 'example.agc', mimeType: 'application/json', buffer: Buffer.from(text),
+    });
+    await expect(page.locator('#loadingOverlay')).toBeHidden();
+    await expect(page.locator('#projectStatus')).toContainText('Remove the API key');
+    await expect(page.locator('#chooseProjectScan')).toBeHidden();
+    await expect(page.locator('#objectName')).toHaveValue(savedName);
+    await expect(page.locator('body')).not.toContainText(fake);
+    item.name = previous;
+  }
+});

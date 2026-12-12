@@ -1,4 +1,5 @@
 import { GAME_LIMITS, validateGameplay } from './gameplay.js';
+import { matchesEnemyNumber, ordinal } from './prompt-intent.js';
 
 const shapes = new Map([
   ['star', 'star'], ['stern', 'star'], ['sterns', 'star'], ['coin', 'coin'], ['münze', 'coin'],
@@ -10,21 +11,20 @@ const roles = new Map([
   ['chaser', 'chase'], ['verfolger', 'chase'], ['enemy', 'any'], ['gegner', 'any'],
 ]);
 const help = 'Try “When I collect the star, disable the guard”. Use Gameplay for other rules.';
-const numbers = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
-const german = ['erst', 'zweit', 'dritt', 'viert', 'fünft', 'sechst', 'siebt', 'acht'];
 
 // Resolve references against the current game, never against model-generated IDs.
 function resolve(reference, names, objects, kind) {
   const name = reference.replace(/^(?:the|den|die|das|des|der)\s+/, '');
   const [word, ...rest] = name.split(' ');
-  const index = Math.max(numbers.indexOf(word), german.indexOf(word.replace(/e[nmrs]?$/, '')));
-  const label = names.get(index < 0 ? name : rest.join(' '));
+  const number = kind === 'enemy' && name.match(/^(?:enemy|gegner) ([1-9]\d*)$/)?.[1];
+  const index = ordinal(word);
+  const label = number ? 'any' : names.get(index ? rest.join(' ') : name);
   if (!label) throw new Error(help);
-  const matches = objects.filter(o => o.type === kind &&
+  const matches = number ? objects.filter(o => matchesEnemyNumber(o, number)) : objects.filter(o => o.type === kind &&
     (label === 'any' || label === (kind === 'enemy' ? o.behavior : o.shape ?? 'gem')));
-  if (index < 0 && matches.length > 1)
+  if (!index && matches.length > 1)
     throw new Error('Several matches. Specify which one, like “the first star” or “the second guard”.');
-  const object = matches[Math.max(0, index)];
+  const object = matches[(index || 1) - 1];
   if (!object) throw new Error('No matching ' + kind + '. Check the items in Gameplay.');
   return object;
 }

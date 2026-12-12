@@ -28,7 +28,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
   // Repeat saves of this working scene replace its own copy. Starting another
   // scene must not erase the only backup of a cancelled download in this tab.
   const newDownloadKey = () => downloadCopy + '.' + newId();
-  let downloadKey = newDownloadKey();
+  let downloadKey = newDownloadKey(), backup = null;
   try { enabled = localStorage.getItem(preference) !== '1'; } catch { failed = true; }
   const status = () => {
     button.textContent = failed ? 'Draft unavailable' : !enabled ? 'Drafts off'
@@ -58,8 +58,18 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     }
     return enabled;
   }
+  function verifyBackup() {
+    // The browser never confirms a download. If its local fallback vanished,
+    // protect the scene again without re-creating a deliberately deleted copy.
+    if (!backup || isCurrent(backup)) return;
+    backup = null;
+    baseline = null;
+    dirty = true;
+    status();
+  }
   function check() {
     clearTimeout(timer);
+    verifyBackup();
     try {
       const data = read(), current = signature(data);
       dirty = current !== baseline;
@@ -98,8 +108,9 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
       ? restored.key : newDownloadKey();
     markSaved(restored);
   }
-  function markSaved(restored = null) {
+  function markSaved(restored = null, download = null) {
     clearTimeout(timer);
+    backup = download;
     if (!restored || restored.key !== slot?.key) release();
     // A restoration is a new working copy unless this tab owns the draft.
     // Saving or discarding it cannot release another tab's recovery slot.
@@ -117,6 +128,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
   function exported(keepDraft = false) {
     // A download click cannot tell us whether the browser saved the file.
     // Without a recoverable copy, keep the ordinary unsaved-change guard.
+    let download;
     try {
       if (!canStore()) {
         check();
@@ -124,7 +136,11 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
       }
       const copies = Object.keys(localStorage).filter(isDownload);
       if (!copies.includes(downloadKey) && copies.length >= maxDownloads) throw new Error();
-      localStorage.setItem(downloadKey, snapshot(read()));
+      const data = read(), raw = snapshot(data), unchanged = signature(data) === baseline;
+      localStorage.setItem(downloadKey, raw);
+      // An unchanged imported project still has its original file.
+      if (backup || !unchanged) download = { key: downloadKey, raw };
+      if (keepDraft && unchanged) backup = download;
       failed = false;
     } catch {
       // Keep any existing recovery slot and the unsaved-change warning.
@@ -134,7 +150,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
       return false;
     }
     if (keepDraft) check();
-    else markSaved();
+    else markSaved(null, download);
     return true;
   }
   function isCurrent(item) {
@@ -178,8 +194,11 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
         try {
           const { time, project } = JSON.parse(raw);
           const text = JSON.stringify(project);
+          if (containsKey(text)) throw new Error();
           const validated = parseProject(text);
-          items.push({ key, raw, time, project: validated, text });
+          // Bad or missing metadata must not block recovery of a valid project.
+          const modified = Number.isFinite(time) && Number.isFinite(new Date(time).getTime()) ? time : 0;
+          items.push({ key, raw, time: modified, project: validated, text });
         } catch { items.push({ key, raw, time: 0 }); }
       }
       for (const item of items.sort((a, b) => b.time - a.time)) {
@@ -187,7 +206,8 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
         const restore = document.createElement('button'), remove = document.createElement('button');
         const model = item.project?.objects.find(entry => entry.kind === 'model');
         const copy = isDownload(item.key), active = item.key === slot?.key;
-        const name = item.project ? (model?.name || item.project.objects[0]?.name || 'Scene') + ' · ' + new Date(item.time).toLocaleString()
+        const date = item.time ? ' · ' + new Date(item.time).toLocaleString() : '';
+        const name = item.project ? (model?.name || item.project.objects[0]?.name || 'Scene') + date
           : 'Unreadable draft';
         title.textContent = (copy ? 'Last download · ' : active ? 'Current draft · ' : '') + name;
         restore.textContent = copy ? 'Recover copy' : 'Restore';
@@ -208,6 +228,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
           if (!window.confirm(copy ? 'Delete the local copy of your last download?' : 'Delete this local draft?')) return;
           try {
             if (localStorage.getItem(item.key) === item.raw) localStorage.removeItem(item.key);
+            verifyBackup();
             render();
           } catch { list.textContent = 'Storage unavailable.'; }
         };
@@ -245,6 +266,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     document.addEventListener(event, schedule, true);
   }
   window.addEventListener('storage', event => {
+    if (event.key === downloadKey || event.key === null) verifyBackup();
     if (event.key === preference) {
       enabled = event.newValue !== '1';
       if (!enabled) release();

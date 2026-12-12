@@ -86,3 +86,27 @@ test('archive requires an exact size and checksum and never accepts arbitrary sc
   }
   expect(() => readPlayableData('{"project":"","scan":"AQ==","externalScan":"scan.glb"}', 100)).toThrow(/reference/);
 });
+
+test('large exports can stop between slices, without reading the full scan or building a ZIP', async () => {
+  const project = JSON.parse(await readExample('pine-island.agc'));
+  const size = MAX_EMBEDDED_SCAN_BYTES + 1;
+  project.objects.find(o => o.kind === 'model').source.byteLength = size;
+  const scan = new Blob([new Uint8Array(size)]);
+  const controller = new AbortController();
+  let slices = 0;
+  scan.slice = (...args) => {
+    slices++;
+    return Blob.prototype.slice.apply(scan, args);
+  };
+  const progress = [];
+  const options = {
+    signal: controller.signal,
+    onProgress: percent => { progress.push(percent); controller.abort(); },
+  };
+  await expect(archivePlayableGame(template, JSON.stringify(project), scan, options)).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(archivePlayableGame(template, JSON.stringify(project), scan, options)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(slices).toBe(1);
+  expect(progress).toHaveLength(1);
+  expect(progress[0]).toBeGreaterThan(0);
+  expect(progress[0]).toBeLessThan(100);
+});

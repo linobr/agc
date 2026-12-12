@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ACTION_TYPES, COLLECTIBLE_SHAPES, GAME_TYPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy } from './enemies.js';
+import { nextEnemyName } from './prompt-intent.js';
 import { makeEnemyModel } from './enemy-model.js';
 import { makeCollectibleModel } from './collectible-model.js';
 import { createStarterGame } from './starter-game.js';
@@ -63,7 +64,7 @@ export class GameplayEditor {
       const center = this.enemyPosition ? this.enemyPosition() : [base.x + 2, base.y + 0.6, base.z];
       if (!center) return this.notify('No clear position for an enemy. Check the walkable floor and move the spawn to an open area.');
       o = createEnemy(center);
-      o.name = `Enemy ${count + 1}`;
+      o.name = nextEnemyName(this.definitions);
     } else o={id:THREE.MathUtils.generateUUID(),name:`${type[0].toUpperCase()+type.slice(1)} ${this.definitions.length+1}`,type,
       position:[base.x,base.y+(type==='collectible'?.7:1),base.z],size:type==='collectible'?[.5,.5,.5]:[2,2,2],enabled:true,rules:[],
       ...(type==='goal'?{requireAll:hasCollectibles}:{})};

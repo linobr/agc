@@ -91,43 +91,73 @@ function finalWrites(object) {
     !rules.slice(i + 1).some(later => later.event === event && later.action.targetId === action.targetId));
 }
 
-function reachable(definitions, byId, writes, excluded = new Set()) {
-  const pending = new Set(definitions.filter(o => o.enabled && !excluded.has(o)));
-  for (const object of pending) {
-    for (const { action } of writes.get(object)) {
-      if (action.type !== 'activate') continue;
+// A trigger can disable itself on entry. Its leave rules then require a
+// separate reachable activation. Revisit it once when such a path appears.
+// Never let an inaccessible leave event bootstrap its own activation loop.
+function reachable({ definitions, byId, writes, excluded }, omit = null) {
+  const allowed = object => object !== omit && !excluded.has(object);
+  const active = new Set(definitions.filter(o => o.enabled && allowed(o)));
+  const noLeave = new Set(definitions.filter(o => o.type === 'trigger' &&
+    writes.get(o).some(({ event, action }) =>
+      event === 'enter' && action.type === 'deactivate' && action.targetId === o.id)));
+  const queue = [...active];
+  for (const object of queue) {
+    for (const { event, action } of writes.get(object)) {
+      if (action.type !== 'activate' || event === 'leave' && noLeave.has(object)) continue;
       const target = byId.get(action.targetId);
-      if (target && !excluded.has(target)) pending.add(target);
+      if (!target || !allowed(target)) continue;
+      const canLeave = noLeave.delete(target);
+      if (canLeave || !active.has(target)) queue.push(target);
+      active.add(target);
     }
   }
-  return pending;
+  return { active, noLeave };
 }
 
-const finishes = object => object.rules.some(rule => rule.action.type === 'finishGame');
+const finishes = (object, noLeave) => object.rules.some(rule => rule.action.type === 'finishGame' &&
+  !(rule.event === 'leave' && noLeave.has(object)));
 
-// All pickups must fire before a requireAll goal can win. A pickup disabling
-// that goal is conclusive only if no reachable event can enable it again.
-// Assume other pickups can be collected in either order.
-function finishPaths(active, pickups, writes) {
-  const disabled = new Map(), activations = new Set();
+// A mandatory pickup can disable the goal. Another pickup can restore it
+// only if that pickup need not have fired first. Remove one possible key at a
+// time to check for forced ordering, without enumerating pickup permutations.
+function finishPaths(graph) {
+  const { pickups, writes } = graph;
+  const { active, noLeave } = reachable(graph);
+  const disabled = new Map(), activators = new Map();
   for (const object of active) {
-    for (const { action } of writes.get(object)) {
-      if (action.type === 'activate') activations.add(action.targetId);
-      else if (object.type === 'collectible') disabled.set(action.targetId, object);
+    for (const { event, action } of writes.get(object)) {
+      if (event === 'leave' && noLeave.has(object)) continue;
+      if (action.type === 'deactivate' && object.type !== 'collectible') continue;
+      const targets = action.type === 'activate' ? activators : disabled;
+      if (!targets.has(action.targetId)) targets.set(action.targetId, []);
+      targets.get(action.targetId).push(object);
     }
   }
+  const before = new Map();
+  const canRestore = (source, switches) => {
+    if (source.type !== 'collectible') return true;
+    if (!before.has(source)) before.set(source, reachable(graph, source).active);
+    return switches.every(pickup => before.get(source).has(pickup));
+  };
   const canCollectAll = pickups.every(o => active.has(o));
   const locked = new Map();
   let possible = false;
   for (const object of active) {
-    if (finishes(object)) possible = true;
+    if (finishes(object, noLeave)) possible = true;
     if (object.type !== 'goal') continue;
     if (object.requireAll && !canCollectAll) continue;
-    if (object.requireAll && disabled.has(object.id) && !activations.has(object.id))
-      locked.set(object, disabled.get(object.id));
-    else possible = true;
+    const switches = disabled.get(object.id);
+    if (object.requireAll && switches) {
+      const restores = (activators.get(object.id) ?? []).filter(source => canRestore(source, switches));
+      activators.set(object.id, restores);
+      if (!restores.length) {
+        locked.set(object, switches[0]);
+        continue;
+      }
+    }
+    possible = true;
   }
-  return { possible, locked, disabled };
+  return { active, noLeave, possible, locked, disabled, activators };
 }
 
 // Treat rules as possible, even if a wall or another action may prevent them
@@ -136,10 +166,10 @@ function finishPaths(active, pickups, writes) {
 export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpawn, walkData }) {
   const byId = new Map(definitions.map(object => [object.id, object]));
   const writes = new Map(definitions.map(o => [o, finalWrites(o)]));
-  const pending = reachable(definitions, byId, writes);
   const pickups = definitions.filter(o => o.type === 'collectible');
+  const graph = { definitions, byId, writes, pickups, excluded: new Set() };
+  const { active: pending, noLeave, possible: hasWinCondition, locked, disabled, activators } = finishPaths(graph);
   const inactiveCollectibles = pickups.filter(o => !pending.has(o));
-  const { possible: hasWinCondition, locked, disabled } = finishPaths(pending, pickups, writes);
 
   const blockers = [];
   if (!hasScan) blockers.push('Import a GLB scan to validate the spawn.');
@@ -149,7 +179,12 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
     if (locked.size) {
       for (const [goal, pickup] of locked)
         blockers.push(`Required collectible “${pickup.name}” disables “${goal.name}”. Remove the rule or add a way to reactivate the goal.`);
-    } else blockers.push('Add an active goal or a Finish game rule. Goals that require every collectible also need a way to activate each one.');
+    } else {
+      const trap = [...noLeave].find(o => pending.has(o) && o.rules.some(rule =>
+        rule.event === 'leave' && ['activate', 'finishGame'].includes(rule.action.type)));
+      if (trap) blockers.push(`“${trap.name}” disables itself on entry. Keep it active or reactivate it before leaving.`);
+      else blockers.push('Add an active goal or a Finish game rule. Goals that require every collectible also need a way to activate each one.');
+    }
   }
 
   const notes = inactiveCollectibles.map(object => ({
@@ -176,23 +211,17 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
   if (walkData?.spawn && walkData.activeRegion) {
     const needsCollectibles = [...pending].some(object => object.type === 'goal' && object.requireAll);
     const required = new Set();
-    const activators = new Map();
     for (const object of pending) {
-      if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) || finishes(object))
+      if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) || finishes(object, noLeave))
         required.add(object);
-      for (const { action } of writes.get(object)) {
-        if (action.type !== 'activate') continue;
-        const target = byId.get(action.targetId);
-        if (!target || target.enabled && !(target.requireAll && disabled.has(target.id))) continue;
-        if (!activators.has(target)) activators.set(target, []);
-        activators.get(target).push(object);
-      }
     }
     // Trace only activation chains that lead to required contacts. Set
     // iteration visits newly added prerequisites and stops at cycles.
     const candidates = new Set(required);
+    const sources = target => !target.enabled || (target.requireAll && disabled.has(target.id))
+      ? activators.get(target.id) ?? [] : [];
     for (const target of candidates)
-      for (const source of activators.get(target) ?? []) candidates.add(source);
+      for (const source of sources(target)) candidates.add(source);
     const warnings = new Map();
     const budget = { cells: 2048, contacts: 32000 };
     const samples = new Map();
@@ -206,12 +235,11 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
     // A working alternative switch or finish route makes a remote switch
     // optional. These samples are advisory and never block an export.
     if (warnings.size && candidates.size > required.size) {
-      const supported = reachable(definitions, byId, writes, warnings);
-      const remaining = finishPaths(supported, pickups, writes);
+      const remaining = finishPaths({ ...graph, excluded: warnings });
       if (!remaining.possible) {
         for (const target of required) {
-          if (supported.has(target) && !remaining.locked.has(target)) continue;
-          for (const source of activators.get(target) ?? []) required.add(source);
+          if (remaining.active.has(target) && !remaining.locked.has(target)) continue;
+          for (const source of sources(target)) required.add(source);
         }
       }
     }

@@ -97,6 +97,8 @@ validation and the decision against embedding large scans.
 
 ### Share a playable ZIP
 
+Apply or discard prompt and crop previews first. Cropping changes the displayed geometry. The ZIP still includes the entire original GLB. Remove private geometry and textures from the source file before importing it. **Cancel export** stops preparation. Changing scenes or editing the game during preparation prevents the older ZIP from downloading. Changing tools or moving the camera keeps the export running.
+
 In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP embeds scans up to 16 MiB in `index.html`. For larger scans up to 250 MiB it bundles `scan.glb` next to the HTML. Export requires a valid spawn and a possible win condition. Browser checksums require a secure context when exporting.
 
 Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. For larger exports, extract both files and select the bundled `scan.glb` when prompted. Choose a play mode, select **Play**, then use WASD or the arrow keys to move and Space to jump. On touch devices, hold the on-screen arrows and tap **Jump**. The game runs offline. Share the ZIP only when you have permission to share the scan. Save the separate `.agc` and GLB for future editing.
