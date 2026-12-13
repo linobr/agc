@@ -21,7 +21,7 @@ Import a 3D scan in GLB format and build a game in your browser. AGC finds walka
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
-  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v8-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 8" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v9-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 9" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
@@ -76,9 +76,21 @@ Start typing in **AI Prompt** before importing a GLB or choosing **Use Pine Isla
 
 ![English treasure hunt preview showing the proposed route and objects on Pine Island](docs/assets/agc-prompt-en.png)
 
+### Add scenery
+
+Open **Try example → AI Prompt → Objects**. Try “Add two trees and a bench” or choose from **All object presets**. The 16 presets work without a key. Choose **Preview changes** or, with OpenAI connected, **Preview locally** for a free preview. Check the placement and select **Apply changes**.
+
+For a custom design, try “Build a small lighthouse with a red roof”. Choose **Preview with OpenAI** to request a design made from simple 3D shapes. This can use API credits even if you discard the result. If prompted to update, quit AGC Local, download the current package and start that copy.
+
+Select a decoration in the scene or under **Placed objects**. Choose **Focus** to see it up close. With either **Move** button active, drag to look around, then click or tap walkable ground to place the object. Press **Esc** or choose **Cancel move** to stop. To move the whole scan, select the scan first.
+
+**Rotate** turns the object 45° at a time. You can also change **Size**, choose **Remove** or use **Undo** to restore the object and its selection. If **Review objects** appears, check the named objects. Choose **Reposition** to move a decoration away from another object, the player start or the route.
+
+Decorations are visual. You can walk through them. For gameplay, enter a separate prompt such as “Add a guard” directly after adding a decoration. AGC recognises the game edit and keeps your previous draft. On a phone, **View scene** shows the preview in 3D and **Preview · Review changes** takes you back to the decision.
+
 ### Design a mission
 
-Open **Try example → AI Prompt → Design a mission**. The three examples work offline. Choose one, preview the changes and select **Replace gameplay**. A single **Undo** restores the previous objects, rules, lighting and timer.
+Open **Try example → AI Prompt → Mission**. The three examples work offline. Choose one, preview the changes and select **Replace gameplay**. A single **Undo** restores the previous objects, rules, lighting and timer.
 
 | Mission | What happens |
 | --- | --- |
@@ -169,7 +181,7 @@ During play, the direction arrow points toward the next waypoint even when the c
 
 Choose **Open Project**, select the `.agc` file and use **Choose original GLB** when prompted. Keep the original filename and byte size. On HTTPS or localhost, AGC also checks a saved SHA-256 digest when one is present. A failed validation leaves your current scene intact.
 
-AGC opens [project versions 1–8](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
+AGC opens [project versions 1–9](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Decorations require **v9**. Without them, checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
 
 <details>
 <summary>Recover an edit or a download</summary>
@@ -222,11 +234,11 @@ Start the current AGC Local package. If its window shows `http://127.0.0.1:41683
 
 In **Edit game**, AGC checks concrete commands locally before sending a request, including placement and object limits. If this check fails, it uses no API credits or request allowance. Timer, landmark and checkpoint commands run locally. An obviously impossible time limit blocks playable export. The check estimates a minimum travel time. Obstacles and detours can add time.
 
-OpenAI previews can consume [API credits](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) even if you discard the result. API usage is billed separately from ChatGPT subscriptions. The counter shows how many requests you started in this tab. A failed or canceled attempt uses the one-request allowance, and AGC does not retry automatically. Local commands stay available.
+OpenAI previews can consume [API credits](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) even if you discard the result. API usage is billed separately from ChatGPT subscriptions. The counter shows how many requests you started in this tab. A failed or canceled attempt uses the one-request allowance, and AGC does not retry automatically. Local commands stay available. After a single request, choose **OpenAI → Reconnect** and enter your key again to start a new session. Reconnecting never resends the last prompt.
 
 #### What leaves your device
 
-The local server holds the key in memory and issues a random session token for each tab. Sessions expire after 30 minutes of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API with `store: false`. The scan, project file and chat history stay on your device. AGC validates the five plan fields and saves the applied result. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
+The local server holds the key in memory and issues a random session token for each tab. Sessions expire after 30 minutes of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API with `store: false`. The scan, project file and chat history stay on your device. AGC validates each proposal against the schema for that mode and saves only applied changes. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
 
 AGC remembers setup preferences and drafts by browser address. If AGC Local starts on another port because the usual one is busy, that address has its own settings.
 
@@ -340,6 +352,7 @@ The preview normally runs at [localhost:4173/agc/](http://localhost:4173/agc/). 
 | `src/prompt-language.js`, `src/prompt-intent.js`, `src/english-edits.js` | Command parsing and English phrasing |
 | `src/game-prompt.js`, `src/prompt-editor.js`, `src/pickup-rule.js` | Proposals, pickup rules, preview and history |
 | `src/missions.js`, `src/landmarks.js`, `src/landmark-edits.js` | Mission design, scan landmarks and local placement |
+| `src/scenery-intent.js`, `src/scenery.js`, `src/scenery-controls.js` | Object requests, local placement and editing |
 | `src/inspector.js` | AI Prompt, advanced tools and keyboard focus |
 | `scripts/mac/`, `scripts/build-mac.mjs` | Universal Mac launcher, embedded Node.js and release verification |
 | `src/local-preview.js` | One-request confirmation between the hosted editor and AGC Local |
@@ -366,7 +379,7 @@ Check your own scan and devices separately. Generated fixtures cover a limited s
 
 ## Limits
 
-AGC is a prototype for collection games and interactive scans. Prompts edit supported objects and rules. Custom scripts and generated 3D models are outside its scope.
+AGC is a prototype for collection games and interactive scans. Prompts edit supported objects and rules. Custom scenery uses a limited set of 3D shapes. AGC accepts no scripts or external assets in a design.
 
 | Resource | Limit |
 | --- | --- |
@@ -375,6 +388,7 @@ AGC is a prototype for collection games and interactive scans. Prompts edit supp
 | Walk input | Up to 100,000 triangles, with additional density, region and spawn checks |
 | Generated route | 1–5 pickups and a return goal |
 | Enemies | Up to four additions per prompt and eight total |
+| Decorations | Up to 8 per prompt and 48 per scene, with 1–16 shapes per custom design |
 | Project settings | Up to 2 MiB in the `.agc` file |
 | Standalone game | Scans up to 16 MiB fit in one HTML file. Larger scans ship alongside it. |
 

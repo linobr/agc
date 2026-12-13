@@ -47,3 +47,49 @@ export function validMission(plan) {
     missionTriggers.includes(e.trigger) && Number.isInteger(e.pickup) &&
     (e.trigger === 'always' ? e.pickup === 0 : e.pickup >= 1 && e.pickup <= items.length));
 }
+
+export const sceneryKinds = ['tree', 'rock', 'bush', 'flower', 'bench', 'table', 'chair', 'lamp',
+  'crate', 'barrel', 'fence', 'sign', 'tent', 'house', 'car', 'mushroom', 'custom'];
+export const sceneryShapes = ['box', 'sphere', 'cylinder', 'cone'];
+export const sceneryPlacements = ['auto', 'spawn', 'goal', 'bridge', 'left', 'right'];
+export const sceneryColors = {
+  red: '#ff0000', blue: '#0000ff', green: '#008000', yellow: '#ffff00', orange: '#ffa500',
+  purple: '#800080', pink: '#ffc0cb', black: '#000000', white: '#ffffff', brown: '#a52a2a',
+  gray: '#808080', cyan: '#00ffff', gold: '#ffd700', silver: '#c0c0c0',
+};
+export const sceneryHelp = 'Ask for up to 8 scenery objects, such as “Add two trees near the bridge” or “Build a small lighthouse”. Try a simpler design for custom objects.';
+
+const hexColor = value => typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
+const boundedArray = (values, max) => Array.isArray(values) && values.length <= max &&
+  Object.keys(values).length === values.length;
+
+// Designs are inert, local geometry. Treat the model response, persisted
+// projects and messages from a different window as untrusted input.
+export function validSceneryPlan(plan) {
+  if (!hasFields(plan, ['groups']) || !boundedArray(plan.groups, 8) || !plan.groups.length) return false;
+  let total = 0, partCount = 0;
+  for (const group of plan.groups) {
+    if (!hasFields(group, ['kind', 'count', 'scale', 'color', 'placement', 'parts'])) return false;
+    const { kind, count, scale, color, placement, parts } = group;
+    if (!sceneryKinds.includes(kind) || !Number.isInteger(count) || count < 1 ||
+        !Number.isFinite(scale) || scale < .5 || scale > 2 || (color !== null && !hexColor(color)) ||
+        !sceneryPlacements.includes(placement) || !boundedArray(parts, 16)) return false;
+    total += count;
+    partCount += parts.length;
+    if (total > 8 || partCount > 32 || (kind === 'custom') !== (parts.length > 0)) return false;
+    let floor = Infinity;
+    for (const part of parts) {
+      if (!hasFields(part, ['shape', 'color', 'x', 'y', 'z', 'width', 'height', 'depth'])) return false;
+      const { shape, color, x, y, z, width, height, depth } = part;
+      if (!sceneryShapes.includes(shape) || !hexColor(color) ||
+          ![x, y, z, width, height, depth].every(Number.isFinite) ||
+          width <= 0 || height <= 0 || depth <= 0 ||
+          Math.abs(x) + width / 2 > 2 || Math.abs(z) + depth / 2 > 2 ||
+          y < 0 || y + height / 2 > 4) return false;
+      floor = Math.min(floor, y - height / 2);
+    }
+    // Allow a centimetre of rounding at the base, never a floating group.
+    if (kind === 'custom' && Math.abs(floor) > .01 + 1e-9) return false;
+  }
+  return true;
+}

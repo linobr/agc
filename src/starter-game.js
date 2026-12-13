@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { GameSession } from './gameplay.js';
-import { routeGap } from './enemies.js';
+import { routeGap, sceneryHitsRoute, sceneryHitsObject } from './scenery-clearance.js';
 import { WalkPlayer } from './walk.js';
 import { directions, nextDirection, samePoint } from './route-guidance.js';
 
@@ -147,11 +147,15 @@ export function matchesRoute(route, spawn, definitions) {
   return pickups.length === gems.length;
 }
 
-export function createStarterGame(walk, count = 1, previous = null) {
+export function createStarterGame(walk, count = 1, previous = null, scenery = previous?.scenery ?? []) {
   if (!Number.isInteger(count) || count < 1 || count > 5) return null;
   if (!walk?.spawn?.isVector3 || !walk.validateSpawn || !walk.support || !walk.nearby || !walk.clear) return null;
   const { valid, regionId } = walk.validateSpawn(walk.spawn);
   if (!valid) return null;
+  if (scenery.length) {
+    const [goal] = makeObjects(walk.spawn, []);
+    if (scenery.some(item => sceneryHitsObject(item, goal))) return null;
+  }
 
   // Bound search, physics and candidate density separately. Never return an
   // unverified partial game when the requested number of gems does not fit.
@@ -190,6 +194,10 @@ export function createStarterGame(walk, count = 1, previous = null) {
       if (--budget.edges < 0 || budget.attempts <= 0 || budget.contacts <= 0) return null;
       const point = advance(walk, regionId, last, step);
       if (!point) continue;
+      if (scenery.length) {
+        const leg = [last.toArray(), point.toArray()];
+        if (scenery.some(item => sceneryHitsRoute(item, leg))) continue;
+      }
       // A clear pickup beyond an immovable guard need not have a clear path.
       if (!required && guards.some(({ position: [x, y, z] }) =>
         y >= point.y - 0.6 && y <= point.y + 2.4 && routeGap(x, z, [last.toArray(), point.toArray()]) < 0.8)) continue;
@@ -205,6 +213,7 @@ export function createStarterGame(walk, count = 1, previous = null) {
         const definitions = makeObjects(walk.spawn, gems);
         const route = roundTrip(path, gems);
         if (definitions.every(o => o.position.every(n => Math.abs(n) <= 1e6)) &&
+            !scenery.some(item => sceneryHitsRoute(item, route) || definitions.some(o => sceneryHitsObject(item, o))) &&
             canPlay(walk, regionId, definitions, route, budget, allowTurns)) {
           return { definitions, hint: initialHint(route, count), route };
         }

@@ -57,7 +57,7 @@ const rule = action => ({ event: 'collected', action });
 export function designMission(plan, state) {
   if (!validMission(plan)) throw new Error(missionHelp);
   const { walk } = state;
-  const game = createStarterGame(walk, plan.items.length);
+  const game = createStarterGame(walk, plan.items.length, null, state.scenery);
   if (!game) throw new Error('No verified round trip for that many items. Try fewer pickups or move the start.');
   const { definitions, route } = game;
   const pickups = definitions.filter(o => o.type === 'collectible');
@@ -69,7 +69,7 @@ export function designMission(plan, state) {
       name + ' ' + plan.items.slice(0, i + 1).filter(item => item === shape).length;
     pickup.rules.push(rule({ type: 'completeObjective', objective: pickup.name }));
   }
-  if (plan.checkpoint) definitions.push(createCheckpoint({ walk, definitions, route }).object);
+  if (plan.checkpoint) definitions.push(createCheckpoint({ walk, definitions, route, scenery: state.scenery }).object);
   const notices = pickups.map(() => []);
   const replace = state.definitions.length > 0;
   const summary = [replace ? 'Replace the current game and its rules.' : 'Create a mission.',
@@ -77,7 +77,7 @@ export function designMission(plan, state) {
     plan.seconds ? plan.seconds + ' seconds.' : 'No timer.'];
   if (plan.checkpoint) summary.push('Checkpoint on the route.');
   for (const [index, e] of plan.enemies.entries()) {
-    const position = findEnemyPosition(walk, definitions, route);
+    const position = findEnemyPosition(walk, definitions, route, state.scenery, e.behavior);
     if (!position) throw new Error('No clear position for every enemy. Try fewer enemies or move the start.');
     const enemy = createEnemy(position, e.behavior, speeds[e.pace], e.behavior === 'chase' ? 5 : 1.5);
     enemy.name = roleNames[e.behavior] + ' ' + (index + 1);

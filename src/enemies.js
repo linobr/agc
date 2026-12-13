@@ -1,4 +1,6 @@
 import { MathUtils, Ray, Vector3 } from 'three';
+import { routeGap, sceneryHitsObject } from './scenery-clearance.js';
+export { routeGap };
 
 export const ENEMY_SIZE = Object.freeze([0.7, 1.2, 0.7]);
 const halfWidth = ENEMY_SIZE[0] / 2, halfHeight = ENEMY_SIZE[1] / 2;
@@ -108,19 +110,7 @@ export function enemyTouches(center, player, walk) {
   return true;
 }
 
-// Clearance from the path in the XZ plane, including bends between gems.
-export function routeGap(x, z, route) {
-  let gap = Infinity;
-  for (let i = 1; i < route.length; i++) {
-    const [ax, , az] = route[i - 1];
-    const dx = route[i][0] - ax, dz = route[i][2] - az;
-    const t = MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-    gap = Math.min(gap, Math.hypot(x - ax - t * dx, z - az - t * dz));
-  }
-  return gap;
-}
-
-export function findEnemyPosition(walk, definitions = [], route = null) {
+export function findEnemyPosition(walk, definitions = [], route = null, scenery = [], behavior = 'patrol') {
   if (!walk?.spawn || !walk.validateSpawn || !walk.support || !walk.clear || !walk.nearby) return null;
   const { spawn } = walk;
   const start = walk.validateSpawn(spawn);
@@ -176,6 +166,10 @@ export function findEnemyPosition(walk, definitions = [], route = null) {
         const center = foot.clone();
         center.y += halfHeight;
         if (!onGround(center, walk) || Math.abs(center.y) > 1e6) break;
+        if (scenery.length) {
+          const candidate = { position: center.toArray(), size: ENEMY_SIZE, behavior, radius: 1.5, axis: 'x' };
+          if (scenery.some(item => sceneryHitsObject(item, candidate))) break;
+        }
         if (region === start.regionId) return center.toArray();
         fallback ??= center.toArray();
       }

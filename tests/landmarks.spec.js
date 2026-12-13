@@ -67,6 +67,7 @@ test('GLB import keeps the mesh label under a different node name and places a l
   // label is the only place in this GLB that identifies the bridge.
   await page.setInputFiles('#fileInput', labelledBridge('Surface_01'));
   const places = page.locator('#promptPanel #landmarkPlace');
+  await page.locator('#landmarkTools summary').click();
   await expect(places).toBeVisible();
   await expect(places.locator('option[value="1"]')).toContainText('North Footbridge 2');
   await places.selectOption('1');

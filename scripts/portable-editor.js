@@ -34,9 +34,14 @@ apply each one before moving on to the next. German commands also work.
 Choose Game Test. Walk forward with W to collect both stars and the coin,
 then return to the start with S. Press Space to jump or Esc to edit again.
 
-Try AI Prompt > Design a mission > Moonlight escape. Preview and apply the
+Try AI Prompt > Mission > Moonlight escape. Preview and apply the
 mission. The star wakes a chaser. Collect the chest and run back to the goal.
 All three example missions work without an API key.
+
+In AI Prompt > Objects, try "Add two trees and a bench" for free. Use OpenAI
+for custom shapes like "Build a windmill with red blades". You can move, turn
+or resize these decorations. They do not block players. Save the project and
+keep the original GLB with it. Projects with decorations need a v9 reader.
 
 OpenAI is optional. Only enter your own key in the local AI settings. Using
 OpenAI previews can cost API credits. Keep key files outside this folder.

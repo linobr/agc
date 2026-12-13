@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { sceneryNotes } from './scenery-review.js';
 import { GameSession } from './gameplay.js';
 import { enemyTouches } from './enemies.js';
 
@@ -248,7 +249,7 @@ function timeLimitProblem(graph, spawn, seconds) {
 // Treat rules as possible, even if a wall or another action may prevent them
 // from firing. This can prove a game has no configured way to finish, but
 // cannot prove that a player can actually reach its gameplay objects.
-export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpawn, walkData, timeLimit = 0 }) {
+export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpawn, walkData, timeLimit = 0, scenery = [], route }) {
   const byId = new Map(definitions.map(object => [object.id, object]));
   const writes = new Map(definitions.map(o => [o, finalWrites(o)]));
   const pickups = definitions.filter(o => o.type === 'collectible');
@@ -340,5 +341,6 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
       if (required.has(object)) notes.push({ objectId: object.id, message: `“${object.name}”: ${warning}` });
     }
   }
+  notes.push(...sceneryNotes(scenery, definitions, walkData, route));
   return { blockers, notes };
 }

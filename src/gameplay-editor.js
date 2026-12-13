@@ -1,3 +1,4 @@
+import { sceneryHitsObject } from './scenery-clearance.js';
 import * as THREE from 'three';
 import { ACTION_TYPES, COLLECTIBLE_SHAPES, GAME_TYPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy } from './enemies.js';
@@ -12,11 +13,11 @@ const labels = { showMessage:'Show message', activate:'Activate object', deactiv
 const option = (value,text) => { const o=document.createElement('option'); o.value=value; o.textContent=text; return o; };
 
 export class GameplayEditor {
-  constructor(scene, { busy, select, position, walk, route, enemyPosition, notify, change }) {
+  constructor(scene, { busy, select, position, walk, route, scenery, enemyPosition, notify, change }) {
     this.previewGroup = new THREE.Group(); scene.add(this.previewGroup);
     this.group=new THREE.Group(); scene.add(this.group); this.definitions=[]; this.nodes=new Map(); this.selectedId=null;
     this.busy=busy; this.onSelect=select; this.position=position; this.notify=notify; this.onChange=change;
-    this.enemyPosition=enemyPosition; this.walk=walk; this.route=route;
+    this.enemyPosition=enemyPosition; this.walk=walk; this.route=route; this.scenery=scenery;
     for (const type of GAME_TYPES) $(`add${type[0].toUpperCase()+type.slice(1)}`).onclick=()=>this.add(type);
     const appearance = $('collectibleShape');
     appearance.replaceChildren(option('gem', 'Gold gem'),
@@ -51,16 +52,17 @@ export class GameplayEditor {
     if(this.busy()) return;
     if(this.definitions.length>=GAME_LIMITS.objects) return this.notify('Maximum 100 gameplay objects.');
     let base=this.position();
+    const scenery = this.scenery?.() || [];
     const hasCollectibles = this.definitions.some(o => o.type === 'collectible');
     // Use a verified destination for a first goal or first pickup. A goal added
     // after pickups becomes a return goal. Never move an existing object.
     if ((type === 'goal' && !this.definitions.length) || (type === 'collectible' && !hasCollectibles)) {
-      const route = createStarterGame(this.walk?.())?.route;
+      const route = createStarterGame(this.walk?.(), 1, null, scenery)?.route;
       if (route) base = new THREE.Vector3().fromArray(route[(route.length - 1) / 2]);
     }
     let o;
     if (type === 'checkpoint') {
-      try { o = createCheckpoint({ walk: this.walk(), definitions: this.definitions, route: this.route?.() }).object; }
+      try { o = createCheckpoint({ walk: this.walk(), definitions: this.definitions, route: this.route?.(), scenery }).object; }
       catch (error) { return this.notify(error.message); }
     } else if (type === 'enemy') {
       const count = this.definitions.filter(o => o.type === 'enemy').length;
@@ -72,6 +74,8 @@ export class GameplayEditor {
     } else o={id:THREE.MathUtils.generateUUID(),name:availableName(this.definitions,type[0].toUpperCase()+type.slice(1),this.definitions.length+1),type,
       position:[base.x,base.y+(type==='collectible'?.7:1),base.z],size:type==='collectible'?[.5,.5,.5]:[2,2,2],enabled:true,rules:[],
       ...(type==='goal'?{requireAll:hasCollectibles}:{})};
+    if (type !== 'trigger' && scenery.some(item => sceneryHitsObject(item, o)))
+      return this.notify('Scenery occupies this spot. Move the scenery or choose a different start.');
     this.definitions.push(o); this.createNode(o); this.select(o.id); this.onChange();
   }
   makeNode(o) {

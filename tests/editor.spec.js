@@ -13,7 +13,7 @@ test("import scan, edit transform and verify collider alignment", async ({
   await page.screenshot({ path: test.info().outputPath("start.png") });
   await page.locator("#fileInput").setInputFiles(palm);
   await expect(page.locator("#emptyState")).toBeHidden({ timeout: 60000 });
-  await expect(page.locator("#meshStats")).toContainText("meshes");
+  await expect(page.locator("#meshStats")).toHaveText("1 mesh");
   await expect(page.locator("#collisionDimensions")).not.toHaveText(
     "No collider yet",
   );

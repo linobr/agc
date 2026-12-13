@@ -18,6 +18,7 @@ import { gameGuidance } from './route-guidance.js';
 import { findEnemyPosition } from './enemies.js';
 import { initGameAudio } from './game-audio.js';
 import { initDrafts } from './drafts.js';
+import { createSceneryLayer, sceneryName } from './scenery-layer.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { detectLandmarks } from './landmarks.js';
 import { containsKey } from './prompt-plan.mjs';
@@ -161,13 +162,15 @@ const preview = offlineGame ? null : islandPreview(renderer, $('islandPreview'),
   if (!response.ok) throw new Error('Preview unavailable');
   return decodeGLB(await response.arrayBuffer());
 });
+const sceneryLayer = createSceneryLayer(scene, cleanNode);
 const gameplayEditor = new GameplayEditor(scene, {
   busy: () => !!walkPlayer || testMode || !$("loadingOverlay").hidden,
   select: () => select(null, true),
   walk: () => walkData,
+  scenery: () => sceneryLayer.items,
   route: () => gameRoute,
   position: () => walkData?.spawn || new THREE.Vector3(0,0,0),
-  enemyPosition: () => findEnemyPosition(walkData, gameplayEditor.definitions, gameRoute),
+  enemyPosition: () => findEnemyPosition(walkData, gameplayEditor.definitions, gameRoute, sceneryLayer.items),
   notify,
   change: updateStats,
 });
@@ -175,6 +178,7 @@ const showPanel = initInspector({
   endTest: resetTest,
   openExample,
   onNavigate(id) {
+    prompts?.navigate(id === 'promptPanel');
     if (id !== 'walkPanel' && spawnMode) setSpawnMode(false);
     if (id !== 'scanPanel' && scanEditor.preview) {
       scanEditor.cancelPreview();
@@ -184,20 +188,40 @@ const showPanel = initInspector({
 });
 const prompts = offlineGame ? null : initPromptEditor({
   openingProject: () => !!pendingProject,
+  notify,
+  showTool,
+  highlight(id) {
+    if (id) {
+      if (selected || gameplayEditor.selected) select(null);
+      if (tool !== 'select') setTool('select');
+    }
+    sceneryLayer.highlight(id);
+    $('focusBtn').disabled = !!walkPlayer || (!selected && !id);
+    if (!selected) $('selectionLabel').textContent = 'No object selected';
+    for (const chip of $('objectList').querySelectorAll('[data-scenery]')) {
+      chip.classList.toggle('selected', chip.dataset.scenery === id);
+      if (chip.dataset.scenery === id) $('selectionLabel').textContent = chip.textContent;
+    }
+  },
   reveal: () => showPanel('promptPanel', false),
   display: proposal => {
     renderLighting(proposal?.presentation || presentation);
     gameplayEditor.showPreview(proposal?.definitions ? proposal : null);
+    sceneryLayer.preview(proposal?.additions);
   },
   busy: () => gameplayEditor.busy() || !!pendingProject,
-  read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, route: gameRoute, starter, presentation,
+  read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
     timeLimit: Number($('gameMode').value) }),
   write: state => {
+    if (state.scenery) {
+      sceneryLayer.load(state.scenery);
+      updateStats();
+    }
     if (state.presentation) {
       applyPresentation(state.presentation);
       drafts?.schedule();
-      if (!state.definitions) return;
     }
+    if (!state.definitions) return;
     setSpawnMode(false);
     if (state.timeLimit !== undefined) setTimeLimit(state.timeLimit);
     starter = state.starter || null;
@@ -272,16 +296,19 @@ function notify(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
 }
-function setTool(next) {
-  if (walkPlayer || testMode) return;
-  setSpawnMode(false);
-  tool = next;
+function showTool(next) {
   document
     .querySelectorAll(".rail-tool[data-tool]")
     .forEach((b) => {
       b.classList.toggle("active", b.dataset.tool === next);
       b.setAttribute("aria-pressed", String(b.dataset.tool === next));
     });
+}
+function setTool(next) {
+  if (walkPlayer || testMode) return;
+  setSpawnMode(false);
+  tool = next;
+  showTool(next);
   transform.setMode(
     next === "translate" ? "translate" : next === "rotate" ? "rotate" : "scale",
   );
@@ -301,9 +328,9 @@ function cleanNode(node) {
   });
 }
 function updateStats() {
-  $("objectCount").textContent = objects.length;
-  $("meshStats").textContent =
-    `${objects.reduce((n, o) => n + o.meshes, 0)} meshes`;
+  $("objectCount").textContent = objects.length + sceneryLayer.items.length;
+  const meshes = objects.reduce((n, o) => n + o.meshes, sceneryLayer.items.length);
+  $("meshStats").textContent = meshes + (meshes === 1 ? ' mesh' : ' meshes');
   $("projectName").textContent =
     objects.length === 1
       ? objects[0].name
@@ -558,7 +585,7 @@ async function importFile(file) {
   catch (error) { projectMessage(error.message); notify(error.message); return; }
   const replacing = objects.some(o => o.kind === 'model');
   const canKeep = replacing && !offlineGame &&
-    (gameplayEditor.definitions.length > 0 || objects.some(o => o.kind === 'primitive'));
+    (gameplayEditor.definitions.length > 0 || sceneryLayer.items.length || objects.some(o => o.kind === 'primitive'));
   const choice = canKeep ? await chooseReplacement() : replacing ? 'fresh' : 'keep';
   if (choice !== 'fresh' && choice !== 'keep') return;
   scanEditor.cancelPreview();
@@ -605,7 +632,7 @@ async function importFile(file) {
     // game objects and scans that already have a usable start retain their size.
     const fitMessage = !offlineGame && !walkData?.spawn && canFitMap(entry) ? fitMap(entry, true) : '';
     showPanel('promptPanel', false);
-    if (objects.length === 1 && !gameplayEditor.definitions.length) drafts?.beginScene();
+    if (objects.length === 1 && !gameplayEditor.definitions.length && !sceneryLayer.items.length) drafts?.beginScene();
     else drafts?.beginEditedScene();
     const reminder = entry.exportScanFile
       ? "Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
@@ -641,7 +668,8 @@ function addPrimitive() {
 function projectData() {
   const timeLimit = Number($('gameMode').value);
   return {
-    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute, presentation, timeLimit),
+    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute, presentation, timeLimit, sceneryLayer.items),
+    ...(sceneryLayer.items.length && { scenery: structuredClone(sceneryLayer.items) }),
     ...(timeLimit ? { timeLimit } : {}),
     ...(gameRoute ? { route: gameRoute } : {}),
     presentation: { ...presentation },
@@ -745,7 +773,7 @@ async function exportPlayable() {
     const model = objects.find(entry => entry.kind === "model");
     const { blockers } = inspectGameReadiness(gameplayEditor.definitions, {
       hasScan: Boolean(model), hasWalkData: Boolean(walkData), hasSpawn: Boolean(walkData?.spawn),
-      walkData, timeLimit: Number($('gameMode').value),
+      walkData, scenery: sceneryLayer.items, route: gameRoute, timeLimit: Number($('gameMode').value),
     });
     if (blockers.length) throw new Error(blockers[0]);
     const scan = model.exportScanBytes || model.exportScanFile;
@@ -937,6 +965,7 @@ async function applyProject(project, {
   mapFit = null;
   prompts?.reset(!!modelRoot && !objects.some(o => o.kind === 'model'));
   for (const entry of [...objects]) removeEntry(entry);
+  sceneryLayer.load(project.scenery || []);
   setTimeLimit(project.timeLimit);
   gameplayEditor.load(project.gameplay);
   collidersVisible = !offlineGame && project.editor.collidersVisible;
@@ -988,6 +1017,7 @@ async function applyProject(project, {
   return true;
 }
 function select(entry, keepGameplay = false) {
+  if (entry || keepGameplay) prompts?.controls.clear();
   if (!keepGameplay) gameplayEditor.select(null, false);
   selected = entry;
   transform.detach();
@@ -1034,10 +1064,20 @@ function renderObjectList() {
     b.onclick = () => select(o);
     list.append(b);
   }
+  sceneryLayer.items.forEach((item, index) => {
+    const button = document.createElement('button');
+    button.className = 'object-chip scenery-chip';
+    button.classList.toggle('selected', prompts?.controls.activeId === item.id);
+    button.dataset.scenery = item.id;
+    button.textContent = sceneryName(item, index);
+    button.onclick = () => prompts?.selectObject(item.id);
+    list.append(button);
+  });
 }
 function focus(entry = selected) {
-  if (!entry) return;
-  const b = boundsFor(entry.root),
+  const root = entry?.root || sceneryLayer.rootFor(prompts?.controls.activeId);
+  if (!root) return;
+  const b = boundsFor(root),
     size = Math.max(...b.size.toArray());
   orbit.target.copy(b.center);
   const d = Math.max(size * 1.9, 2.8);
@@ -1290,93 +1330,75 @@ function canvasPointer(e) {
   );
   raycaster.setFromCamera(pointer, camera);
 }
+// OrbitControls shares the canvas with selection and placement. Only a
+// completed tap can edit the scene. A drag, pinch or cancellation cannot.
+let tap = null;
 function onPointerDown(e) {
-  if (walkPlayer) return;
-  if (spawnMode && e.button === 0) {
-    canvasPointer(e);
-    const hit = raycaster.intersectObjects(objects.map(o=>o.root),true)[0];
+  tap = null;
+  if (walkPlayer || e.button !== 0 || !e.isPrimary || transform.dragging) return;
+  if (!testMode) {
+    tap = { id:e.pointerId, x:e.clientX, y:e.clientY, walk:walkData,
+      moving:prompts?.controls.moving, spawn:spawnMode };
+    return;
+  }
+  canvasPointer(e);
+  // Drag only the visible body under the cursor, regardless of list order.
+  const entry = entryAt(scanHit());
+  if (entry?.body && entry.body.mass > 0) {
+    dragging = entry;
+    entry.body.type = CANNON.Body.KINEMATIC;
+    entry.body.mass = 0;
+    entry.body.updateMassProperties();
+    dragPlane.constant = -entry.body.position.y;
+    raycaster.ray.intersectPlane(dragPlane, planeHit);
+    dragOffset
+      .set(
+        entry.body.position.x,
+        entry.body.position.y,
+        entry.body.position.z,
+      )
+      .sub(planeHit);
+    orbit.enabled = false;
+    canvas.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  }
+}
+function scanHit() {
+  return raycaster.intersectObjects(objects.map(o => o.root), true)[0];
+}
+function entryAt(hit) {
+  let root = hit?.object;
+  while (root && root.parent !== scene) root = root.parent;
+  return objects.find(o => o.root === root) || null;
+}
+function editorTap(e) {
+  canvasPointer(e);
+  const hit = scanHit();
+  if (prompts?.controls.moving) return prompts.controls.place(hit?.point);
+  if (spawnMode) {
     if (hit) { setManualSpawn(hit.point.clone().add(new THREE.Vector3(0,0.04,0)).toArray()); setSpawnMode(false); }
     return;
   }
-  if (e.button !== 0) return;
-  canvasPointer(e);
-  if (!testMode && !transform.dragging) {
-    const gameHit = gameplayEditor.pick(raycaster);
-    const scanHit = raycaster.intersectObjects(objects.map(o=>o.root),true)[0];
-    if (gameHit && (!scanHit || gameHit.distance <= scanHit.distance)) {
-      gameplayEditor.select(gameHit.id);
-      showPanel('gamePanel');
-      return;
-    }
-  }
-  if (testMode) {
-    const hits = raycaster.intersectObjects(
-      objects.map((o) => o.root),
-      true,
-    );
-    const entry = objects.find((o) =>
-      hits.some(
-        (h) => o.root === h.object || o.root.getObjectById(h.object.id),
-      ),
-    );
-    if (entry?.body && entry.body.mass > 0) {
-      dragging = entry;
-      entry.body.type = CANNON.Body.KINEMATIC;
-      entry.body.mass = 0;
-      entry.body.updateMassProperties();
-      dragPlane.constant = -entry.body.position.y;
-      raycaster.ray.intersectPlane(dragPlane, planeHit);
-      dragOffset
-        .set(
-          entry.body.position.x,
-          entry.body.position.y,
-          entry.body.position.z,
-        )
-        .sub(planeHit);
-      orbit.enabled = false;
-      canvas.setPointerCapture(e.pointerId);
-      e.preventDefault();
-    }
+  const gameHit = gameplayEditor.pick(raycaster);
+  const item = sceneryLayer.pick(raycaster);
+  if (item && (!hit || item.distance <= hit.distance) && (!gameHit || item.distance < gameHit.distance)) {
+    prompts?.selectObject(item.id);
     return;
   }
-  if (tool === "select") {
-    const hits = raycaster.intersectObjects(
-      objects.map((o) => o.root),
-      true,
-    );
-    const hit = hits[0];
-    select(
-      hit
-        ? objects.find((o) => {
-            let n = hit.object;
-            while (n && n !== o.root) n = n.parent;
-            return n === o.root;
-          })
-        : null,
-    );
+  if (gameHit && (!hit || gameHit.distance <= hit.distance)) {
+    gameplayEditor.select(gameHit.id);
+    showPanel('gamePanel');
     return;
   }
-  if (!transform.dragging) {
-    const hits = raycaster.intersectObjects(
-      objects.map((o) => o.root),
-      true,
-    );
-    if (hits.length) {
-      const hit = hits[0];
-      const entry = objects.find((o) => {
-        let n = hit.object;
-        while (n && n !== o.root) n = n.parent;
-        return n === o.root;
-      });
-      select(entry);
-      if (entry) {
-        transform.setMode(tool);
-        transform.attach(entry.root);
-      }
-    }
-  }
+  if (!hit && tool !== 'select') return;
+  prompts?.controls.clear();
+  select(entryAt(hit));
+}
+function movedAway(e) {
+  return Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > (e.pointerType === 'touch' ? 9 : 5);
 }
 function onPointerMove(e) {
+  if (tap?.id === e.pointerId && movedAway(e)) tap = null;
   if (!dragging) return;
   canvasPointer(e);
   if (raycaster.ray.intersectPlane(dragPlane, planeHit)) {
@@ -1386,7 +1408,12 @@ function onPointerMove(e) {
     dragging.body.angularVelocity.setZero();
   }
 }
-function onPointerUp() {
+function onPointerUp(e) {
+  const pick = tap?.id === e.pointerId && e.type === 'pointerup' && !movedAway(e) &&
+    !walkPlayer && !testMode && !transform.dragging && walkData === tap.walk &&
+    tap.moving === prompts?.controls.moving && tap.spawn === spawnMode;
+  tap = null;
+  if (pick) editorTap(e);
   if (!dragging) return;
   dragging.body.type = CANNON.Body.DYNAMIC;
   dragging.body.mass = 1;
@@ -1399,6 +1426,9 @@ canvas.addEventListener("pointerdown", onPointerDown);
 canvas.addEventListener("pointermove", onPointerMove);
 canvas.addEventListener("pointerup", onPointerUp);
 canvas.addEventListener("pointercancel", onPointerUp);
+canvas.addEventListener("lostpointercapture", e => {
+  if (tap?.id === e.pointerId) tap = null;
+});
 function signature() {
   return JSON.stringify(objects.map(e => [e.id, ...e.root.position.toArray(), ...e.root.quaternion.toArray(), ...e.root.scale.toArray()]));
 }
@@ -1415,7 +1445,6 @@ function setGameRoute(route) {
 }
 
 function updateGuide(blockers, notes) {
-  if (gameRoute && routeKey !== routeFingerprint()) setGameRoute(null);
   const model = objects.find(entry => entry.kind === 'model');
   const hasScan = Boolean(model);
   const empty = !objects.length && !gameplayEditor.definitions.length;
@@ -1423,9 +1452,13 @@ function updateGuide(blockers, notes) {
   const hasRules = gameplayEditor.definitions.length > 0;
   const title = $('playState');
   const ready = !blockers.length && !notes.length;
+  const issue = notes.find(note => note.sceneryId);
+  $('sceneryNotice').hidden = !issue || playing || !!offlineGame;
+  $('sceneryIssue').textContent = issue?.message || '';
+  $('fixScenery').onclick = issue ? () => prompts?.selectObject(issue.sceneryId, true) : null;
   title.textContent = !hasScan ? 'No scan' : !walkData?.spawn ? 'Check spawn' :
-    !hasRules ? 'Walk ready' : ready ? 'Ready to play' : 'Review game';
-  title.dataset.ready = String(ready || (!hasRules && !!walkData?.spawn));
+    issue ? 'Review objects' : !hasRules ? 'Walk ready' : ready ? 'Ready to play' : 'Review game';
+  title.dataset.ready = String(!issue && (ready || (!hasRules && !!walkData?.spawn)));
   $('gameBtn').disabled = playing || !hasScan || !hasRules;
   $('testBtn').disabled = !!walkPlayer || !objects.length;
   $('gameModeRow').hidden = !hasScan || (!hasRules && $('gameMode').value === '0') || playing;
@@ -1461,7 +1494,7 @@ function updateGuide(blockers, notes) {
   if (mapFit && (mapFit.model !== model || mapFit.signature !== signature())) mapFit = null;
   const canFit = canFitMap(model);
   $('fitScanBtn').hidden = !canFit;
-  $('undoFitBtn').hidden = hasRules || !mapFit;
+  $('undoFitBtn').hidden = hasRules || !mapFit || !!sceneryLayer.items.length;
   if (canFit) $('fitScanBtn').textContent = 'Fit scan to 40 m';
   if (starter && (!hasScan || starter.snapshot !== JSON.stringify(gameplayEditor.definitions))) starter = null;
   if (starter && walkData?.spawn && !walkData.spawn.equals(starter.spawn)) starter.hint = '';
@@ -1496,10 +1529,13 @@ function updateGuide(blockers, notes) {
       (gameRoute && starter?.hint) || 'Start Game Test to try your route. Save Project keeps your edits.';
   }
   if ($('stepHint').textContent !== hint) $('stepHint').textContent = hint;
+  // Keep actual actions and repairs visible without repeating the Play button.
+  const onlySceneryNotes = !blockers.length && notes.every(note => note.sceneryId);
+  if (hasRules && onlySceneryNotes && !starter && !canFit && !needsStart) $('nextStep').hidden = true;
 }
 
 function canFitMap(model) {
-  if (!model || mapFit || objects.length !== 1 || gameplayEditor.definitions.length) return false;
+  if (!model || mapFit || objects.length !== 1 || gameplayEditor.definitions.length || sceneryLayer.items.length) return false;
   const width = Math.max(Math.abs(model.overlay.scale.x), Math.abs(model.overlay.scale.z));
   return width > 0 && width < 4;
 }
@@ -1565,7 +1601,7 @@ $('starterBtn').onclick = () => {
   invalidateWalk();
   if (!walkData?.spawn) return;
   const count = Number($('starterCount').value);
-  const result = createStarterGame(walkData, count);
+  const result = createStarterGame(walkData, count, null, sceneryLayer.items);
   if (!result) {
     $('stepHint').textContent = count === 1 ? 'No clear 2.25 m route. Move the spawn to an open area or place objects manually.' :
       'No verified round trip for this many gems. Try fewer gems or move the start to a more open area.';
@@ -1585,12 +1621,13 @@ $('undoStarterBtn').onclick = () => {
 };
 
 function updateGameReadiness() {
+  if (gameRoute && routeKey !== routeFingerprint()) setGameRoute(null);
   drafts?.schedule();
   const { blockers, notes } = inspectGameReadiness(gameplayEditor.definitions, {
     hasScan: objects.some(entry => entry.kind === 'model'),
     hasWalkData: Boolean(walkData),
     hasSpawn: Boolean(walkData?.spawn),
-    walkData, timeLimit: Number($('gameMode').value),
+    walkData, scenery: sceneryLayer.items, route: gameRoute, timeLimit: Number($('gameMode').value),
   });
   updateGuide(blockers, notes);
   const summary = $('gameReadinessSummary');
@@ -1603,13 +1640,14 @@ function updateGameReadiness() {
     item.textContent = message;
     return item;
   });
-  for (const { objectId, message } of notes) {
+  for (const { objectId, sceneryId, message } of notes) {
     const item = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = message;
     button.onclick = () => {
       if (gameplayEditor.busy()) return notify('Return to the editor to inspect the object.');
+      if (sceneryId) return prompts?.selectObject(sceneryId);
       const root = gameplayEditor.nodes.get(objectId);
       if (!root) return;
       gameplayEditor.select(objectId);
@@ -1779,7 +1817,9 @@ function stopWalk() {
   $("walkLabel").textContent = 'Walk Test'; $("walkRespawn").hidden = true; $("walkTelemetry").textContent = '';
   $("sceneStatus").textContent = 'EDITOR MODE';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = false;
-  select(selected, !!gameplayEditor.selected); setTool(tool);
+  if (!prompts?.controls.activeId) select(selected, !!gameplayEditor.selected);
+  else $('groundBtn').disabled = $('resetTransformBtn').disabled = true;
+  setTool(tool);
   if (returnFocus) returnFocus.focus({ preventScroll: true });
 }
 // A hidden tab and a modal can overlap. Resume only when both are gone.
@@ -2006,7 +2046,10 @@ loop();
 
 document
   .querySelectorAll(".rail-tool[data-tool]")
-  .forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
+  .forEach((button) => button.addEventListener('click', () => {
+    if (walkPlayer || testMode || pendingProject || !$('loadingOverlay').hidden) return;
+    if (!prompts?.controls.tool(button.dataset.tool)) setTool(button.dataset.tool);
+  }));
 document
   .querySelectorAll("[data-vector]")
   .forEach((i) => i.addEventListener("change", () => applyInput(i)));
@@ -2131,9 +2174,10 @@ if (offlineGame) {
 }
 window.addEventListener("keydown", (e) => {
   const key = sceneShortcut(e);
+  if (key === "escape" && prompts?.controls.moving) prompts.controls.stop();
   if (key === "escape" && spawnMode) setSpawnMode(false);
   if (key === "escape" && testMode) resetTest();
-  if (!walkPlayer && key === "f" && selected) focus();
+  if (!walkPlayer && key === "f") focus();
 });
 if (!offlineGame) {
   drafts = initDrafts({
@@ -2218,6 +2262,7 @@ if (import.meta.env.DEV)
   window.agcDebug = {
     scanEditor,
     get gameplay() { return { editor: gameplayEditor, session: gameSession }; },
+    scenery: sceneryLayer,
     get walk() { return { data: walkData, player: walkPlayer }; },
     get objects() {
       return objects;

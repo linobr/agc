@@ -7,7 +7,7 @@ import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { readPlayableData } from '../src/playable-export.js';
 import { MAX_PROJECT_BYTES } from '../src/project.js';
@@ -68,6 +68,10 @@ try {
   assert.equal(await page.locator('#previewPrompt').innerText(), 'Preview locally');
   await click('previewPrompt');
   await click('cancelPrompt');
+  await click('sceneryMode');
+  await page.fill('#gamePrompt', 'Add a red car');
+  await click('previewPrompt');
+  await click('applyPrompt');
   const outputs = [await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))];
   for (const id of ['exportBtn', 'exportPlayableBtn']) {
     const download = page.waitForEvent('download');
@@ -82,7 +86,11 @@ try {
     assert(embedded, 'Expected a playable payload');
     const { project, scan } = readPlayableData(embedded[1], MAX_PROJECT_BYTES);
     assert(project.length && scan.length, 'The example must contain both project and GLB');
-    outputs.push(html, new TextDecoder().decode(project), new TextDecoder().decode(scan));
+    const saved = new TextDecoder().decode(project);
+    assert.deepEqual(JSON.parse(saved), JSON.parse(outputs[1]));
+    assert.equal(JSON.parse(saved).version, 9);
+    assert.equal(JSON.parse(saved).scenery[0].kind, 'car');
+    outputs.push(html, saved, new TextDecoder().decode(scan));
   }
   for (const content of outputs)
     for (const secret of [key, token, prompt]) assert(!content.includes(secret), 'Unexpected session data in an export or browser storage');
@@ -155,8 +163,62 @@ try {
     const saved = await web.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.body.innerHTML]));
     for (const value of [key, session]) assert(!saved.includes(value), 'Unexpected session data in web editor');
     assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '11');
+    await web.click('#sceneryMode');
+    await web.getByRole('button', { name:'Windmill · AI' }).click();
+    const design = 'Build a windmill with red blades';
+    assert.equal(await web.inputValue('#gamePrompt'), design);
+    const opened = web.waitForEvent('popup');
+    await web.getByRole('button', { name:'Preview with OpenAI', exact:true }).click();
+    const confirm = await opened;
+    await confirm.waitForSelector('#aiKey:enabled');
+    assert.equal(await confirm.innerText('#aiReviewPrompt'), design);
+    assert.equal(localCalls.length, 3);
+    await confirm.fill('#aiKey', key);
+    await confirm.click('#aiEnable');
+    await web.click('#applyPrompt');
+    const second = localCalls[4].token;
+    assert.deepEqual(localCalls.slice(3), [{ key, single:true }, { token:second, prompt:design, scenery:true },
+      { token:second, disconnect:true }]);
+    assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '111');
+    // Reopen the saved project with the original scan before creating the
+    // offline player. The editor must not need another model response.
+    const saving = web.waitForEvent('download');
+    await web.click('#exportBtn');
+    const buffer = await readFile(await (await saving).path());
+    const snapshot = JSON.parse(buffer);
+    for (const secret of [key, session, second, design, brief])
+      assert(!buffer.includes(secret), 'Unexpected private data in saved project');
+    await web.reload();
+    await web.setInputFiles('#projectInput', { name:'windmill.agc', mimeType:'application/json', buffer });
+    await web.waitForSelector('#chooseProjectScan');
+    await web.setInputFiles('#projectScanInput', join(root, 'agc', 'examples', 'pine-island.glb'));
+    await web.waitForFunction(() => document.querySelector('#projectStatus').textContent.includes('Project opened'));
+    assert.equal(localCalls.length, 6);
+    const download = web.waitForEvent('download');
+    await web.click('#exportPlayableBtn');
+    const zip = await (await download).path();
+    const html = execFileSync('unzip', ['-p', zip, 'index.html'], { encoding:'utf8', maxBuffer:4*1024*1024 });
+    const data = html.match(/<script type="application\/json" id="agcOfflineGame">([^<]+)<\/script>/);
+    const project = new TextDecoder().decode(readPlayableData(data[1], MAX_PROJECT_BYTES).project);
+    const game = JSON.parse(project);
+    assert.deepEqual(game.scenery, snapshot.scenery);
+    assert.deepEqual(game.gameplay, snapshot.gameplay);
+    assert.equal(game.scenery[0].kind, 'custom');
+    assert.equal(game.scenery[0].parts.length, 4);
+    assert.equal(game.timeLimit, 45);
+    for (const secret of [key, session, second, design, brief])
+      assert(!project.includes(secret), 'Unexpected private data in exported game');
+    execFileSync('unzip', ['-q', zip, 'index.html', '-d', join(root, 'player')]);
     await context.close();
-    console.log('Hosted mission preview passed against the unpacked AGC Local server with a simulated response.');
+    const offline = await browser.newContext({ offline:true });
+    offline.on('weberror', e => errors.push(e.error().message));
+    const player = await offline.newPage();
+    await player.goto(pathToFileURL(join(root, 'player', 'index.html')).href);
+    await player.click('#offlineGamePlay');
+    await player.waitForFunction(() => document.querySelector('#gameHudCount').textContent.includes('0 / 2'));
+    assert.match(await player.innerText('#gameHudTime'), /s left/);
+    await offline.close();
+    console.log('Hosted mission and custom object previews passed with a simulated provider. Reopened project and started offline game.');
     if (url !== standard) console.log('Default port in use. Browser requests were routed to the isolated test server.');
   }
   assert.deepEqual(errors, []);

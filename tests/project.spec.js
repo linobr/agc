@@ -276,7 +276,7 @@ test("project versions 1–5 round-trip as v5 and cannot silently discard enemie
     expect(() => parseSaved({ ...legacy, gameplay: [enemy] })).toThrow("require version 6");
     expect(() => parseSaved({ ...legacy, route })).toThrow("require version 6");
   }
-  for (const version of ["6", 6.5, 9, null]) {
+  for (const version of ["6", 6.5, 10, null]) {
     expect(() => parseSaved({ ...project, version, route })).toThrow("Unsupported AGC project version");
   }
   expect(() => parseSaved({ ...project, version: 6 })).toThrow("requires an enemy or a route");

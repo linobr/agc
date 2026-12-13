@@ -1,16 +1,17 @@
-# AGC project format, versions 5–8
+# AGC project format, versions 5–9
 
 `.agc` files are UTF-8 JSON with `format: "agc-project"` and an integer `version`.
-The editor reads versions 1–8. It saves the first matching version in this table.
+The editor reads versions 1–9. It saves the first matching version in this table.
 
 | Version | Required feature |
 | --- | --- |
+| 9 | A scan and at least one decoration in `scenery` |
 | 8 | At least one checkpoint or a top-level `timeLimit` |
 | 7 | A non-default collectible shape or `moonlight` lighting |
 | 6 | An enemy or a route |
 | 5 | All other projects |
 
-Later versions support earlier features. Files declaring v6, v7 or v8 must use
+Later versions support earlier features. Files declaring v6 through v9 must use
 at least one feature introduced in that version.
 
 Versions 1–4 migrate to v5 in memory. Version 1 receives
@@ -18,7 +19,7 @@ the walk defaults below. Versions 1 and 2 receive an empty gameplay array. Versi
 receive Original mode, an empty cleanup recipe, and Studio presentation defaults. Version 4
 retains its crop, auto flag, offset, mode and lighting, adding the v5 defaults below.
 Unsupported versions are rejected. Unknown scene fields are ignored and omitted on export.
-Gameplay fields are strict. The settings limit is 2 MiB, with at most 500 scene objects
+Gameplay and scenery fields are strict. The settings limit is 2 MiB, with at most 500 scene objects
 and one model/scan.
 
 ## Fields
@@ -26,8 +27,9 @@ and one model/scan.
 | Field | Meaning |
 | --- | --- |
 | `gameplay[]` | Up to 100 declarative gameplay objects, separate from physical scene objects |
-| `route[]` | Optional in v6–v8. An ordered list of 2–128 player foot positions in world coordinates |
-| `timeLimit` | Optional in v8. Integer seconds from 10 through 600. Omit for Classic. |
+| `scenery[]` | Required in v9 and forbidden in v1–v8. Holds 1–48 decorative objects. |
+| `route[]` | Optional in v6–v9. An ordered list of 2–128 player foot positions in world coordinates |
+| `timeLimit` | Optional in v8–v9. Integer seconds from 10 through 600. Omit for Classic. |
 | `objects[]` | Ordered scene objects, including the scan and test primitives |
 | `objects[].id`, `name`, `kind` | Unique string ID, display name, `model` or `primitive` |
 | `objects[].transform` | Edited position, rotation and scale |
@@ -80,7 +82,7 @@ A minimal empty project:
 
 ## Walk state, validation and migration
 
-Versions 2–8 require the complete `walk` object. Invalid numeric types, missing
+Versions 2–9 require the complete `walk` object. Invalid numeric types, missing
 fields, out-of-range values or malformed spawn vectors are rejected before the
 current scene is replaced. Coordinates must be finite and each component within
 ±1,000,000. Manual mode requires a non-null position. Extra walk fields are ignored
@@ -108,9 +110,9 @@ performance measurements and debug visibility are derived/session data and are
 not stored. Opening a project recalculates these, so no large mesh payloads or
 private scan data are introduced into `.agc`.
 
-## Gameplay definitions (v3–v8)
+## Gameplay definitions (v3–v9)
 
-`gameplay` is required in v3–v8 and is an array of at most 100 objects. Versions 1 and 2
+`gameplay` is required in v3–v9 and is an array of at most 100 objects. Versions 1 and 2
 receive `gameplay: []`. The editor checks feature versions before that migration.
 IDs must be non-empty strings of at most 100 characters and unique across both
 scene `objects` and `gameplay`. All gameplay object, rule and action field sets
@@ -120,12 +122,12 @@ are strict: unknown fields such as `code`, `script`, `collected`, `elapsed` or
 | Field | Definition |
 | --- | --- |
 | `id`, `name` | ID as above; non-blank display name, at most 100 characters |
-| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v8) or `checkpoint` (v8) |
+| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v9) or `checkpoint` (v8–v9) |
 | `position` | Center in world coordinates `[x,y,z]`, finite numbers within ±1,000,000 |
 | `size` | Full axis-aligned extents `[x,y,z]`, each finite and within 0.1–100 |
 | `enabled` | Boolean authored initial activation, restored on every restart |
 | `rules` | Required array of at most eight ordered rules. Empty for goals, enemies and checkpoints |
-| `shape` | Optional on collectibles in v7–v8. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
+| `shape` | Optional on collectibles in v7–v9. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
 | `requireAll` | Required boolean for goals only; other object types must omit it |
 
 Each rule contains exactly `event` and `action`. Trigger events are `enter` and
@@ -175,7 +177,34 @@ so the last collectible may unlock an already occupied goal. A finish action
 stops further actions and freezes the run. Strings are rendered with text APIs,
 never HTML interpretation.
 
-## Checkpoints and time limits in version 8
+## Scenery in version 9
+
+Each entry holds one applied decoration on a scan. Decorations have no collision
+or gameplay rules and cannot be rule targets. The editor expands repeated designs
+into separate entries and computes their positions locally. Removing the last
+decoration omits `scenery` on save and restores the earliest compatible version,
+including v8 for projects with a checkpoint or time limit.
+
+Each entry requires exactly these seven fields.
+
+```json
+{
+  "id": "tree-1",
+  "kind": "tree",
+  "color": null,
+  "scale": 1,
+  "position": [2, 0, -1],
+  "yaw": 0,
+  "parts": []
+}
+```
+
+- `id` is unique across scene, gameplay and scenery objects and matches `^[A-Za-z0-9_-]{1,100}$`.
+- `position` is a world-space base point with three finite components of magnitude at most 1,000,000. `yaw` is a rotation about Y in radians from −2π to 2π. Uniform `scale` is 0.5–2. `color` is a six-digit hex string such as `#c94030` or `null`.
+- Built-in kinds use `parts: []`. They are `tree`, `rock`, `bush`, `flower`, `bench`, `table`, `chair`, `lamp`, `crate`, `barrel`, `fence`, `sign`, `tent`, `house`, `car` and `mushroom`.
+- A `custom` design requires 1–16 parts. Each part has exactly `shape` (`box`, `sphere`, `cylinder` or `cone`), a six-digit hex `color`, centre coordinates `x`, `y`, `z` and positive full dimensions `width`, `height`, `depth`. All numbers must be finite. Before scaling, the design fits within ±2 m on X and Z and 0–4 m on Y. The lowest edge must be within 1 cm of ground level.
+
+## Checkpoints and time limits in versions 8–9
 
 A checkpoint has the same fields as a trigger, with `type: "checkpoint"` and
 `rules: []`. Triggers and collectibles can activate or deactivate it by ID.
@@ -204,7 +233,7 @@ For a 45-second race, set `"timeLimit": 45` at the project root. Classic omits
 the field. Zero, `null`, fractions and numeric strings are invalid.
 **Change mode** in the exported player affects only that session.
 
-## Enemies and routes in versions 6–8
+## Enemies and routes in versions 6–9
 
 A v6 file must contain at least one enemy or a route. Versions 1–5 reject both
 features to prevent loading a different game by dropping data during migration.
@@ -324,7 +353,7 @@ The v4 baseline recipe (migrated to the expanded v5 schema below):
 - `offset` is a finite three-number translation in scan-root coordinates, applied after filtering.
   Auto Clean derives it from the active root pose to center world X/Z and place the lower bound on world Y=0.
   The root's editable transform and transform-reset baseline remain independent.
-- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v8), `exposure`
+- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v9), `exposure`
   (finite number 0.2–3), and `background` (`light`, `dark`). Original lighting means the previous editor rig.
 
 No triangle lists, textures, geometry buffers or local paths are saved. Opening verifies the
@@ -338,7 +367,7 @@ budget is separate from the unchanged 100,000-triangle walk budget.
 
 ## Version 5: optimization, sequential crops and collision proxies
 
-Every v5–v8 model requires the following complete `cleanup` object (algorithm 1 continues to
+Every v5–v9 model requires the following complete `cleanup` object (algorithm 1 continues to
 identify the existing Auto Clean/filter semantics; new fields extend that recipe):
 
 ```json

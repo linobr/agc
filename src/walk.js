@@ -178,7 +178,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     if (spawn || attempts>=512) break;
   }
   return { triangles, candidates, regions, activeRegion, area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
-    nearby, clear, support, validateSpawn, wallBetween, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
+    nearby, trianglesIn: query, clear, support, validateSpawn, wallBetween, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
     timings: { walkabilityMs, regionMs, colliderMs, totalMs:performance.now()-started }, comparisons };
 }
 // Keep movement aligned to world axes. Move in immediately at a wall, then

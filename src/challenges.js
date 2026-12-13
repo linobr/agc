@@ -1,3 +1,4 @@
+import { sceneryHitsObject } from './scenery-clearance.js';
 import { MathUtils, Vector3 } from 'three';
 import { GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { availableName } from './prompt-intent.js';
@@ -44,9 +45,11 @@ function floorAt(point, walk) {
 
 // Prefer the midpoint of a guided route. For hand-built scenes try the
 // approach to a pickup, then the pickup itself. Never infer landmarks.
-function checkpointSite({ walk, definitions, route }, reference) {
+function checkpointSite({ walk, definitions, route, scenery = [] }, reference) {
   if (!walk?.spawn) throw new Error('Check the walkable floor and the start position before placing a checkpoint.');
-  const available = point => point && definitions.every(o => {
+  const available = point => point && !scenery.some(item => sceneryHitsObject(item, {
+    position: [point.x, point.y + .8, point.z], size: [1, 1.6, 1],
+  })) && definitions.every(o => {
     if (o.type !== 'checkpoint' && o.type !== 'enemy') return true;
     return Math.abs(point.x - o.position[0]) > o.size[0] / 2 + .8 ||
       Math.abs(point.z - o.position[2]) > o.size[2] / 2 + .8;
@@ -70,7 +73,7 @@ function checkpointSite({ walk, definitions, route }, reference) {
       return p;
     })];
   if (path.length === 1) {
-    const starter = createStarterGame(walk);
+    const starter = createStarterGame(walk, 1, null, scenery);
     if (starter) path.push(new Vector3().fromArray(starter.route[1]));
   }
   const candidates = [];
@@ -106,13 +109,13 @@ export function challengePreview(command, state) {
     return { definitions, route, timeLimit: 0, summary: 'Remove the timer and return to Classic mode.' };
   }
   if (fresh) {
-    const game = createStarterGame(state.walk);
+    const game = createStarterGame(state.walk, 1, null, state.scenery);
     if (!game) throw new Error('No safe round trip. Move the start or choose a larger walkable area.');
     ({ definitions, route } = game);
   }
   let summary = fresh ? 'Create a gem and a return goal. ' : '';
   if (command.checkpoint) {
-    const { object, at } = createCheckpoint({ walk: state.walk, definitions, route }, command.reference);
+    const { object, at } = createCheckpoint({ walk: state.walk, definitions, route, scenery: state.scenery }, command.reference);
     definitions = [...definitions, object];
     validateGameplay(definitions);
     summary += 'Add “' + object.name + '”' + (at ? ' at “' + at + '”' : '') + '. Step on the flag to save your return point.';

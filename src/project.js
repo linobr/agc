@@ -1,12 +1,14 @@
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresentation } from './scan-cleanup.js';
 import { validateGameplay } from "./gameplay.js";
-import { containsKey } from './prompt-plan.mjs';
+import { containsKey, validSceneryPlan } from './prompt-plan.mjs';
 // Write the earliest version that understands every feature in the project.
 const hasEnemy = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === "enemy");
 const hasShape = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.shape !== undefined);
 const hasCheckpoint = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === 'checkpoint');
 export const validTimeLimit = seconds => Number.isInteger(seconds) && seconds >= 10 && seconds <= 600;
-export function projectVersion(gameplay, route, presentation, timeLimit) {
+export const MAX_SCENERY = 48;
+export function projectVersion(gameplay, route, presentation, timeLimit, scenery) {
+  if (scenery?.length) return 9;
   if (hasCheckpoint(gameplay) || timeLimit) return 8;
   if (hasShape(gameplay) || presentation?.lighting === 'moonlight') return 7;
   return hasEnemy(gameplay) || route?.length ? 6 : 5;
@@ -71,17 +73,21 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (![1,2,3,4,5,6,7,8].includes(p.version)) {
+  if (![1,2,3,4,5,6,7,8,9].includes(p.version)) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 8.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 9.`);
   }
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
   // Check the declared version before migration clears gameplay in v1 and v2.
   const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
   const usesV7 = hasShape(p.gameplay) || p.presentation?.lighting === 'moonlight';
   const usesV8 = hasCheckpoint(p.gameplay) || p.timeLimit !== undefined;
+  if (p.version === 9) {
+    requireValue(Array.isArray(p.scenery) && p.scenery.length >= 1 && p.scenery.length <= MAX_SCENERY,
+      'version 9 requires 1–' + MAX_SCENERY + ' scenery objects');
+  } else requireValue(p.scenery === undefined, 'scenery requires version 9');
   if (p.version === 8) requireValue(usesV8, 'version 8 requires a checkpoint or time limit');
-  else requireValue(!usesV8, 'checkpoints and time limits require version 8');
+  else if (p.version < 8) requireValue(!usesV8, 'checkpoints and time limits require version 8 or later');
   if (p.timeLimit !== undefined) requireValue(validTimeLimit(p.timeLimit), 'time limit must be 10–600 whole seconds');
   if (p.version === 7) requireValue(usesV7, "version 7 requires a collectible shape or moonlight");
   else if (p.version < 7) requireValue(!usesV7, "collectible shapes and moonlight require version 7 or later");
@@ -139,7 +145,23 @@ export function parseProject(text) {
     }
     return entry;
   });
-  validateGameplay(p.gameplay, ids);
+  // Validate saved geometry with the same bounds as incoming suggestions.
+  // Scenery is visual only and cannot act as a gameplay rule target.
+  const sceneIds = new Set(ids);
+  if (p.scenery) {
+    requireValue(hasModel, 'scenery requires a scan');
+    for (const item of p.scenery) {
+      requireValue(isRecord(item) && Object.keys(item).length === 7, 'scenery fields');
+      const { id, kind, color, scale, position, yaw, parts } = item;
+      requireValue(typeof id === 'string' && /^[a-z0-9_-]{1,100}$/i.test(id) && !sceneIds.has(id), 'scenery ID');
+      sceneIds.add(id);
+      vector(position, 3, 'scenery position');
+      requireValue(Number.isFinite(yaw) && Math.abs(yaw) <= 2 * Math.PI, 'scenery rotation');
+      requireValue(validSceneryPlan({ groups: [{ kind, color, scale, parts, count: 1, placement: 'auto' }] }),
+        'scenery design');
+    }
+  }
+  validateGameplay(p.gameplay, sceneIds);
   if (p.route !== undefined) {
     requireValue(Array.isArray(p.route) && p.route.length >= 2 && p.route.length <= 128,
       "route must contain 2 to 128 foot positions");
@@ -164,6 +186,7 @@ export function parseProject(text) {
   const project = {
     format: p.format, version: p.version, presentation: p.presentation,
     gameplay: p.gameplay, walk: p.walk, objects,
+    ...(p.scenery && { scenery: p.scenery }),
     ...(p.timeLimit === undefined ? {} : { timeLimit: p.timeLimit }),
     ...(p.route === undefined ? {} : { route: p.route }),
     editor: { selectedId: e.selectedId, tool: e.tool, collidersVisible: e.collidersVisible,

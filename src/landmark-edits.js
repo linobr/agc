@@ -1,6 +1,7 @@
+import { sceneryHitsObject } from './scenery-clearance.js';
 import { MathUtils, Vector3 } from 'three';
 import { challengePreview } from './challenges.js';
-import { createEnemy, routeGap } from './enemies.js';
+import { createEnemy, ENEMY_SIZE, routeGap } from './enemies.js';
 import { COLLECTIBLE_SHAPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { resolvePickup } from './pickup-rule.js';
 import { availableName, nextEnemyName } from './prompt-intent.js';
@@ -60,7 +61,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // A guard is wider than the player. Check its body against the scan, and
 // allow a small sideways step at a doorway to keep a guided path open.
-function guardPosition(walk, point, definitions, route) {
+function guardPosition(walk, point, definitions, route, scenery = []) {
   const path = route?.length ? route : [walk.spawn.toArray(),
     ...definitions.filter(o => o.type === 'collectible').map(o => o.position)];
   const budget = { cells: 256, contacts: 12000 };
@@ -75,6 +76,9 @@ function guardPosition(walk, point, definitions, route) {
     if (!hit || walk.wallBetween(point, foot, budget) || budget.contacts <= 0 || budget.cells <= 0) continue;
     foot.y = hit.height + .35 * (1 / hit.triangle.walkNormal.y - 1) + .005;
     if (!walk.validateSpawn(foot).valid) continue;
+    if (scenery.some(item => sceneryHitsObject(item, {
+      position: [foot.x, foot.y + .6, foot.z], size: ENEMY_SIZE,
+    }))) continue;
     const triangles = walk.nearby(foot), closest = new Vector3();
     if ([.35, .6, .85].every(height => {
       const center = foot.clone();
@@ -106,7 +110,7 @@ export function landmarkPreview(request, state) {
   let definitions = structuredClone(state.definitions), route = state.route;
   const fresh = !definitions.length;
   if (fresh) {
-    const game = createStarterGame(walk);
+    const game = createStarterGame(walk, 1, null, state.scenery);
     if (!game) throw new Error('No safe round trip. Move the start or choose a larger walkable area.');
     // The requested item is the first objective. Avoid adding a second gem.
     definitions = flag || guard ? game.definitions : game.definitions.filter(o => o.type === 'goal');
@@ -114,7 +118,7 @@ export function landmarkPreview(request, state) {
   }
   let object;
   if (guard) {
-    object = createEnemy(guardPosition(walk, point, definitions, route), 'guard');
+    object = createEnemy(guardPosition(walk, point, definitions, route, state.scenery), 'guard');
     object.name = nextEnemyName(definitions);
   } else {
     const type = flag ? 'checkpoint' : 'collectible';
@@ -130,6 +134,8 @@ export function landmarkPreview(request, state) {
     };
     if (shape) object.shape = shape;
   }
+  if (state.scenery?.some(prop => sceneryHitsObject(prop, object)))
+    throw new Error('Scenery occupies this landmark. Move the scenery or choose another landmark.');
   definitions.push(object);
   validateGameplay(definitions);
   if (!flag && !guard && !matchesRoute(route, walk.spawn, definitions)) route = null;

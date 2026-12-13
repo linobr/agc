@@ -1,5 +1,5 @@
-import { missionHelp, unsupported, validKey } from './prompt-plan.mjs';
-import { canLink, inPopup, requestLocalPreview, confirmLocalPreview } from './local-preview.js';
+import { missionHelp, sceneryHelp, unsupported, validKey, validSceneryPlan } from './prompt-plan.mjs';
+import { canLink, inPopup, requestLocalPreview, confirmLocalPreview, sceneryUpdate } from './local-preview.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/openai';
@@ -15,8 +15,9 @@ function post(body, signal, keepalive = false) {
   });
 }
 
-function submit(token, prompt, signal, mission) {
-  return post({ token, prompt, ...(mission && { mission: true }) }, signal);
+function submit(token, prompt, signal, mode) {
+  const option = mode === 'scenery' ? { scenery: true } : mode === true ? { mission: true } : {};
+  return post({ token, prompt, ...option }, signal);
 }
 
 // No login state or credentials in browser storage, projects or game exports.
@@ -24,7 +25,7 @@ export function initOpenAiSettings(onChange) {
   const dialog = $('aiDialog'), key = $('aiKey'), file = $('aiFile'), enable = $('aiEnable');
   const settings = $('aiSettings'), welcome = $('aiWelcome'), error = $('aiError');
   const limit = $('aiSingle');
-  let returnToPrompt = false;
+  let returnToPrompt = false, singleInFlight = false;
   let token = null, generation = 0, verified = false, expiry, single = false, attempts = 0, linked = false;
   const limited = () => single && attempts > 0;
   // A failed request still counts. Never suggest a second attempt in a
@@ -80,7 +81,12 @@ export function initOpenAiSettings(onChange) {
     $('aiActive').hidden = !token || spent;
     $('aiLinked').hidden = !linked;
     $('aiUsage').textContent = active ? usage() : '';
-    $('aiImport').hidden = enable.hidden = $('aiDownload').hidden = true;
+    $('aiImport').hidden = $('aiDownload').hidden = true;
+    // Keep Done and Disconnect available while a preview is underway. Once
+    // settled, the spent session can be replaced without closing the dialog.
+    enable.hidden = !spent || singleInFlight;
+    enable.textContent = spent ? 'Reconnect' : 'Use OpenAI';
+    if (spent) enable.disabled = singleInFlight;
     $('aiLater').hidden = active;
   }
   async function open(event) {
@@ -125,18 +131,27 @@ export function initOpenAiSettings(onChange) {
   function revoke(id) {
     if (id) return post({ token: id, disconnect: true }, AbortSignal.timeout(3000), true).catch(() => {});
   }
-  function disconnect(reason) {
-    close();
+  function endSession(reason) {
     if (!token && !linked) return;
     clearTimeout(expiry);
     revoke(token);
     token = null;
     linked = false;
+    singleInFlight = false;
     verified = false;
     render();
     onChange(typeof reason === 'string' ? reason : undefined);
   }
+  function disconnect(reason) {
+    close();
+    endSession(reason);
+  }
   enable.onclick = async () => {
+    if (token && limited() && !singleInFlight) {
+      clear();
+      endSession();
+      return prepareImport();
+    }
     if (key.disabled) return;
     if (!validKey(key.value.trim())) {
       showError('Paste one OpenAI project key starting with sk- or import a plain text file.');
@@ -222,21 +237,37 @@ export function initOpenAiSettings(onChange) {
   if (inPopup) confirmLocalPreview({ prepareImport, clear, showError, post, submit, revoke });
   else window.addEventListener('pagehide', disconnect);
 
-  async function plan(prompt, signal, mission = false) {
-    if (linked) return requestLocalPreview(prompt, signal, mission);
+  async function plan(prompt, signal, mode = false) {
+    if (![false, true, 'scenery'].includes(mode)) throw new Error(unsupported);
+    if (linked) return requestLocalPreview(prompt, signal, mode);
     const id = token;
     if (!id || limited()) throw new Error('Reconnect in AI settings to send another request.');
     attempts++;
-    if (single) render();
+    if (single) {
+      singleInFlight = true;
+      render();
+    }
     $('aiUsage').textContent = usage();
     $('promptUsage').textContent = usage();
     let res, data;
     try {
       renewExpiry();
-      res = await submit(id, prompt, signal, mission);
-      data = await res.json();
+      res = await submit(id, prompt, signal, mode);
+      // Some older local servers send HTML or an empty body for errors.
+      if (res.ok) data = await res.json();
+      else if ([401, 409, 429].includes(res.status)) data = await res.json().catch(() => null);
     } catch { throw new Error(retry('Local AI service unavailable.', 'Check your connection and try again.')); }
+    finally {
+      if (token === id && single) {
+        singleInFlight = false;
+        render();
+      }
+    }
     if (signal.aborted || token !== id) throw new Error('Preview cancelled.');
+    if (mode === 'scenery') {
+      if (res.status === 400 || res.status === 404) throw new Error(sceneryUpdate);
+      if (res.status === 422 || (res.ok && !validSceneryPlan(data?.plan))) throw new Error(sceneryHelp);
+    }
     if (res.ok && data?.plan) {
       verified = true;
       render();
@@ -258,7 +289,7 @@ export function initOpenAiSettings(onChange) {
     }
     if (res.status === 409) throw new Error(data?.error === 'limit' ? 'OpenAI request limit reached. Use a local preview.'
       : 'A preview is already running. Wait for it to finish.');
-    if (res.status === 422) throw new Error(mission ? missionHelp : unsupported);
+    if (res.status === 422) throw new Error(mode === true ? missionHelp : unsupported);
     if (res.status === 403) throw new Error('Check API key permissions and GPT-6 Luna access in your OpenAI project.');
     if (res.status === 429) throw new Error(data?.error === 'quota'
       ? 'Check your OpenAI API credits and spending limit.' : retry('OpenAI is busy.', 'Wait and try again.'));

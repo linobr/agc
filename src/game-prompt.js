@@ -1,3 +1,4 @@
+import { sceneryHitsObject } from './scenery-clearance.js';
 import { createStarterGame, matchesRoute } from './starter-game.js';
 import { COLLECTIBLE_SHAPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy, findEnemyPosition } from './enemies.js';
@@ -47,7 +48,7 @@ function newSpeed(current, pace, relative) {
   return Math.max(.1, Math.min(4, scaled));
 }
 
-function editEnemies(plan, definitions, { role, index, number, all, relative }) {
+function editEnemies(plan, definitions, { role, index, number, all, relative }, scenery = []) {
   const existing = definitions.filter(o => o.type === 'enemy');
   const candidates = existing.filter(o => !role || o.behavior === role);
   // “Enemy 2” is a visible label. “The second enemy” is a list position.
@@ -66,8 +67,11 @@ function editEnemies(plan, definitions, { role, index, number, all, relative }) 
   const { behavior, pace } = plan;
   const initial = targets.map(o => [o.behavior, o.speed]);
   for (const target of targets) {
-    if (behavior !== 'keep' && target.behavior !== behavior)
+    if (behavior !== 'keep' && target.behavior !== behavior) {
       Object.assign(target, { behavior, radius: behavior === 'chase' ? 5 : 1.5 });
+      if (behavior === 'patrol' && scenery.some(item => sceneryHitsObject(item, target)))
+        throw new Error('Scenery is in the patrol path. Move the scenery or the enemy before changing its behavior.');
+    }
     if (pace !== 'keep' && target.behavior !== 'guard') target.speed = newSpeed(target.speed, pace, relative);
   }
   if (behavior === 'keep' && targets.every(o => o.behavior === 'guard'))
@@ -108,7 +112,7 @@ export function proposeGame(plan, state, prompt = '') {
     route = extendRoute(state, definitions, gems);
     summary = 'Add ' + targetCount + ' and extend the route. Keep existing objects and rules. ';
   } else if (action === 'create') {
-    const game = createStarterGame(state.walk, gems);
+    const game = createStarterGame(state.walk, gems, null, state.scenery);
     if (!game) throw new Error('No verified round trip for that many gems. Try fewer gems or move the start.');
     ({ definitions, route } = game);
     summary = (replace ? 'Replace all ' + state.definitions.length + ' gameplay objects and their rules with ' : 'Create ') +
@@ -116,7 +120,7 @@ export function proposeGame(plan, state, prompt = '') {
   } else if (action === 'add') {
     summary = '';
   } else {
-    ({ definitions, summary } = editEnemies(intent.plan, definitions, intent.target));
+    ({ definitions, summary } = editEnemies(intent.plan, definitions, intent.target, state.scenery));
   }
   if (action === 'create') {
     // Apply shapes only to new pickups, retaining prior names and rule targets.
@@ -138,7 +142,7 @@ export function proposeGame(plan, state, prompt = '') {
     const radius = behavior === 'chase' ? 5 : 1.5;
     const behaviorText = behaviors[behavior] + (behavior === 'guard' ? '' : ' at ' + speed + ' m/s');
     for (let i = 0; i < count; i++) {
-      const position = findEnemyPosition(state.walk, definitions, route);
+      const position = findEnemyPosition(state.walk, definitions, route, state.scenery, behavior);
       if (!position) throw new Error('No clear position for every enemy. Try fewer enemies or move the start.');
       const enemy = createEnemy(position, behavior, speed, radius);
       enemy.name = nextEnemyName(definitions);
