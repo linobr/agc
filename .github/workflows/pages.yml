@@ -32,8 +32,28 @@ jobs:
         run: npm ci
       - name: Audit dependencies
         run: npm audit --audit-level=moderate
-      - name: Build
-        run: npm run build
+      - name: Build website and optionally include the verified Mac release
+        env:
+          MAC_RELEASE: ${{ vars.AGC_MAC_RELEASE_TAG }}
+          MAC_SHA256: ${{ vars.AGC_MAC_RELEASE_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MAC_RELEASE" && -z "$MAC_SHA256" ]]; then
+            VITE_AGC_MAC_APP=0 npm run build
+            exit 0
+          fi
+          # Opt in only to a specific, previously notarized release. A dev
+          # build on this runner cannot become the public app by accident.
+          [[ "$MAC_RELEASE" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$ && "$MAC_SHA256" =~ ^[a-f0-9]{64}$ ]] || {
+            echo "::error::Set both the Mac release tag and SHA-256 from the notarized ZIP."
+            exit 1
+          }
+          archive=agc-local-mac.zip
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/$archive" "https://github.com/$GITHUB_REPOSITORY/releases/download/$MAC_RELEASE/$archive"
+          echo "$MAC_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          VITE_AGC_MAC_APP=1 npm run build
+          mv "$RUNNER_TEMP/$archive" "dist/$archive"
       - name: Install Playwright Chromium
         run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Verify the portable editor with a simulated OpenAI response

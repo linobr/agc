@@ -1,0 +1,51 @@
+name: Verify AGC Local for Mac
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &packaging
+      - '.github/workflows/mac-local.yml'
+      - 'scripts/mac/**'
+      - 'index.html'
+      - 'src/inspector.*'
+      - 'src/openai-settings.js'
+      - 'src/local-preview.*'
+      - 'scripts/build-mac.mjs'
+      - 'scripts/verify-mac.mjs'
+      - 'scripts/portable-*'
+      - 'scripts/loopback.mjs'
+      - 'scripts/openai-prompt.mjs'
+      - 'src/prompt-plan.mjs'
+      - 'package*.json'
+  pull_request:
+    branches: [main]
+    paths: *packaging
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:mac
+      - run: ./node_modules/.bin/playwright install webkit
+      - name: Test app startup, port collision, shutdown and restart
+        run: npm run verify:mac
+        env:
+          AGC_REQUIRE_DEFAULT_PORT: '1'
+          AGC_TEST_WEBKIT: '1'
