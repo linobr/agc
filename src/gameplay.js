@@ -50,9 +50,12 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
   }
   return definitions;
 }
-function touching(o, p) {
+function overlapsFootprint(o, p) {
   return Math.abs(p.x-o.position[0]) <= o.size[0]/2+0.3 &&
-    Math.abs(p.z-o.position[2]) <= o.size[2]/2+0.3 &&
+    Math.abs(p.z-o.position[2]) <= o.size[2]/2+0.3;
+}
+function touching(o, p) {
+  return overlapsFootprint(o, p) &&
     p.y <= o.position[1]+o.size[1]/2 && p.y+1.8 >= o.position[1]-o.size[1]/2;
 }
 export class GameSession {
@@ -113,7 +116,7 @@ export class GameSession {
     for (const o of this.definitions) {
       const finishOnEnter = o.type === 'trigger' && o.rules.some(rule =>
         rule.event === 'enter' && rule.action.type === 'finishGame');
-      if ((o.type === 'goal' || finishOnEnter) && touching(o, spawn)) this.spawnGoals.add(o.id);
+      if ((o.type === 'goal' || finishOnEnter) && overlapsFootprint(o, spawn)) this.spawnGoals.add(o.id);
     }
   }
   tick(position, dt = 1 / 120, walkData = null, grounded = true) {
@@ -161,7 +164,10 @@ export class GameSession {
         continue;
       }
       this.inside.set(o.id,inside);
-      if (!inside) this.spawnGoals.delete(o.id);
+      // A respawn starts above the floor. Dropping onto a low pad is still
+      // the same arrival, even if the first airborne tick missed its volume.
+      if (!inside && this.spawnGoals.has(o.id) && (grounded || !overlapsFootprint(o, position)))
+        this.spawnGoals.delete(o.id);
       if (!active.get(o.id)) continue;
       if (o.type === 'collectible' && inside && !this.collected.has(o.id)) {
         this.collected.add(o.id); this.enabled.set(o.id,false); events.push([o,'collected']);

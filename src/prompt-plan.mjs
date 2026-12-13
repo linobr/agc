@@ -21,3 +21,29 @@ export const validKey = key => typeof key === 'string' && /^sk-(?!admin-)[a-zA-Z
 // A word ending in "sk" (e.g. desk-photogrammetry-2026.glb) isn't a key.
 // Still catch explicit project/service key prefixes pasted against other text.
 export const containsKey = text => /(?:^|[^\p{L}\p{N}]|(?=sk-(?:proj|svcacct|admin)-))sk-[a-zA-Z0-9_-]{16,}/u.test(text);
+
+export const missionItems = ['gem', 'star', 'coin', 'chest'];
+export const missionTriggers = ['always', 'activate', 'deactivate'];
+export const missionLighting = ['keep', 'day', 'night'];
+export const missionHelp = 'Design a collection mission with 1–5 items, up to 4 enemies, a checkpoint, lighting and an optional 10–600 second timer.';
+
+// A designer may choose only known game pieces. Locations, identities, action
+// targets and the text shown inside the game are always produced locally.
+function hasFields(value, fields) {
+  return !!value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key));
+}
+
+export function validMission(plan) {
+  if (!hasFields(plan, ['items', 'enemies', 'checkpoint', 'seconds', 'lighting'])) return false;
+  const { items, enemies, checkpoint, seconds, lighting } = plan;
+  if (!Array.isArray(items) || !items.length || items.length > 5 || !Array.from(items).every(i => missionItems.includes(i)) ||
+      !Array.isArray(enemies) || enemies.length > 4 || typeof checkpoint !== 'boolean' ||
+      !Number.isInteger(seconds) || (seconds !== 0 && (seconds < 10 || seconds > 600)) ||
+      !missionLighting.includes(lighting)) return false;
+  return Array.from(enemies).every(e => hasFields(e, ['behavior', 'pace', 'trigger', 'pickup']) &&
+    typeof e.behavior === 'string' && Object.hasOwn(behaviors, e.behavior) &&
+    typeof e.pace === 'string' && Object.hasOwn(speeds, e.pace) &&
+    missionTriggers.includes(e.trigger) && Number.isInteger(e.pickup) &&
+    (e.trigger === 'always' ? e.pickup === 0 : e.pickup >= 1 && e.pickup <= items.length));
+}

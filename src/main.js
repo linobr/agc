@@ -17,6 +17,7 @@ import { findEnemyPosition } from './enemies.js';
 import { initGameAudio } from './game-audio.js';
 import { initDrafts } from './drafts.js';
 import { initPromptEditor } from './prompt-editor.js';
+import { detectLandmarks } from './landmarks.js';
 import { containsKey } from './prompt-plan.mjs';
 import { islandPreview } from './island-preview.js';
 import { GameSession } from "./gameplay.js";
@@ -151,7 +152,7 @@ function setTimeLimit(seconds = 0) {
     menu.value = String(seconds);
   }
 }
-$('gameMode').onchange = () => { drafts?.schedule(); prompts?.refresh(); };
+$('gameMode').onchange = () => updateGameReadiness();
 let gameRoute = null, routeKey = '', mapFit = null;
 const preview = offlineGame ? null : islandPreview(renderer, $('islandPreview'), async () => {
   const response = await fetch(`${import.meta.env.BASE_URL}examples/pine-island.glb`, { mode: 'same-origin', redirect: 'error' });
@@ -171,7 +172,7 @@ const gameplayEditor = new GameplayEditor(scene, {
 const prompts = offlineGame ? null : initPromptEditor({
   display: proposal => {
     renderLighting(proposal?.presentation || presentation);
-    gameplayEditor.showPreview(proposal?.presentation ? null : proposal);
+    gameplayEditor.showPreview(proposal?.definitions ? proposal : null);
   },
   busy: () => gameplayEditor.busy() || !!pendingProject,
   read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, route: gameRoute, starter, presentation,
@@ -180,7 +181,7 @@ const prompts = offlineGame ? null : initPromptEditor({
     if (state.presentation) {
       applyPresentation(state.presentation);
       drafts?.schedule();
-      return;
+      if (!state.definitions) return;
     }
     setSpawnMode(false);
     if (state.timeLimit !== undefined) setTimeLimit(state.timeLimit);
@@ -476,6 +477,7 @@ async function decodeGLB(bytes) {
   const gltf = await new GLTFLoader(manager).parseAsync(bytes, "");
   gltf.scene.traverse(mesh => {
     const association = gltf.parser.associations.get(mesh);
+    if (association?.meshes != null) mesh.userData.agcMeshName = json.meshes?.[association.meshes]?.name;
     const primitive = json.meshes?.[association?.meshes]?.primitives?.[association?.primitives];
     if (primitive && primitive.attributes.NORMAL === undefined) mesh.userData.agcMissingNormals = true;
   });
@@ -721,6 +723,7 @@ async function exportPlayable() {
     const model = objects.find(entry => entry.kind === "model");
     const { blockers } = inspectGameReadiness(gameplayEditor.definitions, {
       hasScan: Boolean(model), hasWalkData: Boolean(walkData), hasSpawn: Boolean(walkData?.spawn),
+      walkData, timeLimit: Number($('gameMode').value),
     });
     if (blockers.length) throw new Error(blockers[0]);
     const scan = model.exportScanBytes || model.exportScanFile;
@@ -1531,7 +1534,7 @@ function updateGameReadiness() {
     hasScan: objects.some(entry => entry.kind === 'model'),
     hasWalkData: Boolean(walkData),
     hasSpawn: Boolean(walkData?.spawn),
-    walkData,
+    walkData, timeLimit: Number($('gameMode').value),
   });
   updateGuide(blockers, notes);
   const summary = $('gameReadinessSummary');
@@ -1626,8 +1629,11 @@ function updateSpawn() {
   ['spawnX','spawnY','spawnZ'].forEach((id,i) => { $(id).value = position ? Number(position.getComponent(i).toFixed(4)) : ''; });
   if (!walkData) { $('spawnStatus').textContent = 'Spawn unvalidated. Recalculate walk surfaces.'; return false; }
   const result = walkData.validateSpawn(position);
+  const moved = result.valid && !walkData.spawn?.equals(position);
   walkData.spawn = result.valid ? position : null;
   walkData.activeRegion = result.valid ? walkData.regions.find(r=>r.id===result.regionId) : null;
+  if (!offlineGame && (moved || !walkData.landmarks || !result.valid))
+    walkData.landmarks = result.valid ? detectLandmarks(objects, walkData) : [];
   const marker = walkHelpers.getObjectByName('spawn');
   if (marker && position && position.toArray().every(Number.isFinite)) {
     marker.position.copy(position); marker.material.color.set(result.valid ? 0x3377ff : 0xee3333);

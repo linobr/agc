@@ -240,8 +240,12 @@
             </section>
             <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
               <div class="section-title"><label for="gamePrompt">DESCRIBE YOUR GAME</label><button class="type-chip" id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button></div>
+              <div id="promptTabs" role="group" aria-label="Prompt mode">
+                <button id="editMode" aria-pressed="true">Edit game</button>
+                <button id="missionMode" aria-pressed="false">Design a mission</button>
+              </div>
               <textarea id="gamePrompt" rows="3" maxlength="400" placeholder="Turn this scan into a treasure hunt with two stars and a guard" aria-describedby="promptHelp" spellcheck="false"></textarea>
-              <div class="prompt-examples" aria-label="Try a prompt">
+              <div id="editExamples" class="prompt-examples" aria-label="Try a prompt">
                 <button data-prompt="Create a game with a star, a coin, a treasure chest and a guard">Treasure run</button>
                 <button id="starSwitch" data-prompt="When I collect the star, disable the guard" hidden>Star switch</button>
                 <button data-prompt="Create a game with two gems and a return goal">2 gems</button>
@@ -252,6 +256,21 @@
                 <button data-prompt="Switch to moonlight">Night</button>
                 <button data-prompt="Add a checkpoint">+ Checkpoint</button>
                 <button data-prompt="Turn this into a 60-second race">Time trial</button>
+              </div>
+              <div id="missionExamples" class="prompt-examples" aria-label="Local missions" hidden></div>
+              <div id="landmarkTools" hidden>
+                <label for="landmarkPlace">Places found in this scan</label>
+                <select id="landmarkPlace"></select>
+                <div>
+                  <select id="landmarkObject" aria-label="Object to place">
+                    <option value="checkpoint">Checkpoint</option>
+                    <option value="guard">Guard</option>
+                    <option value="gem">Gem</option>
+                    <option value="star">Star</option>
+                    <option value="coin">Coin</option>
+                  </select>
+                  <button id="useLandmark" class="quiet-button">Use in prompt</button>
+                </div>
               </div>
               <p class="fine-print" id="promptHelp">Describe one change in English or German. Your scan stays on this device.</p>
               <p id="promptUsage" hidden></p>
@@ -579,6 +598,7 @@
           <div class="empty-kicker">OPTIONAL · GAME PROMPTS</div>
           <h2 id="aiTitle">Use OpenAI</h2>
           <div id="aiPrivacy">Only <b>Preview with OpenAI</b> sends your prompt to OpenAI (GPT-6 Luna) and may use API credits. Local previews keep your text and scan here.</div>
+          <p id="aiReviewPrompt" dir="auto" tabindex="0" aria-label="Prompt for OpenAI" hidden></p>
           <div id="aiImport" hidden>
             <div class="ai-key-label">
               <label for="aiKey">Your OpenAI API key</label>
@@ -593,7 +613,12 @@
             <p id="aiNote">Loading the key is free. Only the first OpenAI preview checks it. A failed or cancelled attempt counts toward the limit. Reload, disconnect or leave it idle for 30 minutes to clear the key.</p>
           </div>
           <div id="aiDownload" hidden>
-            <p>Use your own key in the local editor. It runs on your computer and keeps your key off this website.</p>
+            <p id="aiLocalIntro">Use your own key in the local editor. It runs on your computer and keeps your key off this website.</p>
+            <div id="aiLinkPanel" hidden>
+              <p>Already running the latest AGC Local? Continue only if its startup window shows <b>127.0.0.1:41683</b>. Your scene stays in this tab.</p>
+              <button id="aiLink" class="primary-button">Use AGC Local for this tab</button>
+              <p>Enter your key only in the local window. If AGC Local shows a different port, use the local editor directly.</p>
+            </div>
             <div id="aiTransfer" hidden>
               <p>AGC Local starts with an empty scene. Save your settings, keep the original GLB and use <b>Open Project</b> there.</p>
               <button id="aiSaveScene" class="quiet-button">Save Project</button>
@@ -602,12 +627,13 @@
             <ol>
               <li>Download and unzip <b>AGC Local</b>.</li>
               <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node.js 22+</a> if needed. Open <b>Start AGC.command</b> on Mac or <b>Start AGC.cmd</b> on Windows.</li>
-              <li>Choose <b>Set up OpenAI</b> in the local editor. You can also start it with <code>node agc.mjs</code> in the extracted folder.</li>
+              <li id="aiLocalStep">Choose <b>Set up OpenAI</b> in the local editor. You can also start it with <code>node agc.mjs</code> in the extracted folder.</li>
             </ol>
             <a class="primary-button" href="./agc-local.zip" download>Download AGC Local ↓</a>
           </div>
           <p id="aiKeyStatus" role="status" hidden></p>
           <p id="aiUsage" hidden></p>
+          <p id="aiLinked" hidden>Select <b>Preview with OpenAI</b> to review the prompt in AGC Local. Each preview requires your key and confirmation there. Only the game plan returns to this tab.</p>
           <p id="aiActive" hidden>Choose <b>Prompt</b> in your scene. Local previews are always available. The key stays in memory for this tab until reload, disconnect or 30 minutes of inactivity.</p>
           <p id="aiError" role="alert" hidden></p>
           <div class="ai-actions">
@@ -653,6 +679,8 @@
             <li>
               <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. For small scans, Fit scan to map scales the scene while keeping the source file unchanged.
               <br><b>Prompt</b> accepts English and German. Start with “Make a game where I collect two stars and avoid a guard”. After applying the preview, try “Once I pick up the first star, turn off the guard”. Use “Add a coin” to extend the route.
+              <br><b>Design a mission</b> offers three local games. Try <b>Moonlight escape</b> to wake a pursuer with a star. For a custom mission, connect OpenAI and describe the items, guards, timer or lighting. Review the full replacement before applying it.
+              <br><b>Places found in this scan</b> appears when AGC finds a reachable landmark. Choose a place and an object, then select <b>Use in prompt</b>. Check suggested locations in Game Test.
               <br><b>Undo</b> and <b>Redo</b> cover up to 20 applied prompts. Manual changes to the game, map or lighting clear this history. Choose <b>AI</b> to set up or disconnect your personal OpenAI key in the local editor.
               <br><b>Enemies</b> can patrol an axis, stand guard or chase you. Contact returns you to the start with your gems. Restart resets the entire game.
               <b>Game Test</b> previews your goals, collectibles and triggers.

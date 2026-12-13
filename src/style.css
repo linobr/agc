@@ -1554,6 +1554,12 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 #fitScanBtn, #undoFitBtn { width: 100%; margin-bottom: 8px; border: 1px solid #b9d4c6; color: #205b45; }
 #promptPanel { background: #fbfcfa; }
 #promptPanel .section-title { margin-bottom: 10px; }
+#promptTabs { display: flex; gap: 3px; padding: 3px; border-radius: 9px; background: #e9efeb; margin-bottom: 9px; }
+#promptTabs button { flex: 1; padding: 7px 2px; background: transparent; border: 0; font-size: 11px; color: #415c50; }
+#promptTabs button[aria-pressed="true"] { background: white; box-shadow: 0 1px 3px #162e2321; color: #144f3b; border-radius: 7px; font-weight: 650; }
+#landmarkTools { display: grid; gap: 6px; margin-top: 12px; font-size: 12px; color: #245344; grid-template-columns: minmax(0,1fr); }
+#landmarkTools > div { display: flex; gap: 6px; }
+#landmarkTools select, #landmarkTools button { font: inherit; flex: 1; min-width: 0; padding: 7px; border: 1px solid #cbdad1; border-radius: 7px; background: white; }
 #promptMode { letter-spacing: 0; font: 600 10px system-ui, sans-serif; background: #e2f0e9; color: #235840; }
 #gamePrompt {
   display: block; width: 100%; min-height: 76px; padding: 10px 12px; border-radius: 8px;
@@ -1562,6 +1568,7 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 }
 #gamePrompt:focus { outline: 2px solid var(--green); outline-offset: 1px; }
 .prompt-examples, .prompt-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.prompt-actions { scroll-margin-bottom: 12px; }
 .prompt-examples button {
   padding: 5px 8px; font-size: 11px; background: #ecf3ed; color: #245344;
   border: none; border-radius: 6px; font-weight: 550;

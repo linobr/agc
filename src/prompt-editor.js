@@ -6,6 +6,8 @@ import { isRuleRequest, pickupRule, canUseStarSwitch } from './pickup-rule.js';
 import { checkPlan, commandPlan, localEditPlan, proposeGame } from './game-prompt.js';
 import { GAME_LIMITS } from './gameplay.js';
 import { challengeRequest, challengePreview } from './challenges.js';
+import { landmarkRequest, landmarkPreview } from './landmark-edits.js';
+import { missions, localMission, designMission } from './missions.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/game-prompt';
@@ -90,6 +92,14 @@ export function initPromptEditor({ read, write, busy, display }) {
     anchor = null;
   }
   const help = $('promptHelp'), defaultHelp = help.textContent;
+  const defaultPlaceholder = input.placeholder;
+  let designing = false, otherText = '', places;
+  for (const mission of missions) {
+    const button = document.createElement('button');
+    button.textContent = mission.name;
+    button.dataset.prompt = mission.text;
+    $('missionExamples').append(button);
+  }
   let apple = false, previewNotice = '';
   const openAi = initOpenAiSettings(reason => {
     // A finished preview is local. Only a pending request needs cancellation.
@@ -100,11 +110,41 @@ export function initPromptEditor({ read, write, busy, display }) {
     if (reason && !proposal) message(reason, true);
   });
   function updateMode() {
-    $('promptMode').textContent = openAi.active ? 'OpenAI' : apple ? 'On-device AI' : 'Commands';
-    help.textContent = openAi.active
+    $('promptMode').textContent = openAi.linked ? 'AGC Local' : openAi.active ? 'OpenAI' : apple && !designing ? 'On-device AI' : 'Commands';
+    $('editMode').setAttribute('aria-pressed', String(!designing));
+    $('missionMode').setAttribute('aria-pressed', String(designing));
+    $('editExamples').hidden = designing;
+    $('missionExamples').hidden = !designing;
+    input.placeholder = designing ? 'A moonlit treasure hunt where the first coin wakes a slow pursuer' : defaultPlaceholder;
+    help.textContent = designing ? (openAi.active && !openAi.limited
+      ? 'Choose a free example or describe a new collection mission. Only “Preview with OpenAI” can spend credits. Your scan stays here.'
+      : 'Choose a mission above and adjust the seconds. Open AI settings to design your own with OpenAI.')
+      : openAi.active
       ? 'Only “Preview with OpenAI” sends your text and can use API credits. Your scan stays here.'
       : apple ? 'Use English or German. Only your text goes to the local model on this Mac.' : defaultHelp;
   }
+  function chooseMode(value) {
+    if (designing === value) return;
+    designing = value;
+    [input.value, otherText] = [otherText, input.value];
+    discard();
+    updateMode();
+    refresh();
+    input.focus();
+  }
+  $('editMode').onclick = () => chooseMode(false);
+  $('missionMode').onclick = () => chooseMode(true);
+  function updatePlaces(landmarks) {
+    $('landmarkTools').hidden = designing || !landmarks?.length;
+    if (places === landmarks) return;
+    places = landmarks;
+    $('landmarkPlace').replaceChildren(...(places || []).map(({ name }, i) => new Option((i + 1) + ' · ' + name, String(i + 1))));
+  }
+  $('useLandmark').onclick = () => {
+    input.value = 'Add a ' + $('landmarkObject').value + ' at landmark ' + $('landmarkPlace').value;
+    input.oninput();
+    input.focus();
+  };
   const snapshot = () => {
     const { walk, definitions, route, presentation, timeLimit } = read();
     return { walk, key: JSON.stringify([walk?.spawn, definitions, route, presentation, timeLimit]) };
@@ -151,14 +191,16 @@ export function initPromptEditor({ read, write, busy, display }) {
     if (openAi.active && !openAi.limited && text && !preview.hidden) {
       try {
         const state = read();
-        cloud = !isRuleRequest(text) && !lightingPreview(text, state.presentation) &&
-          !challengeRequest(text) && !previewPlan(text, state).local;
+        cloud = designing ? !!state.walk?.spawn && !localMission(text) :
+          !isRuleRequest(text) && !lightingPreview(text, state.presentation) &&
+          !landmarkRequest(text, state) && !challengeRequest(text) && !previewPlan(text, state).local;
       } catch { /* Local command errors are shown on preview, with no provider call. */ }
     }
     $('starSwitch').hidden = !canUseStarSwitch(read().definitions);
+    updatePlaces(read().walk?.landmarks);
     preview.toggleAttribute('data-cloud', cloud);
     preview.textContent = cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
-    localPreview.hidden = !cloud;
+    localPreview.hidden = !cloud || designing;
     if (!proposal) previewNotice = '';
     meter.hidden = !openAi.active && !previewNotice;
     meter.textContent = openAi.active ? openAi.usage() : previewNotice;
@@ -173,6 +215,9 @@ export function initPromptEditor({ read, write, busy, display }) {
   }
   function reset() {
     clearHistory();
+    designing = false;
+    otherText = '';
+    updateMode();
     input.value = '';
     discard();
     refresh();
@@ -191,7 +236,7 @@ export function initPromptEditor({ read, write, busy, display }) {
     input.focus();
   };
   $('previewBadge').onclick = () => {
-    status.scrollIntoView({ block: 'center' });
+    apply.parentElement.scrollIntoView({ block: 'end' });
     apply.focus({ preventScroll: true });
   };
   cancel.onclick = () => { discard(); refresh(); input.focus(); };
@@ -204,14 +249,34 @@ export function initPromptEditor({ read, write, busy, display }) {
     if (busy() || pending || proposal || !text || text.length > 400) return;
     if (containsKey(text)) return input.oninput();
     const request = pending = { ...snapshot(), controller: new AbortController() };
-    const timer = setTimeout(() => request.controller.abort(), 45000);
+    const timer = setTimeout(() => request.controller.abort(), openAi.linked ? 180000 : 45000);
     message('Checking your idea against the map…');
     refresh();
     try {
+      const asking = openAi.linked ? 'Confirm this prompt in AGC Local…' : 'Asking OpenAI for a game edit…';
+      if (designing) {
+        const preset = localMission(text);
+        if (!preset && !(allowCloud && openAi.active && !openAi.limited))
+          throw new Error('Choose a local mission or connect OpenAI in AI settings to design your own.');
+        if (!preset) message(asking);
+        const { plan, source } = preset ? { plan: preset, source: 'Local mission' } :
+          await openAi.plan(text, request.controller.signal, true);
+        if (pending !== request) return;
+        if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+        proposal = { ...snapshot(), ...designMission(plan, read()) };
+        message(source + ' · ' + proposal.summary, proposal.replace);
+        return;
+      }
       const lighting = lightingPreview(text, read().presentation);
       if (lighting) {
         proposal = { ...snapshot(), ...lighting };
         message('Local edit · ' + lighting.summary);
+        return;
+      }
+      const place = landmarkRequest(text, read());
+      if (place) {
+        proposal = { ...snapshot(), ...landmarkPreview(place, read()) };
+        message('Local placement · ' + proposal.summary);
         return;
       }
       const challenge = challengeRequest(text);
@@ -232,7 +297,7 @@ export function initPromptEditor({ read, write, busy, display }) {
       // A concrete command has one valid interpretation. Simulate placement
       // once before dispatch, then reuse it only for a matching model reply.
       const checked = (useCloud || useModel) && !intent.brief ? proposeGame(intent.plan, read(), text) : null;
-      if (useCloud) message('Asking OpenAI for a game edit…');
+      if (useCloud) message(asking);
       const { plan, source } = local ? { plan: local, source: 'Local edit' }
         : useCloud ? await openAi.plan(text, request.controller.signal)
           : await readPlan(text, useModel, request.controller.signal);
@@ -251,14 +316,20 @@ export function initPromptEditor({ read, write, busy, display }) {
       if (pending === request) {
         pending = null;
         refresh();
-        if (proposal) apply.focus({ preventScroll: true });
-        status.scrollIntoView({ block: 'nearest' });
+        if (proposal) {
+          apply.focus({ preventScroll: true });
+          // Keep Apply and Discard visible together, even below a long brief.
+          apply.parentElement.scrollIntoView({ block: 'nearest' });
+        } else status.scrollIntoView({ block: 'nearest' });
       }
     }
   }
-  function capture(lighting) {
+  function capture(change) {
     const { definitions, route, starter, presentation, timeLimit } = read();
-    return lighting ? { presentation: { ...presentation } } : { ...structuredClone({ definitions, route, timeLimit }), starter };
+    return {
+      ...(change.presentation && { presentation: { ...presentation } }),
+      ...(change.definitions && { ...structuredClone({ definitions, route, timeLimit }), starter }),
+    };
   }
   function commit(state) {
     // Loading gameplay triggers a synchronous refresh before its route is set.
@@ -269,13 +340,16 @@ export function initPromptEditor({ read, write, busy, display }) {
   apply.onclick = () => {
     if (!proposal || busy() || !current(proposal)) return refresh();
     const next = proposal;
-    const before = capture(next.presentation);
+    const before = capture(next);
     proposal = null;
     commit(next);
-    past.push({ before, after: capture(next.presentation) });
+    past.push({ before, after: capture(next) });
     if (past.length > 20) past.shift();
     future.length = 0;
     message('Changes applied. Try Game Test or fine-tune objects in Gameplay.');
+    designing = false;
+    otherText = '';
+    updateMode();
     input.value = '';
     refresh();
   };

@@ -31,8 +31,16 @@ apply each one before moving on to the next. German commands also work.
 Choose Game Test. Walk forward with W to collect both stars and the coin,
 then return to the start with S. Press Space to jump or Esc to edit again.
 
+Try Prompt > Design a mission > Moonlight escape. Preview and apply the
+mission. The star wakes a chaser. Collect the chest and run back to the goal.
+All three example missions work without an API key.
+
 OpenAI is optional. Only enter your own key in the local AI settings. Using
 OpenAI previews can cost API credits. Keep key files outside this folder.
+If you are editing on linobr.github.io/agc/ and this launch shows port
+41683, choose AI > Use AGC Local for this tab on the website. Check the
+prompt and confirm each preview in the local window. On another port,
+work directly in the local editor.
 `;
 
 const macStarter = `#!/bin/sh

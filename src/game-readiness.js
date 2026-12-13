@@ -188,10 +188,67 @@ function finishPaths(graph) {
   return { active, noLeave, possible, locked, disabled, activators, conflict };
 }
 
+// Optimistic horizontal travel only. Measure to the nearest edge of a contact
+// volume, ignoring obstacles, vertical movement and time spent changing direction.
+function contactGap(a, b) {
+  return Math.hypot(
+    Math.max(0, Math.abs(a.x - b.x) - a.halfX - b.halfX),
+    Math.max(0, Math.abs(a.z - b.z) - a.halfZ - b.halfZ),
+  );
+}
+
+function timeLimitProblem(graph, spawn, seconds) {
+  const speed = 3; // WalkPlayer's normalized horizontal movement in m/s.
+  const start = { x: spawn.x, z: spawn.z, halfX: 0, halfZ: 0 };
+  const areas = new Map();
+  let canRespawn = false;
+  for (const object of graph.definitions) {
+    if (object.type === 'checkpoint' || object.type === 'enemy') {
+      canRespawn = true;
+      continue;
+    }
+    const { position, size } = object;
+    areas.set(object, { x: position[0], z: position[2],
+      halfX: size[0] / 2 + contactRadius, halfZ: size[2] / 2 + contactRadius });
+  }
+  const distances = new Map();
+  for (const [object, area] of areas) {
+    let distance = contactGap(start, area);
+    // A catch or a fall at a saved flag can skip part of the return trip.
+    // Otherwise every mandatory item must be visited on the way to the goal.
+    if (object.requireAll && !canRespawn) for (const pickup of graph.pickups) {
+      const stop = areas.get(pickup);
+      distance = Math.max(distance, contactGap(start, stop) + contactGap(stop, area));
+    }
+    distances.set(object, distance);
+  }
+
+  // Exclude only contacts beyond the budget and recheck all possible wins,
+  // including custom finish rules, switches and alternative goals. Allow one
+  // frame of timing slack. Search longer distances only if every route fails.
+  const possible = limit => {
+    const excluded = new Set();
+    for (const [object, distance] of distances) if (distance > limit) excluded.add(object);
+    return !excluded.size || finishPaths({ ...graph, excluded }).possible;
+  };
+  const budget = (seconds + .05) * speed;
+  if (possible(budget)) return null;
+  const longer = [...distances.values()].filter(d => d > budget).sort((a, b) => a - b);
+  let lo = 0, hi = longer.length - 1;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (possible(longer[mid])) hi = mid;
+    else lo = mid + 1;
+  }
+  const minimum = Math.ceil(longer[lo] / speed);
+  const fix = minimum > 600 ? 'Shorten the route' : `Set the timer to at least ${minimum} s`;
+  return `${seconds} s is too short to finish. ${fix} or switch to Classic.`;
+}
+
 // Treat rules as possible, even if a wall or another action may prevent them
 // from firing. This can prove a game has no configured way to finish, but
 // cannot prove that a player can actually reach its gameplay objects.
-export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpawn, walkData }) {
+export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpawn, walkData, timeLimit = 0 }) {
   const byId = new Map(definitions.map(object => [object.id, object]));
   const writes = new Map(definitions.map(o => [o, finalWrites(o)]));
   const pickups = definitions.filter(o => o.type === 'collectible');
@@ -216,6 +273,11 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
       if (trap) blockers.push(`“${trap.name}” disables itself on entry. Keep it active or reactivate it before leaving.`);
       else blockers.push('Add an active goal or a Finish game rule. Goals that require every collectible also need a way to activate each one.');
     }
+  }
+
+  if (!blockers.length && timeLimit > 0 && walkData?.spawn) {
+    const problem = timeLimitProblem(graph, walkData.spawn, timeLimit);
+    if (problem) blockers.push(problem);
   }
 
   const notes = inactiveCollectibles.map(object => ({

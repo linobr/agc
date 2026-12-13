@@ -189,6 +189,14 @@ Unter **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 1
 
 **On-device AI** nutzt auf unterstützten Macs das lokale Systemmodell von Apple. Starte AGC mit `npm run dev` oder nach dem Build mit `npm run preview`. Dafür müssen das Modell und die Swift-Entwicklerwerkzeuge auf dem Gerät verfügbar sein. Auf statischem Hosting und ohne lokales Modell zeigt **Commands** den regelbasierten Modus an. Probiere die Beispielschaltflächen oder kurze Befehle. Alle drei Modi bearbeiten Sammelspiele und Gegner. Die lokale Spracheingabe kann einzelne Sammelregeln anlegen. Frei programmierbare Spiellogik und neu generierte 3D-Modelle werden bisher nicht unterstützt.
 
+### Eine Mission entwerfen
+
+Öffne **Try example → Prompt → Design a mission**. Alle drei Beispiele funktionieren ohne Schlüssel. Bei **Treasure relay** sammelst du Münze, Stern und Truhe in 45 Sekunden. Bei **Moonlight escape** weckt der Stern einen Verfolger. Bei **Guard switch** deaktiviert der Stern eine Wache, während die Patrouille aktiv bleibt. Die Sekundenangabe in den zeitlich begrenzten Vorlagen kannst du ändern.
+
+Prüfe den Vorschlag und wähle **Replace gameplay**. **Undo** setzt Objekte, Regeln, Zeitlimit und Beleuchtung zusammen zurück. Mit OpenAI kannst du eine eigene Sammelmission beschreiben. AGC kombiniert bis zu fünf Fundstücke, vier Gegner, einen Kontrollpunkt, Licht und Zeitlimit. Prüfe vor dem Übernehmen, ob der Entwurf deiner Idee entspricht. Die Platzierung erfolgt lokal. Eine Anfrage kann auch dann Guthaben verbrauchen, wenn der Entwurf auf der Karte keinen Platz findet.
+
+Unter **Edit game** kannst du erkannte Orte auswählen. Wähle den Ort und das gewünschte Objekt, dann **Use in prompt**. Beispiele sind «Place a guard by the door» und «Add a checkpoint at the bridge». AGC prüft den direkten Zugang zu benannten GLB-Objekten. Vorschläge aus der Geometrie sind mit **Possible** gekennzeichnet. Prüfe sie in **Game Test**. Bei einer frei platzierten Münze ausserhalb der Route fällt die bisherige Wegführung weg. Für eine genaue Position steht **Gameplay** zur Verfügung.
+
 ### OpenAI mit eigenem Schlüssel (optional)
 
 1. Wähle **Set up OpenAI** oder überspringe den Schritt mit **Skip**. Über **AI** oben rechts kommst du später wieder zur Einrichtung.
@@ -198,7 +206,9 @@ Unter **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 1
 5. AGC zeigt an, wie viele Anfragen du in diesem Tab gestartet hast. Bei aktivem Limit zählt auch ein abgebrochener oder fehlgeschlagener Versuch. Danach bleiben lokale Befehle verfügbar. Das Limit gilt für die aktuelle Sitzung und legt keinen Geldbetrag fest.
 6. Über **OpenAI → Disconnect** entfernst du den Schlüssel. Eine fertige Vorschau kannst du weiterhin übernehmen oder verwerfen. Nach einem Neuladen musst du den Schlüssel neu eingeben.
 
-AGC prüft konkrete Befehle vor dem Senden kostenlos auf dem Gerät, unter anderem die Platzierung und die Objektgrenzen. Scheitert die Prüfung, bleibt dein Anfragelimit unberührt. Befehle für Zeitlimits und Kontrollpunkte bleiben lokal.
+**Szene im Web-Editor offen lassen.** Wenn der Start der aktuellen AGC-Local-Version die Adresse `http://127.0.0.1:41683/agc/` anzeigt, wähle im Web-Editor **AI → Use AGC Local for this tab**. Klicke auf **Preview with OpenAI**. Prüfe im lokalen Fenster den Prompt, importiere dort den Schlüssel und bestätige diese einzelne Vorschau. Der Web-Editor erhält den geprüften Spielplan. Bei einem anderen Port oder blockierten Pop-ups kannst du direkt im lokalen Editor arbeiten.
+
+Unter **Edit game** prüft AGC konkrete Befehle vor dem Senden kostenlos auf dem Gerät, unter anderem die Platzierung und die Objektgrenzen. Scheitert die Prüfung, bleibt dein Anfragelimit unberührt. Befehle für Orte, Zeitlimits und Kontrollpunkte bleiben lokal. Liegt die geschätzte Mindestzeit über dem Zeitlimit, blockiert AGC den spielbaren Export. Hindernisse und Umwege können weitere Zeit kosten.
 
 Der lokale Dienst hält den Schlüssel im Arbeitsspeicher. Jeder Tab erhält eine eigene zufällige Sitzungskennung. Nach 30 Minuten ohne Anfrage löscht der Dienst die Sitzung automatisch. AGC merkt sich die Einführung und lokale Projektentwürfe pro Browseradresse. Bei belegtem Standardport startet AGC Local an einer anderen Adresse mit getrennten Einstellungen. Speichere den Schlüssel auch im Passwortmanager nur, wenn du das ausdrücklich möchtest.
 

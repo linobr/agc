@@ -404,3 +404,35 @@ test('project imports reject key-like content even in escaped JSON before switch
     item.name = previous;
   }
 });
+
+test('custom missions require explicit dispatch while local designs never spend a request', async ({page}) => {
+  const design = { items: ['star','coin','chest'], enemies: [
+    { behavior:'chase', pace:'slow', trigger:'activate', pickup:1 },
+  ], seconds:55, checkpoint:true, lighting:'night' };
+  let valid = false;
+  const posts = await mock(page, route => route.fulfill({ json:{ plan:valid ? design : { ...design, code:'unsupported' } } }));
+  await start(page);
+  await page.click('#missionMode');
+  await page.getByRole('button', { name:'Treasure relay' }).click();
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');
+  await page.click('#previewPrompt');
+  await page.click('#cancelPrompt');
+  const brief = 'Turn this place into a spooky night chase with a 55 second timer.';
+  await page.fill('#gamePrompt', brief);
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview with OpenAI');
+  expect(posts).toHaveLength(1);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('collection mission');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  expect(posts[1]).toEqual({token, prompt:brief, mission:true});
+  valid = true;
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('activated by Star');
+  await page.click('#applyPrompt');
+  await expect(page.locator('#gameMode')).toHaveValue('55');
+  await expect(page.locator('#lightingMode')).toHaveValue('moonlight');
+  await expect(page.locator('#gameCount')).toHaveText('6/100');
+  await page.click('#undoPrompt');
+  await expect(page.locator('#gameCount')).toHaveText('0/100');
+  expect(posts).toHaveLength(3);
+});

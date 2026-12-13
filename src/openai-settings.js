@@ -1,4 +1,5 @@
-import { unsupported, validKey } from './prompt-plan.mjs';
+import { missionHelp, unsupported, validKey } from './prompt-plan.mjs';
+import { canLink, inPopup, requestLocalPreview, confirmLocalPreview } from './local-preview.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/openai';
@@ -14,18 +15,24 @@ function post(body, signal, keepalive = false) {
   });
 }
 
+function submit(token, prompt, signal, mission) {
+  return post({ token, prompt, ...(mission && { mission: true }) }, signal);
+}
+
 // No login state or credentials in browser storage, projects or game exports.
 export function initOpenAiSettings(onChange) {
   const dialog = $('aiDialog'), key = $('aiKey'), file = $('aiFile'), enable = $('aiEnable');
   const settings = $('aiSettings'), welcome = $('aiWelcome'), error = $('aiError');
   const limit = $('aiSingle');
-  let token = null, generation = 0, verified = false, expiry, single = false, attempts = 0;
+  let token = null, generation = 0, verified = false, expiry, single = false, attempts = 0, linked = false;
   const limited = () => single && attempts > 0;
   // A failed request still counts. Never suggest a second attempt in a
   // session that can now only preview commands locally.
   const retry = (cause, advice) => cause + ' ' + (limited() ? 'Reconnect in AI settings for another OpenAI request.' : advice);
-  const timeoutMessage = () => retry('OpenAI timed out.', 'Try a shorter prompt.');
+  const timeoutMessage = () => linked ? 'AGC Local timed out. Open a new preview and confirm it in the local window.'
+    : retry('OpenAI timed out.', 'Try a shorter prompt.');
   function usage() {
+    if (linked) return 'Confirm each OpenAI request in AGC Local. Your key stays off this site.';
     if (limited()) return 'One-request limit reached. Use local previews or reconnect in AI settings.';
     if (single) return 'One OpenAI request available in this session.';
     return 'OpenAI requests in this session · ' + attempts;
@@ -57,15 +64,17 @@ export function initOpenAiSettings(onChange) {
     dialog.close();
   }
   function render() {
-    const active = !!token;
+    const active = !!token || linked;
     settings.textContent = active ? 'OpenAI' : 'AI';
-    settings.title = active ? (verified ? 'OpenAI connected' : 'OpenAI key loaded · Unverified') : 'AI settings';
-    settings.classList.toggle('unverified', active && !verified);
-    $('aiKeyStatus').textContent = active ? (verified ? 'API connection verified' : 'Key loaded · Not verified yet') : '';
-    $('aiKeyStatus').hidden = !active;
+    settings.title = linked ? 'OpenAI via AGC Local' : active ? (verified ? 'OpenAI connected' : 'OpenAI key loaded · Unverified') : 'AI settings';
+    settings.classList.toggle('unverified', !!token && !verified);
+    $('aiKeyStatus').textContent = token ? (verified ? 'API connection verified' : 'Key loaded · Not verified yet') : '';
+    $('aiKeyStatus').hidden = !token;
     settings.classList.toggle('connected', active);
-    $('aiTitle').textContent = active ? (verified ? 'OpenAI connected' : 'Key loaded') : 'Use OpenAI';
-    $('aiUsage').hidden = $('aiActive').hidden = $('aiDisconnect').hidden = $('aiDone').hidden = !active;
+    $('aiTitle').textContent = linked ? 'OpenAI via AGC Local' : active ? (verified ? 'OpenAI connected' : 'Key loaded') : 'Use OpenAI';
+    $('aiDisconnect').hidden = $('aiDone').hidden = !active;
+    $('aiUsage').hidden = $('aiActive').hidden = !token;
+    $('aiLinked').hidden = !linked;
     $('aiUsage').textContent = active ? usage() : '';
     $('aiImport').hidden = enable.hidden = $('aiDownload').hidden = true;
     $('aiLater').hidden = active;
@@ -81,7 +90,7 @@ export function initOpenAiSettings(onChange) {
     clear();
     render();
     dialog.showModal();
-    if (token) return $('aiDone').focus();
+    if (token || linked) return $('aiDone').focus();
     await prepareImport();
   }
   async function prepareImport() {
@@ -103,14 +112,15 @@ export function initOpenAiSettings(onChange) {
     }
   }
   function revoke(id) {
-    if (id) post({ token: id, disconnect: true }, AbortSignal.timeout(3000), true).catch(() => {});
+    if (id) return post({ token: id, disconnect: true }, AbortSignal.timeout(3000), true).catch(() => {});
   }
   function disconnect(reason) {
     close();
-    if (!token) return;
+    if (!token && !linked) return;
     clearTimeout(expiry);
     revoke(token);
     token = null;
+    linked = false;
     verified = false;
     render();
     onChange(typeof reason === 'string' ? reason : undefined);
@@ -175,9 +185,24 @@ export function initOpenAiSettings(onChange) {
   $('aiLater').onclick = () => { close(); skip(); };
   $('aiSkip').onclick = () => { skip(); settings.focus(); };
   $('aiDisconnect').onclick = disconnect;
-  window.addEventListener('pagehide', disconnect);
+  if (canLink) {
+    $('aiLocalIntro').hidden = true;
+    $('aiLinkPanel').hidden = false;
+    $('aiPrivacy').textContent = 'OpenAI previews require confirmation in AGC Local and may use API credits. Local previews keep your prompt and scan here.';
+    $('aiLocalStep').textContent = 'Leave AGC Local running and return here to choose “Use AGC Local for this tab”.';
+    $('aiLink').onclick = () => {
+      linked = true;
+      close();
+      skip();
+      render();
+      onChange();
+    };
+  }
+  if (inPopup) confirmLocalPreview({ prepareImport, clear, showError, post, submit, revoke });
+  else window.addEventListener('pagehide', disconnect);
 
-  async function plan(prompt, signal) {
+  async function plan(prompt, signal, mission = false) {
+    if (linked) return requestLocalPreview(prompt, signal, mission);
     const id = token;
     if (!id || limited()) throw new Error('Reconnect in AI settings to send another request.');
     attempts++;
@@ -186,7 +211,7 @@ export function initOpenAiSettings(onChange) {
     let res, data;
     try {
       renewExpiry();
-      res = await post({ token: id, prompt }, signal);
+      res = await submit(id, prompt, signal, mission);
       data = await res.json();
     } catch { throw new Error(retry('Local AI service unavailable.', 'Check your connection and try again.')); }
     if (signal.aborted || token !== id) throw new Error('Preview cancelled.');
@@ -211,12 +236,17 @@ export function initOpenAiSettings(onChange) {
     }
     if (res.status === 409) throw new Error(data?.error === 'limit' ? 'OpenAI request limit reached. Use a local preview.'
       : 'A preview is already running. Wait for it to finish.');
-    if (res.status === 422) throw new Error(unsupported);
+    if (res.status === 422) throw new Error(mission ? missionHelp : unsupported);
     if (res.status === 403) throw new Error('Check API key permissions and GPT-6 Luna access in your OpenAI project.');
     if (res.status === 429) throw new Error(data?.error === 'quota'
       ? 'Check your OpenAI API credits and spending limit.' : retry('OpenAI is busy.', 'Wait and try again.'));
     if (res.status === 504) throw new Error(timeoutMessage());
     throw new Error(retry('OpenAI is unavailable.', 'Try again later or preview locally.'));
   }
-  return { get active() { return !!token; }, get limited() { return !!token && limited(); }, usage, plan, timeoutMessage };
+  return {
+    get active() { return !!token || linked; },
+    get linked() { return linked; },
+    get limited() { return !!token && limited(); },
+    usage, plan, timeoutMessage,
+  };
 }

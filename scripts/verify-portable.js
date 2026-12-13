@@ -93,8 +93,56 @@ try {
   assert.equal((await disconnected).status(), 200);
   assert.deepEqual(posts.slice(2), [{token, disconnect:true}]);
   assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '1');
+  // Serve the built editor under its Pages origin, fully intercepted. The
+  // popup uses the real extracted loopback server and its real response headers.
+  if (url === 'http://127.0.0.1:41683/agc/') {
+    const site = 'https://linobr.github.io/agc/';
+    const context = await browser.newContext();
+    const web = await context.newPage();
+    const brief = 'Create a 45 second escape under the stars.';
+    const localCalls = [];
+    await context.route('**/*', async route => {
+      const request = route.request(), address = request.url();
+      if (address.startsWith(site) && request.method() === 'GET') {
+        const asset = await context.request.get(url + address.slice(site.length), { maxRedirects: 0 });
+        return route.fulfill({ response: asset });
+      }
+      if (address.startsWith(url)) {
+        if (request.method() === 'POST') localCalls.push(request.postDataJSON());
+        return route.continue();
+      }
+      errors.push('Unexpected request outside the web editor and AGC Local');
+      return route.abort();
+    });
+    context.on('weberror', e => errors.push(e.error().message));
+    await web.goto(site);
+    await web.click('#aiSetup');
+    await web.click('#aiLink');
+    await web.click('#tryIslandBtn');
+    await web.click('#missionMode');
+    await web.fill('#gamePrompt', brief);
+    const windowOpened = web.waitForEvent('popup');
+    await web.getByRole('button', { name:'Preview with OpenAI', exact:true }).click();
+    const popup = await windowOpened;
+    await popup.waitForSelector('#aiKey:enabled');
+    assert.equal(await popup.innerText('#aiReviewPrompt'), brief);
+    assert.deepEqual(localCalls, []);
+    await popup.fill('#aiKey', key);
+    await popup.click('#aiEnable');
+    await web.click('#applyPrompt');
+    assert.equal(await web.inputValue('#gameMode'), '45');
+    assert.equal(await web.inputValue('#lightingMode'), 'moonlight');
+    const session = localCalls[1].token;
+    assert.deepEqual(localCalls, [{ key, single:true }, { token:session, prompt:brief, mission:true },
+      { token:session, disconnect:true }]);
+    const saved = await web.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.body.innerHTML]));
+    for (const value of [key, session]) assert(!saved.includes(value), 'Unexpected session data in web editor');
+    assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '11');
+    await context.close();
+    console.log('Hosted mission preview passed against the unpacked AGC Local server with a simulated response.');
+  } else console.warn('Default port in use. Skipped the web editor link check.');
   assert.deepEqual(errors, []);
-  console.log('Portable ZIP passed. Local preview, one simulated request, private exports and disconnect verified.');
+  console.log('Portable ZIP passed. Local preview, one-request limit, private exports and disconnect verified.');
 } finally {
   await browser?.close();
   if (server?.pid && server.exitCode === null && server.signalCode === null) {

@@ -76,6 +76,22 @@ Open **Prompt** on a scan with a valid start. Write one request at a time, up to
 
 ![English treasure hunt preview showing the proposed route and objects on Pine Island](docs/assets/agc-prompt-en.png)
 
+### Design a mission
+
+Open **Try example → Prompt → Design a mission**. The three examples work offline. Choose one, preview the changes and select **Replace gameplay**. A single **Undo** restores the previous objects, rules, lighting and timer.
+
+| Mission | What happens |
+| --- | --- |
+| **Treasure relay** | Pick up a coin, star and chest. Cross the checkpoint and return in 45 seconds. |
+| **Moonlight escape** | The star wakes a slow chaser. Grab the chest and return before the minute runs out. |
+| **Guard switch** | The star disables a guard. Collect the gem and avoid a patrol on your way back. |
+
+You can change the number of seconds in a timed example. For a custom brief, connect OpenAI and try “Build a 50-second night mission with a coin that wakes a chaser and a star that disables a guard.” AGC can combine 1–5 pickups, up to four enemies, a checkpoint, a timer and lighting. Check the proposed interpretation before applying it. AGC fits the design to your map locally. A request can use credits even if the proposed objects do not fit.
+
+### Place objects at landmarks
+
+In **Edit game**, choose a detected place and object, then **Use in prompt**. Try “Place a guard by the door” or “Add a checkpoint at the bridge”. AGC looks for named objects in the GLB and tests the approach on foot. Geometry-based suggestions have a **Possible** label. Check them in **Game Test**. If no suitable place appears, position the object in **Gameplay**. Placing a pickup off the guided route clears directions that would lead to the wrong place.
+
 <a id="ein-spiel-schritt-für-schritt-ändern"></a>
 
 ### Edit a game one step at a time
@@ -198,9 +214,13 @@ AGC’s built-in **Commands** mode understands short English and German requests
 5. Choose **Try example → Prompt** or reopen your saved project. **Preview locally** keeps the prompt on this device. Only **Preview with OpenAI** sends the prompt to [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Some precise edits always run locally.
 6. Choose **OpenAI → Disconnect** to end the session. You can still apply or discard a completed preview. Reloading requires entering the key again.
 
+#### Keep a scene open in the hosted editor
+
+Start the current AGC Local package. If its terminal shows `http://127.0.0.1:41683/agc/`, choose **AI → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). Choose **Preview with OpenAI**. In the local window, review the text, enter or import your key and confirm that one request. The editor receives the validated game plan. Enter your key only in the local window. If you see a different port or your browser blocks the window, use AGC Local directly.
+
 #### Costs and limits
 
-AGC checks concrete commands locally before sending a request, including placement and object limits. If this check fails, it uses no API credits or request allowance. Timer and checkpoint commands run locally.
+In **Edit game**, AGC checks concrete commands locally before sending a request, including placement and object limits. If this check fails, it uses no API credits or request allowance. Timer, landmark and checkpoint commands run locally. An obviously impossible time limit blocks playable export. The check estimates a minimum travel time. Obstacles and detours can add time.
 
 OpenAI previews can consume [API credits](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) even if you discard the result. API usage is billed separately from ChatGPT subscriptions. The counter shows how many requests you started in this tab. A failed or canceled attempt uses the one-request allowance, and AGC does not retry automatically. Local commands stay available.
 
@@ -319,6 +339,8 @@ The preview normally runs at [localhost:4173/agc/](http://localhost:4173/agc/). 
 | `src/starter-game.js`, `src/player-model.js` | Route checks, starter games and player model |
 | `src/prompt-language.js`, `src/prompt-intent.js`, `src/english-edits.js` | Command parsing and English phrasing |
 | `src/game-prompt.js`, `src/prompt-editor.js`, `src/pickup-rule.js` | Proposals, pickup rules, preview and history |
+| `src/missions.js`, `src/landmarks.js`, `src/landmark-edits.js` | Mission design, scan landmarks and local placement |
+| `src/local-preview.js` | One-request confirmation between the hosted editor and AGC Local |
 | `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optional on-device model on macOS |
 | `src/openai-settings.js`, `scripts/openai-prompt.mjs` | Optional OpenAI sessions on localhost |
 | `scripts/portable-editor.js`, `scripts/portable-server.mjs` | Packaged local editor |

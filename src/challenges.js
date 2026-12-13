@@ -2,7 +2,7 @@ import { MathUtils, Vector3 } from 'three';
 import { GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { availableName } from './prompt-intent.js';
 import { normalizeRequest, normalizeGameRequest } from './prompt-language.js';
-import { resolvePickup } from './pickup-rule.js';
+import { hasPickupCondition, resolvePickup } from './pickup-rule.js';
 import { validTimeLimit } from './project.js';
 import { createStarterGame } from './starter-game.js';
 
@@ -25,6 +25,9 @@ export function challengeRequest(text) {
     return { timeLimit: seconds };
   }
   if (/^(?:timed race|time trial)$/.test(race)) return { timeLimit: 60 };
+  // Keep complete timer commands above. In a pickup condition, words like
+  // "Race Medal" and "Checkpoint Token" may be names from Gameplay.
+  if (hasPickupCondition(input)) return null;
   if (/\bcheckpoints?\b/.test(input))
     throw new Error('Try “Add a checkpoint” or “Add a checkpoint at Star 2”. Move the flag in Gameplay to place it elsewhere.');
   if (/\b(?:timer|time limit|countdown|time trial|timed race|race)\b/.test(input))

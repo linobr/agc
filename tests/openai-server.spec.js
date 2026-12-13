@@ -143,3 +143,25 @@ test('one-request mode counts an attempt before dispatch, even on failure or con
   expect(calls).toHaveLength(2);
   expect((await post({ token, disconnect:true })).status).toBe(200);
 });
+
+test('a mission is explicit, strictly bounded and cannot carry code or a map', async () => {
+  const { post, connect, calls, replies } = await start();
+  const token = await connect();
+  const body = { token, prompt: 'Give me a spooky 45-second treasure hunt.', mission: true };
+  const design = { items: ['coin','star'], enemies: [
+    { behavior: 'chase', pace: 'slow', trigger: 'activate', pickup: 1 },
+  ], checkpoint: true, seconds: 45, lighting: 'night' };
+  for (const bad of [{ ...body, mission: false }, { ...body, scene: {} }, { token, disconnect: true, mission: true }])
+    expect((await post(bad)).status).toBe(400);
+  expect(calls).toHaveLength(0);
+  replies.push(answer(design), answer({ ...design, script: 'bad' }), answer({ ...design, items: [] }),
+    answer({ ...design, enemies: [{ ...design.enemies[0], pickup: 4 }] }), answer(plan), answer(design));
+  expect(JSON.parse((await post(body)).text)).toEqual({ plan: design });
+  const payload = await calls[0].json();
+  expect(payload).toMatchObject({ store: false, input: body.prompt, text: { format: {
+    name: 'collection_mission', strict: true, schema: { additionalProperties: false },
+  } } });
+  expect(payload.text.format.schema.required.sort()).toEqual(Object.keys(design).sort());
+  for (let i = 0; i < 4; i++) expect((await post(body)).status).toBe(422);
+  expect((await post({ token, prompt })).status).toBe(422);
+});

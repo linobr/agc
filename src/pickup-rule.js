@@ -22,20 +22,27 @@ function resolve(reference, names, objects, kind) {
   const number = kind === 'enemy' && name.match(/^(?:enemy|gegner) #?([1-9]\d*)$/)?.[1];
   const index = ordinal(word);
   const label = number ? 'any' : names.get(index ? rest.join(' ') : name);
-  // "Star 2" is a displayed label, "the second star" is a position within
-  // the matching shape. Never fall back to another object after a rename.
-  if (!label) {
+  // A generated "Gold gem" keeps its name when "Gold gem 2" is added.
+  // Prefer a unique displayed name within the requested shape. Ordinals
+  // always use list order, and quoted names bypass the shape lookup.
+  if (!label || kind === 'collectible' && !index) {
     const literal = name.replace(/^["“](.+)["”]$/, '$1').replace(/ #(?=\d)/, ' ');
     const named = objects.filter(o => o.type === kind &&
       o.name.trim().toLowerCase().replace(/\s+/g, ' ').replace(/ #(?=\d)/, ' ') === literal);
     if (named.length > 1) throw new Error('Several matches. Give each object a unique name in Gameplay.');
-    if (named.length === 1) return named[0];
-    throw new Error(help);
+    if (named.length === 1) {
+      if (!label || (named[0].shape ?? 'gem') === label) return named[0];
+      throw new Error('Several matches. Put the exact name in quotes or say “the first ' + label + '” to choose by shape.');
+    }
+    if (!label) throw new Error(help);
   }
   const matches = number ? objects.filter(o => matchesEnemyNumber(o, number)) : objects.filter(o => o.type === kind &&
     (label === 'any' || label === (kind === 'enemy' ? o.behavior : o.shape ?? 'gem')));
-  if (!index && matches.length > 1)
-    throw new Error('Several matches. Specify which one, like “the first star” or “the second guard”.');
+  if (!index && matches.length > 1) {
+    if (number) throw new Error('Several matches. Give each enemy a unique number in Gameplay.');
+    const noun = label === 'any' ? 'enemy' : label === 'chase' ? 'chaser' : label;
+    throw new Error('Several matches. Put the exact name in quotes or say “the first ' + noun + '”.');
+  }
   const object = matches[(index || 1) - 1];
   if (!object) throw new Error('No matching ' + kind + '. Check the items in Gameplay.');
   return object;
@@ -45,7 +52,11 @@ export const resolvePickup = (reference, objects) => resolve(reference, shapes, 
 
 // Catch conditions in either order before an object noun can trigger creation.
 // Unsupported rules stay local and receive help rather than a replacement plan.
-export const isRuleRequest = text => /\b(?:when|whenever|once|as soon as|if|after|on (?:collecting|picking up|grabbing)|wenn|sobald|beim (?:einsammeln|aufheben)|disable|enable|(?:de)?activate|(?:de)?aktivier\w*)\b/.test(normalizeRequest(text));
+export const hasPickupCondition = input => /\b(?:when|whenever|once|as soon as|if|after|on (?:collecting|picking up|grabbing)|wenn|sobald|beim (?:einsammeln|aufheben))\b/.test(input);
+export function isRuleRequest(text) {
+  const input = normalizeRequest(text);
+  return hasPickupCondition(input) || /\b(?:disable|enable|(?:de)?activate|(?:de)?aktivier\w*)\b/.test(input);
+}
 
 function parseRule(text) {
   let input = normalizeRequest(text);

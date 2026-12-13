@@ -1,0 +1,17 @@
+#aiDialog #aiReviewPrompt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30dvh;
+  overflow-y: auto;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--mint);
+}
+#aiLinkPanel {
+  border-block: 1px solid #d9e5df;
+  margin-block: 14px;
+}
+#aiLinkPanel #aiLink { width: 100%; }

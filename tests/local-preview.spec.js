@@ -1,0 +1,247 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { missionHelp } from '../src/prompt-plan.mjs';
+
+const site = 'https://linobr.github.io';
+const local = 'http://127.0.0.1:41683';
+const fake = 'sk-' + 'local-preview-test-'.repeat(2);
+const token = 'synthetic-session-local-only';
+const prompt = 'Make a game with two gems.';
+const edit = { action: 'create', gems: 2, enemies: 0, behavior: 'patrol', pace: 'normal' };
+const mission = { items: ['coin', 'star'], seconds: 45, checkpoint: true, lighting: 'night',
+  enemies: [{ behavior: 'chase', pace: 'slow', trigger: 'activate', pickup: 1 }] };
+const dialog = readFileSync(new URL('../index.html', import.meta.url), 'utf8').match(/<dialog id="aiDialog"[\s\S]+?<\/dialog>/)[0];
+
+// Only the two real, isolated browser origins are simulated. Serve the actual
+// dialog and settings code from the test server, without loading WebGL or HMR.
+const html = `<!doctype html><title>Preview test</title>
+  <button id="aiSettings">AI</button><button id="aiSetup"></button><button id="promptMode"></button>
+  <div id="aiWelcome"><button id="aiSkip"></button></div><div id="promptUsage"></div>
+  <button id="run">Preview</button><output></output>${dialog}
+  <script type="module">
+    import { initOpenAiSettings } from './src/openai-settings.js';
+    let controller;
+    window.messages = [];
+    addEventListener('message', e => messages.push(e.data));
+    const ai = window.settings = initOpenAiSettings(() => { if (!ai.active) controller?.abort(); });
+    document.querySelector('#run').onclick = async () => {
+      controller = new AbortController();
+      const output = document.querySelector('output');
+      output.textContent = 'Waiting';
+      try {
+        const result = await ai.plan('${prompt}', controller.signal, !!window.mission);
+        output.textContent = JSON.stringify(result.plan);
+      } catch (error) { output.textContent = error.message; }
+    };
+  </script>`;
+
+async function setup({ page, context, request, baseURL }, reply) {
+  const posts = [];
+  await context.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (![site, local, 'https://example.invalid'].includes(url.origin)) return route.abort();
+    if (url.pathname === '/agc/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.pathname === '/agc/api/openai') {
+      expect(url.origin).toBe(local);
+      if (req.method() === 'GET') return route.fulfill({ json: { available: true } });
+      const body = req.postDataJSON();
+      posts.push(body);
+      if (body.key) return route.fulfill({ json: { token } });
+      if (body.disconnect) return route.fulfill({ json: {} });
+      if (reply) return reply(route);
+      return route.fulfill({ json: { plan: body.mission ? mission : edit } });
+    }
+    if (url.pathname.endsWith('/local-preview.css')) return route.fulfill({ contentType: 'text/javascript', body: '' });
+    if (!/^\/agc\/src\/(openai-settings\.js|local-preview\.js|prompt-plan\.mjs)$/.test(url.pathname)) return route.abort();
+    const response = await request.get(new URL(url.pathname, baseURL).href, { maxRedirects: 0 });
+    return route.fulfill({ response });
+  });
+  await page.goto(site + '/agc/');
+  await page.click('#aiSettings');
+  await expect(page.locator('#aiKey')).toBeHidden();
+  await expect(page.locator('#aiKey')).toBeDisabled();
+  await page.click('#aiLink');
+  expect(await page.evaluate(() => [window.settings.active, window.settings.linked])).toEqual([true, true]);
+  expect(context.pages()).toHaveLength(1);
+  expect(posts).toEqual([]);
+  return posts;
+}
+
+async function launch(page) {
+  const pending = page.waitForEvent('popup');
+  await page.click('#run');
+  const popup = await pending;
+  await expect(popup.locator('#aiReviewPrompt')).toHaveText(prompt);
+  await expect(popup.locator('#aiKey')).toBeEnabled();
+  await expect(popup.locator('#aiSingle')).toBeChecked();
+  await expect(popup.locator('#aiSingle')).toBeDisabled();
+  expect(popup.url()).toBe(local + '/agc/#confirm-preview');
+  return popup;
+}
+
+test('a web preview transfers only text, requires local confirmation, and revokes its single-use session', async ({ page, context, request, baseURL }) => {
+  const posts = await setup({ page, context, request, baseURL });
+  const popup = await launch(page);
+  await popup.setInputFiles('#aiFile', { name:'key.txt', mimeType:'text/plain', buffer: Buffer.from(fake) });
+  await expect(popup.locator('#aiEnable')).toBeFocused();
+  expect(posts).toEqual([]);
+  const messages = await popup.evaluate(() => window.messages);
+  expect(messages).toEqual([{ type: 'agc:preview', id: expect.any(String), prompt, mission: false }]);
+  await popup.click('#aiEnable');
+  await expect(page.locator('output')).toHaveText(JSON.stringify(edit));
+  await expect.poll(() => posts).toEqual([{ key: fake, single: true }, { token, prompt }, { token, disconnect: true }]);
+  const received = await page.evaluate(() => window.messages);
+  expect(received).toEqual([{ type: 'agc:ready' }, { type: 'agc:plan', id: messages[0].id, plan: edit }]);
+  await page.evaluate(() => { window.mission = true; });
+  const next = await launch(page);
+  await expect(next.locator('#aiKey')).toHaveValue('');
+  await next.fill('#aiKey', fake);
+  await next.click('#aiEnable');
+  await expect(page.locator('output')).toHaveText(JSON.stringify(mission));
+  await expect.poll(() => posts.slice(3)).toEqual([{ key: fake, single: true }, { token, prompt, mission: true }, { token, disconnect: true }]);
+  const state = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, window.messages, document.body.innerHTML]));
+  for (const secret of [fake, token]) expect(state).not.toContain(secret);
+  await page.reload();
+  expect(await page.evaluate(() => window.settings.linked)).toBe(false);
+});
+
+test('cancel, disconnect and blocked popups leave the provider untouched', async ({ page, context, request, baseURL }) => {
+  const posts = await setup({ page, context, request, baseURL });
+  const popup = await launch(page);
+  await popup.fill('#aiKey', fake);
+  await popup.press('#aiKey', 'Enter');
+  await popup.click('#aiLater');
+  await expect(page.locator('output')).toContainText('cancelled');
+  const pending = await launch(page);
+  await page.click('#aiSettings');
+  await page.click('#aiDisconnect');
+  await expect.poll(() => pending.isClosed()).toBe(true);
+  expect(await page.evaluate(() => window.settings.active)).toBe(false);
+  await page.click('#aiSettings');
+  await page.click('#aiLink');
+  await page.evaluate(() => { window.open = () => null; });
+  await page.click('#run');
+  await expect(page.locator('output')).toContainText('Allow pop-ups');
+  expect(posts).toEqual([]);
+});
+
+test('malformed plans and raw provider details never return to the web editor', async ({ page, context, request, baseURL }) => {
+  const posts = await setup({ page, context, request, baseURL }, route =>
+    route.fulfill({ json: { plan: { ...edit, extra: fake }, detail: token } }));
+  const popup = await launch(page);
+  await popup.fill('#aiKey', fake);
+  await popup.click('#aiEnable');
+  await expect(page.locator('output')).toContainText('supported edit');
+  await expect.poll(() => posts.at(-1)).toEqual({ token, disconnect: true });
+  const received = await page.evaluate(() => window.messages);
+  expect(received.at(-1)).toEqual({ type: 'agc:error', id: expect.any(String), code: 'invalid' });
+});
+
+test('cancelling an in-flight preview revokes the local session and ignores late results', async ({ page, context, request, baseURL }) => {
+  const { promise, resolve } = Promise.withResolvers();
+  const posts = await setup({ page, context, request, baseURL }, async route => {
+    await promise;
+    await route.fulfill({ json: { plan: edit } }).catch(() => {});
+  });
+  const popup = await launch(page);
+  await popup.fill('#aiKey', fake);
+  await popup.click('#aiEnable');
+  await expect.poll(() => posts.at(-1)).toEqual({ token, prompt });
+  await expect(popup.locator('#aiKey')).toHaveValue('');
+  await page.click('#aiSettings');
+  await page.click('#aiDisconnect');
+  resolve();
+  await expect.poll(() => posts.at(-1)).toEqual({ token, disconnect: true });
+  await expect(page.locator('output')).toContainText('cancelled');
+  expect(await page.evaluate(() => window.messages.some(m => m.type === 'agc:plan'))).toBe(false);
+});
+
+test('the popup waits for disconnect but a failed cleanup does not discard a valid plan', async ({ page, context, request, baseURL }) => {
+  await setup({ page, context, request, baseURL });
+  const closing = Promise.withResolvers(), release = Promise.withResolvers();
+  await context.route(local + '/agc/api/openai', async route => {
+    if (!route.request().postDataJSON()?.disconnect) return route.fallback();
+    closing.resolve();
+    await release.promise;
+    await route.abort();
+  });
+  const popup = await launch(page);
+  await popup.fill('#aiKey', fake);
+  await popup.click('#aiEnable');
+  await closing.promise;
+  await expect(popup.locator('#aiPrivacy')).toContainText('Closing');
+  await expect(page.locator('output')).toHaveText('Waiting');
+  release.resolve();
+  await expect(page.locator('output')).toHaveText(JSON.stringify(edit));
+});
+
+test('a session opened after cancellation is revoked without sending the prompt', async ({ page, context, request, baseURL }) => {
+  const posts = await setup({ page, context, request, baseURL });
+  const opening = Promise.withResolvers(), release = Promise.withResolvers();
+  await context.route(local + '/agc/api/openai', async route => {
+    if (!route.request().postDataJSON()?.key) return route.fallback();
+    opening.resolve();
+    await release.promise;
+    await route.fulfill({ json: { token } });
+  });
+  const popup = await launch(page);
+  await popup.fill('#aiKey', fake);
+  await popup.click('#aiEnable');
+  await opening.promise;
+  await page.click('#aiSettings');
+  await page.click('#aiDisconnect');
+  await expect(popup.locator('#aiPrivacy')).toContainText('Closing');
+  release.resolve();
+  await expect(page.locator('output')).toContainText('cancelled');
+  expect(posts).toEqual([{ token, disconnect: true }]);
+});
+
+test('an unavailable or outdated local editor times out before any prompt is sent', async ({ page, context, request, baseURL }) => {
+  await page.clock.install();
+  const posts = await setup({ page, context, request, baseURL });
+  await context.route(local + '/agc/', route => route.fulfill({ contentType: 'text/html', body: '<p>Old version</p>' }));
+  const pending = page.waitForEvent('popup');
+  await page.click('#run');
+  const popup = await pending;
+  await expect(popup.locator('p')).toHaveText('Old version');
+  await page.clock.fastForward(16000);
+  await expect(page.locator('output')).toContainText('Start the latest AGC Local');
+  expect(posts).toEqual([]);
+});
+
+test('other origins have no link option and cannot reveal the local input', async ({ page, context, request, baseURL }) => {
+  const posts = await setup({ page, context, request, baseURL });
+  await page.goto('https://example.invalid/agc/');
+  await page.click('#aiSettings');
+  await expect(page.locator('#aiLink')).toBeHidden();
+  const pending = page.waitForEvent('popup');
+  await page.evaluate(url => { window.preview = window.open(url); }, local + '/agc/#confirm-preview');
+  const popup = await pending;
+  await expect(popup.locator('#aiDialog')).toBeVisible();
+  await page.evaluate(origin => {
+    window.preview.postMessage({ type: 'agc:preview', id: crypto.randomUUID(), prompt: 'Make a game', mission: false }, origin);
+  }, local);
+  await expect.poll(() => popup.evaluate(() => window.messages.length)).toBe(1);
+  await expect(popup.locator('#aiKey')).toBeDisabled();
+  await expect(popup.locator('#aiReviewPrompt')).toBeHidden();
+  expect(posts).toEqual([]);
+});
+
+test('unsupported missions show the same guidance in the web editor and AGC Local', async ({ page, context, request, baseURL }) => {
+  const posts = await setup({ page, context, request, baseURL }, route =>
+    route.fulfill({ status: 422, json: { detail: fake } }));
+  await page.evaluate(() => { window.mission = true; });
+  const popup = await launch(page);
+  await popup.fill('#aiKey', fake);
+  await popup.click('#aiEnable');
+  await expect(page.locator('output')).toHaveText(missionHelp);
+  await page.goto(local + '/agc/');
+  await page.click('#aiSettings');
+  await page.fill('#aiKey', fake);
+  await page.click('#aiEnable');
+  await expect(page.locator('#aiSettings')).toHaveText('OpenAI');
+  await page.evaluate(() => { window.mission = true; });
+  await page.click('#run');
+  await expect(page.locator('output')).toHaveText(missionHelp);
+  expect(posts.filter(body => body.prompt)).toEqual(Array(2).fill({ token, prompt, mission: true }));
+});
