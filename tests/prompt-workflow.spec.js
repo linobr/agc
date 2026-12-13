@@ -1,3 +1,4 @@
+import { advanced } from './fixture.js';
 import { expect, test } from '@playwright/test';
 import { Vector3 } from 'three';
 import { createEnemy } from '../src/enemies.js';
@@ -51,6 +52,7 @@ test('undo and redo restore whole games, rule targets, route and lighting withou
   await apply('#starSwitch');
   const triggered = await items();
   expect(triggered[0].rules[0].action.targetId).toBe(created.at(-1).id);
+  await page.click('#moreExamples');
   await apply('[data-prompt="Switch to moonlight"]');
   await expect(page.locator('#lightingMode')).toHaveValue('moonlight');
   const undo = page.locator('#undoPrompt'), redo = page.locator('#redoPrompt');
@@ -72,7 +74,9 @@ test('undo and redo restore whole games, rule targets, route and lighting withou
   await undo.click();
   await apply('[data-prompt="Add a treasure chest"]');
   await expect(redo).toBeHidden();
+  await advanced(page, 'gamePanel');
   await page.locator('#addTrigger').click();
+  await page.click('#promptTab');
   await expect(undo).toBeHidden();
   expect(posts).toEqual([]);
 });

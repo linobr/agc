@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { roomFile, scanFile } from './fixture.js';
+import { advanced, roomFile, scanFile } from './fixture.js';
 import { checkPlan, commandPlan, proposeGame } from '../src/game-prompt.js';
 import { routeHint, createStarterGame } from '../src/starter-game.js';
 import { GameSession } from '../src/gameplay.js';
@@ -92,7 +92,9 @@ test('command preview is isolated, discard restores the scene, undo protects lat
   await apply(page, 'Entferne alle Gegner');
   await expect(page.locator('#gameCount')).toHaveText('3/100');
   await preview(page, 'Add 2 enemies');
+  await advanced(page, 'gamePanel');
   await page.locator('#addTrigger').click();
+  await page.click('#promptTab');
   await expect(page.locator('#applyPrompt')).toBeHidden();
   await expect(page.locator('#undoPrompt')).toBeHidden();
   expect((await save(page)).gameplay.at(-1).type).toBe('trigger');
@@ -109,6 +111,7 @@ test('route and enemies survive v6 reopen and an unchanged walk rebuild but not 
   await expect(page.locator('#chooseProjectScan')).toBeVisible();
   await page.locator('#projectScanInput').setInputFiles(roomFile());
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await advanced(page, 'walkPanel');
   await page.locator('#walkRebuild').click();
   const restored = await save(page);
   expect(restored.route).toEqual(game.route);
@@ -116,6 +119,7 @@ test('route and enemies survive v6 reopen and an unchanged walk rebuild but not 
   await page.locator('#gameBtn').click();
   await expect(page.locator('#gameMessage')).toContainText('gem 1 of 5');
   await page.keyboard.press('Escape');
+  await advanced(page, 'gamePanel');
   await page.locator('#gameObjectSelect').selectOption(game.gameplay[0].id);
   const x = page.locator('#game-position-x');
   await x.fill('0.25');
@@ -138,7 +142,9 @@ test('model sees only the prompt, late responses cannot overwrite intervening ed
   await page.locator('#gamePrompt').fill('Zwei Kristalle');
   await page.locator('#previewPrompt').click();
   expect(await started).toEqual({ prompt:'Zwei Kristalle' });
+  await advanced(page, 'gamePanel');
   await page.locator('#addGoal').click();
+  await page.click('#promptTab');
   release();
   await expect(page.locator('#promptStatus')).toContainText('Scene changed');
   await expect(page.locator('#applyPrompt')).toBeHidden();
@@ -148,6 +154,7 @@ test('model sees only the prompt, late responses cannot overwrite intervening ed
 test('tiny scan can be scaled and restored without altering its GLB or start settings', async ({page}) => {
   await page.goto('./');
   await page.locator('#fileInput').setInputFiles(scanFile([-.4,0,-.4,-.4,0,.4,.4,0,.4,.4,0,-.4],[0,1,2,0,2,3]));
+  await page.click('#undoFitBtn');
   await expect(page.locator('#fitScanBtn')).toBeVisible();
   const before = await save(page);
   await page.locator('#fitScanBtn').click();

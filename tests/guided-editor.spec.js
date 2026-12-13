@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { roomFile, scanFile } from './fixture.js';
+import { advanced, roomFile, scanFile } from './fixture.js';
 
 async function importRoom(page) {
   await page.goto('./');
@@ -52,8 +52,9 @@ test('manual changes cannot be discarded by starter undo, and a new scene asks f
   await page.locator('#starterBtn').click();
   await page.keyboard.press('Escape');
   await expect(page.locator('#undoStarterBtn')).toBeVisible();
-  await page.locator('[data-panel="gamePanel"]').click();
+  await advanced(page, 'gamePanel');
   await page.locator('#addTrigger').click();
+  await page.click('#promptTab');
   await expect(page.locator('#undoStarterBtn')).toBeHidden();
   page.once('dialog', d => d.dismiss());
   await page.locator('#newSceneBtn').click();
@@ -73,18 +74,23 @@ test('a short floor keeps the editor intact and explains why no game was made', 
   await expect(page.locator('#stepHint')).toContainText('No clear 2.25 m route');
   await expect(page.locator('#sceneStatus')).toHaveText('EDITOR MODE');
   await expect(page.locator('#gameCount')).toHaveText('0/100');
+  await advanced(page, 'gamePanel');
   await page.locator('#addGoal').click();
+  await page.click('#promptTab');
   await expect(page.locator('#gameCount')).toHaveText('1/100');
   await expect(page.locator('#starterBtn')).toBeHidden();
 });
 
 test('rotated physics uses local body offsets and leaves walk data available after stop', async ({ page }) => {
   await importRoom(page);
+  await advanced(page, 'objectPanel');
   const rotation = page.locator('[data-vector=rotation][data-axis=z]');
   await rotation.fill('10');
   await rotation.press('Tab');
+  await page.click('#promptTab');
   await page.locator('#repairBtn').click();
   await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  await advanced(page, 'objectPanel');
   await page.locator('[data-body=dynamic]').click();
   await page.locator('#testBtn').click();
   const alignment = await page.evaluate(() => {

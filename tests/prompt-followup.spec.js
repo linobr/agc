@@ -1,3 +1,4 @@
+import { advanced } from './fixture.js';
 import { expect, test } from '@playwright/test';
 import { Vector3 } from 'three';
 import { commandPlan, localEditPlan, proposeGame } from '../src/game-prompt.js';
@@ -75,6 +76,7 @@ test('the editor prompt buttons build, tune and extend a game without a provider
   expect((await definitions()).map(o => o.type)).toEqual(['collectible','collectible','goal']);
   await useButton('+ Patrol');
   expect((await definitions()).at(-1).behavior).toBe('patrol');
+  await page.click('#moreExamples');
   await useButton('Slow chase');
   expect((await definitions()).at(-1)).toMatchObject({ behavior: 'chase', speed: 0.65 });
   await useButton('No enemies');
@@ -97,6 +99,7 @@ test('manual island enemies share unique numbers with German aliases and refuse 
   await page.goto('./');
   await page.click('#tryIslandBtn');
   await expect(page.locator('#gameCount')).toHaveText('2/100');
+  await advanced(page, 'gamePanel');
   const select = page.locator('#gameObjectSelect');
   const name = page.locator('#gameName');
   async function add(expected) {
@@ -116,11 +119,13 @@ test('manual island enemies share unique numbers with German aliases and refuse 
   await rename('Gegner 3');
   await add('Enemy 4');
   await rename('Gegner 2');
+  await page.click('#promptTab');
   await page.fill('#gamePrompt', 'Remove Enemy 2');
   await page.click('#previewPrompt');
   await expect(page.locator('#promptStatus')).toContainText('Several matches');
   await expect(page.locator('#applyPrompt')).toBeHidden();
   await expect(page.locator('#gameCount')).toHaveText('5/100');
+  await advanced(page, 'gamePanel');
   await select.selectOption(second);
   await expect(name).toHaveValue('Enemy 2');
   expect(posts).toEqual([]);

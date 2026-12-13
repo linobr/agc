@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { roomFile } from './fixture.js';
+import { advanced, roomFile } from './fixture.js';
 
 test('compact editor keeps import and inspector controls reachable without external fonts', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 375, height: 667 });
@@ -49,6 +49,7 @@ test('typing F in an editor field leaves the scene camera in place', async ({ pa
   await page.locator('#addBoxBtn').click();
   await page.evaluate(() => window.agcDebug.camera.position.set(30, 20, 40));
   const cameraDistance = () => page.evaluate(() => window.agcDebug.camera.position.length());
+  await advanced(page, 'objectPanel');
   const name = page.locator('#objectName');
   // The End key scrolls the page on macOS. Place the caret explicitly.
   await name.focus();

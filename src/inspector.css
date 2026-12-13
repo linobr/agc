@@ -1,0 +1,142 @@
+/* Keep the authoring controls within reach while the scene stays visible. */
+.top-actions { flex: none; }
+#aiSettings {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 13px;
+  white-space: nowrap;
+  color: #fff;
+  background: #145f48;
+  border-color: #145f48;
+}
+#aiSettings:hover { background: #0b4734; }
+#aiSettings.connected { color: #15523e; }
+#aiSettings.connected:hover { background: #d7ecdf; }
+#aiSettings.unverified:hover { background: #ffe8b1; }
+@media (min-width: 1121px) {
+  .inspector { width: clamp(343px, 26vw, 395px); }
+}
+@media (min-width: 981px) and (max-width: 1240px) {
+  .topbar { gap: 15px; padding-inline: 16px; }
+  .top-actions { gap: 5px; }
+  .top-actions .quiet-button { font-size: 12px; padding-inline: 7px; }
+  .brand-sub { display: none; }
+  .inspector { width: 331px; }
+}
+.workspace-modes {
+  display: flex;
+  gap: 4px;
+  padding: 12px 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.workspace-modes button {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  padding: 12px 6px;
+  font-size: 14px;
+  font-weight: 650;
+  color: #526a60;
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0;
+}
+.workspace-modes button:hover { background: #f4f8f5; }
+.workspace-modes button:is([aria-pressed=true], [aria-expanded=true]) {
+  background: #e5f5ec;
+  border-color: #17825e;
+  color: #0c5840;
+}
+.workspace-modes .icon { width: 19px; height: 19px; }
+.panel-nav { gap: 2px; padding: 7px 9px; flex-wrap: wrap; }
+.panel-nav button[aria-pressed=true] { background: #184f40; color: #fff; }
+.panel-nav button[aria-pressed=true]:hover { background: #133a30; }
+.inspector-scroll { min-height: 0; }
+.inspector-scroll :is(section, div)[tabindex="-1"]:focus { outline: none; }
+#createTools { display: flex; flex-direction: column; }
+#createTools.needs-start #nextStep { order: -1; background: #fff7e6; }
+#createTools.needs-start #stepTitle { color: #845310; }
+#createTools h2 { font-size: 19px; line-height: 1.24; margin: 6px 0 8px; letter-spacing: -.35px; }
+#createTools :is(#welcomeGuide, #promptPaused) > p {
+  color: #50665c;
+  line-height: 1.55;
+  margin: 8px 0 16px;
+}
+#welcomeGuide .idea-label { display: block; margin: 22px 0 8px; font-weight: 650; color: #216047; }
+#firstIdea {
+  width: 100%;
+  min-height: 94px;
+  padding: 12px;
+  resize: vertical;
+  border-radius: 10px;
+  border: 1px solid #b8d2c2;
+  background: #fafdfb;
+  color: #1d382e;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+#firstIdea:focus-visible { outline: 2px solid var(--green); }
+#firstIdea::placeholder { color: #61766c; }
+.idea-actions { margin-top: 10px; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+#ideaHelp { font-size: 12px; }
+#ideaWarning { background: #fff7e6; padding: 8px; border-radius: 6px; }
+#promptShortcut { display: none; }
+#promptPanel { background: #fff; padding: 17px; }
+#promptPanel .section-title { font: 650 16px system-ui,sans-serif; color: #20372c; letter-spacing: -.25px; }
+#promptMode { font-size: 11px; padding: 5px 8px; }
+#promptTabs button { font-size: 12px; min-height: 31px; }
+#gamePrompt { min-height: 88px; background: #fcfdfb; font-size: 14px; border-radius: 10px; }
+#gamePrompt::placeholder { color: #64796f; }
+#extraExamples { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
+.prompt-examples button { padding: 6px 9px; }
+#moreExamples { background: transparent; color: #425e52; }
+#moreExamples::after { content: ' +'; }
+#moreExamples[aria-expanded=true]::after { content: ' −'; }
+#promptHelp, #promptUsage { font-size: 12px; color: #4d6359; margin: 9px 0 0; line-height: 1.4; }
+#previewPrompt:enabled { background: #14674e; color: #fff; border-color: #14674e; }
+#previewPrompt:enabled:hover { background: #0b4837; }
+#previewPrompt:disabled { background: #f2f5f3; color: #67776e; opacity: 1; }
+.prompt-actions button { min-height: 38px; }
+#landmarkTools { padding-top: 12px; border-top: 1px solid #edf1ee; }
+#nextStep { padding: 13px 17px; background: #f6f9f6; }
+#stepHint { font-size: 12px; color: #445a50; margin: 0 0 9px; }
+#starterOptions { margin-bottom: 8px; }
+#starterBtn { background: white; border: 1px solid #b9cebf; color: #225d46; box-shadow: none; }
+#starterBtn:hover { background: #e2f3eb; }
+#playState { padding: 3px 8px; border-radius: 12px; background: #f4f4ef; }
+#playState[data-ready=true] { background: #e4f5e8; }
+.play-panel { padding: 13px 16px; border-top: 1px solid var(--line); }
+.play-panel .section-title { margin-bottom: 8px; }
+.inspector-footer { padding: 10px 16px; border-top: 0; display: flex; gap: 6px; }
+.inspector-footer .file-button { flex: 1; padding: 4px; height: auto; min-height: 32px; font-size: 11px; }
+#downloadScan { margin-bottom: 0; }
+@media (max-height: 760px) and (min-width: 981px) {
+  .workspace-modes { padding-top: 3px; }
+  .workspace-modes button { padding: 8px 6px; }
+  .play-panel, .inspector-footer { padding-block: 7px; }
+  #promptPanel { padding-block: 10px; }
+  #gamePrompt { min-height: 70px; }
+}
+@media (max-width: 980px) {
+  .workspace-modes { position: sticky; top: 0; background: white; z-index: 2; padding-top: 6px; }
+  .panel-nav { position: sticky; top: 52px; background: white; z-index: 1; }
+  #gamePrompt, #firstIdea { font-size: 16px; }
+  .shell:not(:has(#gameHud:not([hidden]))) #promptShortcut { display: inline-flex; color: #15523e; background: #e5f5ec; }
+  .top-actions { flex: 0 1 auto; }
+}
+@media (max-width: 560px) {
+  .top-actions { width: 100%; flex-basis: 100%; }
+  #promptShortcut { margin-left: auto; }
+  #aiSettings { margin-right: auto; }
+  .topbar:has(#openExampleBtn:not([hidden])) .top-actions { justify-content: space-between; }
+  .topbar:has(#openExampleBtn:not([hidden])) #promptShortcut { margin-left: 0; }
+  .topbar:has(#openExampleBtn:not([hidden])) #aiSettings { margin-right: 0; }
+  .top-actions .quiet-button .icon { display: none; }
+  #aiSettings { padding-inline: 8px; gap: 4px; }
+  .top-actions .quiet-button { padding-inline: 6px; }
+}

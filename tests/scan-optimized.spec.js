@@ -1,3 +1,4 @@
+import { advanced } from './fixture.js';
 import {test,expect} from '@playwright/test';
 import * as THREE from 'three';
 import {analyzeScan,deriveScan,DEFAULT_CLEANUP,activateScan} from '../src/scan-cleanup.js';
@@ -59,7 +60,9 @@ async function save(page) {
 }
 test('crop preview is transient, repeated crop + Undo restore exact recipes, v5 reopens optimized parameters and proxy',async({page})=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('/');await page.locator('#fileInput').setInputFiles(denseFile());await expect(page.locator('#scanPanel')).toBeVisible();
+  await page.goto('/');await page.locator('#fileInput').setInputFiles(denseFile());
+  await advanced(page, 'scanPanel');
+  await expect(page.locator('#scanPanel')).toBeVisible();
   await page.locator('#cropStart').click();await page.locator('#cropSize0').fill('6');await page.locator('#cropPreview').click();await expect(page.locator('#cleanupStatus')).toContainText('Preview only');
   expect((await save(page)).objects[0].cleanup.crop).toBeNull();expect(await page.evaluate(()=>agcDebug.objects[0].root.visible)).toBe(true);
   await page.locator('#cropKeep').click();await expect(page.locator('#cleanupStatus')).toContainText('Applied');const first=await save(page);
@@ -72,6 +75,7 @@ test('crop preview is transient, repeated crop + Undo restore exact recipes, v5 
   const saved=await save(page);expect(saved.version).toBe(5);expect(saved.objects[0].cleanup.optimization.target).toBe(500);expect(saved.objects[0].cleanup.proxy.target).toBe(500);
   await page.reload();await page.locator('#projectInput').setInputFiles({name:'optimized.agc',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(saved))});await page.locator('#projectScanInput').setInputFiles(denseFile());await expect(page.locator('#projectStatus')).toContainText('Project opened');
   expect((await save(page)).objects[0].cleanup).toEqual(saved.objects[0].cleanup);await expect(page.locator('#scanMode')).toHaveValue('optimized');
+  await advanced(page, 'scanPanel');
   await page.locator('#cleanupReset').click();await expect(page.locator('#scanMode')).toHaveValue('original');await expect(page.locator('#scanComparison')).toContainText('Crop steps: 0');
   expect(await page.evaluate(()=>agcDebug.objects[0].root.children[0].geometry.index.count/3)).toBe(3200);expect(errors).toEqual([]);
 });

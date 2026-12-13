@@ -1,3 +1,4 @@
+import { advanced } from './fixture.js';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createEnemy } from '../src/enemies.js';
@@ -88,6 +89,7 @@ test('generated trigger names stay unique after deleting an earlier trigger', as
   await page.goto('./');
   await page.click('#tryIslandBtn');
   await expect(page.locator('#gameCount')).toHaveText('2/100');
+  await advanced(page, 'gamePanel');
   const select = page.locator('#gameObjectSelect');
   async function add(label) {
     await page.click('#addTrigger');

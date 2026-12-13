@@ -9,6 +9,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { localGlbResourceURL, readLocalGlb } from "./glb.js";
 import * as CANNON from "cannon-es";
 import "./style.css";
+import "./inspector.css";
+import { initInspector } from "./inspector.js";
 import { analyzeWalk, chaseCamera, WalkPlayer, triangleOverlay } from "./walk.js";
 import { makePlayer } from './player-model.js';
 import { createStarterGame, matchesRoute } from './starter-game.js';
@@ -169,7 +171,20 @@ const gameplayEditor = new GameplayEditor(scene, {
   notify,
   change: updateStats,
 });
+const showPanel = initInspector({
+  endTest: resetTest,
+  openExample,
+  onNavigate(id) {
+    if (id !== 'walkPanel' && spawnMode) setSpawnMode(false);
+    if (id !== 'scanPanel' && scanEditor.preview) {
+      scanEditor.cancelPreview();
+      notify('Crop preview closed. Your scan is unchanged.');
+    }
+  },
+});
 const prompts = offlineGame ? null : initPromptEditor({
+  openingProject: () => !!pendingProject,
+  reveal: () => showPanel('promptPanel', false),
   display: proposal => {
     renderLighting(proposal?.presentation || presentation);
     gameplayEditor.showPreview(proposal?.definitions ? proposal : null);
@@ -446,6 +461,7 @@ function showLoading(message) {
 function finishLoading() {
   $("loadingOverlay").hidden = true;
   document.querySelector('.inspector').inert = false;
+  prompts?.refresh();
 }
 async function prepareImportedScan(root, cleanup) {
   const analysis = new AbortController();
@@ -573,7 +589,7 @@ async function importFile(file) {
       resetTest();
       starter = null;
       mapFit = null;
-      prompts?.reset();
+      prompts?.reset(!replacing);
       for (const old of [...objects].filter(o => o.kind === 'model')) removeEntry(old);
     }
     const entry = addEntry(root, source.fileName.replace(/\.glb$/i, ""), 'model', position);
@@ -585,13 +601,17 @@ async function importFile(file) {
     walkSettings.spawnMode = "auto"; walkSettings.spawn = null;
     rebuildWalk();
     if(scan.cleanup.autoTune && scan.analysis.triangles>scan.cleanup.proxy.target) await scanEditor.autoTune(true);
-    document.querySelector('.inspector-scroll').scrollTop = 0;
+    // Only try a new scale on a standalone import. Restored projects, existing
+    // game objects and scans that already have a usable start retain their size.
+    const fitMessage = !offlineGame && !walkData?.spawn && canFitMap(entry) ? fitMap(entry, true) : '';
+    showPanel('promptPanel', false);
     if (objects.length === 1 && !gameplayEditor.definitions.length) drafts?.beginScene();
     else drafts?.beginEditedScene();
-    projectMessage(entry.exportScanFile
-      ? "Scan imported. Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
-      : "Scan imported. Save Project downloads settings only. Keep the original GLB to reopen.");
-    notify(`Imported ${source.fileName} · ${entry.meshes} meshes`);
+    const reminder = entry.exportScanFile
+      ? "Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
+      : "Save Project downloads settings only. Keep the original GLB to reopen.";
+    projectMessage(`${fitMessage || 'Scan imported.'} ${reminder}`);
+    notify(fitMessage || `Imported ${source.fileName} · ${entry.meshes} ${entry.meshes === 1 ? 'mesh' : 'meshes'}`);
   } catch (error) {
     if (root && !objects.some(entry => entry.root === root)) cleanNode(root);
     if (token === loadToken) {
@@ -680,6 +700,7 @@ function saveProject(duringSwitch = false) {
 }
 function reviewBeforePlay() {
   if ($('previewBadge').hidden && !$('cancelPrompt').hidden) {
+    showPanel('promptPanel', false);
     $('cancelPrompt').focus();
     notify('Wait for the preview or cancel it first.');
     return true;
@@ -699,6 +720,7 @@ function cancelExport(message = 'Export cancelled. No ZIP was downloaded.') {
 async function exportPlayable() {
   if (reviewBeforePlay()) return;
   if (scanEditor.preview) {
+    showPanel('scanPanel', false);
     $('cropCancelPreview').focus();
     projectMessage('Apply or cancel the crop preview first. The ZIP always includes the full original scan.');
     return;
@@ -913,7 +935,7 @@ async function applyProject(project, {
   resetTest();
   starter = null;
   mapFit = null;
-  prompts?.reset();
+  prompts?.reset(!!modelRoot && !objects.some(o => o.kind === 'model'));
   for (const entry of [...objects]) removeEntry(entry);
   setTimeLimit(project.timeLimit);
   gameplayEditor.load(project.gameplay);
@@ -959,7 +981,7 @@ async function applyProject(project, {
   rebuildWalk();
   setGameRoute(project.route);
   updateGameReadiness();
-  document.querySelector('.inspector-scroll').scrollTop = 0;
+  showPanel('promptPanel', false);
   drafts?.beginScene(recovered);
   projectMessage(recovered ? "Draft restored. Save Project to keep a copy."
     : "Project opened. Keep the original GLB and save your changes before leaving.");
@@ -1026,8 +1048,9 @@ function focus(entry = selected) {
   orbit.update();
 }
 function refreshCollider(entry) {
-  invalidateWalk();
   if (!entry) return;
+  const checkScale = entry.kind === 'model' && !walkData && !testMode && !walkPlayer;
+  const couldFit = checkScale && canFitMap(entry);
   const b = localBoundsFor(entry.root),
     worldCenter = entry.root.localToWorld(b.center.clone()),
     worldScale = entry.root.getWorldScale(new THREE.Vector3());
@@ -1053,6 +1076,11 @@ function refreshCollider(entry) {
     );
   $("collisionDimensions").textContent =
     `${s.x.toFixed(2)} × ${s.y.toFixed(2)} × ${s.z.toFixed(2)} units`;
+  // The guide needs the new dimensions on reset, including when an earlier
+  // edit already invalidated the walk data.
+  invalidateWalk();
+  if (checkScale && (couldFit !== canFitMap(entry) || (mapFit && mapFit.signature !== signature())))
+    updateGameReadiness();
 }
 function syncInspector() {
   if (!selected) return;
@@ -1374,16 +1402,6 @@ canvas.addEventListener("pointercancel", onPointerUp);
 function signature() {
   return JSON.stringify(objects.map(e => [e.id, ...e.root.position.toArray(), ...e.root.quaternion.toArray(), ...e.root.scale.toArray()]));
 }
-function showPanel(id) {
-  const panel = $(id);
-  if (panel.hidden) return;
-  panel.focus({ preventScroll: true });
-  panel.scrollIntoView({ block: 'start' });
-}
-for (const button of document.querySelectorAll('[data-panel]')) {
-  button.onclick = () => showPanel(button.dataset.panel);
-}
-
 // Extra triggers or sentries need not erase a generated path. Moving a
 // checkpoint or the start does, even when the scene still passes validation.
 function routeFingerprint() {
@@ -1413,7 +1431,8 @@ function updateGuide(blockers, notes) {
   $('gameModeRow').hidden = !hasScan || (!hasRules && $('gameMode').value === '0') || playing;
   $('exportPlayableBtn').hidden = !!activeExport || !hasScan || !hasRules;
   $('cancelExport').hidden = !activeExport;
-  $('welcomeGuide').hidden = !empty;
+  $('welcomeGuide').hidden = hasScan || playing;
+  $('promptPaused').hidden = !playing;
   $('openExampleBtn').hidden = empty;
   $('newSceneBtn').hidden = empty;
   $('aiTransfer').hidden = empty;
@@ -1433,12 +1452,14 @@ function updateGuide(blockers, notes) {
   $('nextStep').hidden = !hasScan || playing;
   const canCreate = !hasRules && !!walkData?.spawn;
   $('starterBtn').hidden = $('starterOptions').hidden = !canCreate;
-  const canPrompt = !!walkData?.spawn && !playing && !offlineGame;
-  $('promptPanel').hidden = document.querySelector('[data-panel="promptPanel"]').disabled = !canPrompt;
+  const needsStart = !walkData?.spawn;
+  $('promptPanel').hidden = !hasScan || playing || !!offlineGame;
+  $('createTools').classList.toggle('needs-start', needsStart);
+  $('stepTitle').textContent = needsStart ? 'Find a player start' : canCreate ? 'Quick start' : 'Next step';
+  $('gamePrompt').setAttribute('aria-describedby', needsStart ? 'stepHint promptHelp' : 'promptHelp');
   prompts?.refresh(playing);
   if (mapFit && (mapFit.model !== model || mapFit.signature !== signature())) mapFit = null;
-  const width = hasScan ? Math.max(Math.abs(model.overlay.scale.x), Math.abs(model.overlay.scale.z)) : 0;
-  const canFit = !hasRules && objects.length === 1 && width > 0 && width < 4 && !mapFit;
+  const canFit = canFitMap(model);
   $('fitScanBtn').hidden = !canFit;
   $('undoFitBtn').hidden = hasRules || !mapFit;
   if (canFit) $('fitScanBtn').textContent = 'Fit scan to 40 m';
@@ -1449,16 +1470,20 @@ function updateGuide(blockers, notes) {
   repair.hidden = false;
   let hint;
   if (canFit && !walkData?.spawn) {
-    hint = 'This scan is too small for a player at its current scale. Enlarge it to map size and try Auto Spawn. The original file stays unchanged.';
-    repair.hidden = true;
+    hint = model.autoFitFailed
+      ? 'Scaling alone did not find a floor. Check the scan orientation and place a start on clear ground to enable previews.'
+      : 'Fit the scan to find a player start and enable previews. Your original GLB stays unchanged.';
+    repair.hidden = !model.autoFitFailed;
+    repair.textContent = 'Check walk settings';
+    repair.onclick = () => showPanel('walkPanel');
   } else if (!walkData) {
-    hint = 'Check the floor and start position after changing the scene.';
+    hint = 'Recalculate the floor to find a player start and enable previews.';
     repair.textContent = 'Recalculate surfaces';
     repair.onclick = () => {
       if (!rebuildWalk()) showPanel('walkPanel');
     };
   } else if (!walkData.spawn) {
-    hint = 'No valid start position. Check the scale or place a spawn on a clear floor.';
+    hint = 'Place a player start on clear ground in Walk settings to enable previews.';
     repair.textContent = 'Check walk settings';
     repair.onclick = () => showPanel('walkPanel');
   } else if (hasRules && !ready) {
@@ -1467,12 +1492,17 @@ function updateGuide(blockers, notes) {
     repair.onclick = () => showPanel('gamePanel');
   } else {
     repair.hidden = true;
-    hint = canCreate ? 'Collect gold gems and return to the green goal. AGC checks the route before you play.' :
+    hint = canCreate ? 'Or try a gem hunt with a return goal.' :
       (gameRoute && starter?.hint) || 'Start Game Test to try your route. Save Project keeps your edits.';
   }
   if ($('stepHint').textContent !== hint) $('stepHint').textContent = hint;
 }
 
+function canFitMap(model) {
+  if (!model || mapFit || objects.length !== 1 || gameplayEditor.definitions.length) return false;
+  const width = Math.max(Math.abs(model.overlay.scale.x), Math.abs(model.overlay.scale.z));
+  return width > 0 && width < 4;
+}
 function refreshMap(model) {
   select(model);
   syncInspector();
@@ -1480,29 +1510,55 @@ function refreshMap(model) {
   updateStats();
   focus(model);
 }
-$('fitScanBtn').onclick = () => {
-  if (gameplayEditor.busy() || pendingProject || $('fitScanBtn').hidden) return;
-  const model = objects[0];
-  const { size } = boundsFor(model.root);
+function fitMap(model, automatic = false) {
+  const { root } = model;
+  const { size, center, box } = boundsFor(root);
   const factor = 40 / Math.max(size.x, size.z);
-  const scale = model.root.scale.clone().multiplyScalar(factor);
-  if (!scale.toArray().every(n => Math.abs(n) <= 10000) || size.y * factor > 10000)
-    return notify('The scan is outside the supported scale range. Adjust the size manually.');
-  const original = { model, scale: model.root.scale.clone(), settings: structuredClone(walkSettings) };
-  model.root.scale.copy(scale);
+  const scale = root.scale.clone().multiplyScalar(factor);
+  // Scale about the floor centre. A scanner's origin can be far away from the
+  // mesh, so simply scaling about it could move the player off the map.
+  const anchor = center.setY(box.min.y);
+  const position = root.position.clone().sub(anchor).multiplyScalar(factor).add(anchor);
+  if (!scale.toArray().every(n => Math.abs(n) <= 10000) || size.y * factor > 10000 ||
+      !position.toArray().every(n => Math.abs(n) <= 1e6)) {
+    model.autoFitFailed = automatic;
+    updateGameReadiness();
+    return 'A 40 m map is outside the supported range. Original scale kept.';
+  }
+  const original = { model, position: root.position.clone(), scale: root.scale.clone(), settings: structuredClone(walkSettings) };
+  root.scale.copy(scale);
+  root.position.copy(position);
   walkSettings.spawnMode = 'auto';
+  model.autoFitFailed = false;
   mapFit = { ...original, signature: signature() };
   refreshMap(model);
-  notify(walkData?.spawn ? 'Map fitted. Start position found.' : 'Map fitted. Check walk settings or undo the scale.');
-};
-$('undoFitBtn').onclick = () => {
-  if (!mapFit || $('undoFitBtn').hidden || gameplayEditor.busy() || pendingProject || mapFit.signature !== signature()) return;
-  const { model, scale, settings } = mapFit;
+  if (automatic && !walkData?.spawn) {
+    model.autoFitFailed = true;
+    undoMapFit();
+    return 'No player start found at 40 m. Original scale kept.';
+  }
+  if (automatic) return 'Auto-scaled to 40 m. Player start found.';
+  return walkData?.spawn ? 'Map fitted. Start position found.' : 'Map fitted. Check walk settings or undo the scale.';
+}
+function undoMapFit() {
+  const { model, position, scale, settings } = mapFit;
   mapFit = null;
+  model.root.position.copy(position);
   model.root.scale.copy(scale);
   walkSettings = settings;
   for (const [id, key] of [['walkSlope','slope'],['walkArea','minArea'],['walkStep','stepHeight']]) $(id).value = settings[key];
   refreshMap(model);
+}
+$('fitScanBtn').onclick = () => {
+  if (gameplayEditor.busy() || pendingProject || $('fitScanBtn').hidden) return;
+  const message = fitMap(objects[0]);
+  projectMessage(message);
+  notify(message);
+};
+$('undoFitBtn').onclick = () => {
+  if (!mapFit || $('undoFitBtn').hidden || gameplayEditor.busy() || pendingProject || mapFit.signature !== signature()) return;
+  undoMapFit();
+  projectMessage('Previous map scale and walk settings restored. Your GLB is unchanged.');
 };
 $('starterBtn').onclick = () => {
   if (gameplayEditor.busy() || pendingProject || gameplayEditor.definitions.length) return;
@@ -1576,6 +1632,9 @@ function disposeWalk() {
 }
 function invalidateWalk() {
   if (walkData && !walkPlayer && !testMode && signature() !== walkSignature) {
+    // Never save a computed start from the previous transform. Authored
+    // coordinates remain available for manual validation after editing.
+    if (walkSettings.spawnMode === 'auto') walkSettings.spawn = null;
     disposeWalk();
     $("walkStatus").textContent = 'Scene changed. Recalculate walk surfaces before Walk Test.';
     scanEditor.updateProxyStatus();
@@ -1967,7 +2026,7 @@ $("objectName").addEventListener("change", (e) => {
   updateStats();
 });
 bindFileInput("fileInput", importFile);
-for (const id of ["fileButton", "importEmptyBtn"])
+for (const id of ["fileButton", "importEmptyBtn", "promptImport"])
   $(id).addEventListener("click", () => $("fileInput").click());
 $("addBoxBtn").addEventListener("click", addPrimitive);
 $("addPrimitiveBottom").addEventListener("click", addPrimitive);

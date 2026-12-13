@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { challengeRequest } from '../src/challenges.js';
 import { createEnemy } from '../src/enemies.js';
 import { isRuleRequest, pickupRule, resolvePickup } from '../src/pickup-rule.js';
-import { roomFile } from './fixture.js';
+import { advanced, roomFile } from './fixture.js';
 
 function gem(id, name) {
   return { id, name, type: 'collectible', position: [2, .7, 0], size: [.5, .5, .5], enabled: true, rules: [] };
@@ -94,11 +94,13 @@ for (const connected of [false, true]) {
     expect(flag.type).toBe('checkpoint');
     expect([flag.position[0], flag.position[2]]).toEqual([first.position[0], first.position[2]]);
     const guard = (await items()).find(o => o.type === 'enemy');
+    await advanced(page, 'gamePanel');
     for (const [object, name] of [[first, 'Race Medal'], [second, 'Checkpoint Token'], [guard, 'Timer']]) {
       await page.selectOption('#gameObjectSelect', object.id);
       await page.fill('#gameName', name);
       await page.locator('#gameName').press('Tab');
     }
+    await page.click('#promptTab');
     await preview('When I collect the Race Medal, disable the guard and add a timer.', 'Try', false);
     await preview('When I collect the Race Medal, disable the guard.', 'Collect “Race Medal” to disable “Timer”');
     await preview('Disable Timer when I collect Checkpoint Token.', 'Collect “Checkpoint Token” to disable “Timer”');

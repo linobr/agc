@@ -2,7 +2,7 @@
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
-import { roomFile, stepFile } from '../tests/fixture.js';
+import { advanced, roomFile, stepFile } from '../tests/fixture.js';
 const url=process.argv[2] || 'http://127.0.0.1:4189/agc/';
 const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist']});
 try {
@@ -16,6 +16,8 @@ try {
   await page.locator('#importEmptyBtn').waitFor();
   assert.equal(await page.evaluate(()=>typeof window.agcDebug),'undefined');
   await page.locator('#fileInput').setInputFiles(roomFile());
+  await page.locator('#loadingOverlay').waitFor({ state: 'hidden' });
+  await advanced(page, 'walkPanel');
   await page.getByText(/2 walkable candidates/).waitFor();
   assert.match(await page.locator('#walkRegions').textContent(),/Regions: 1/);
   await page.locator('#walkSlope').fill('35'); await page.locator('#walkSlope').press('Tab');
@@ -54,6 +56,7 @@ try {
   // Exercise step-up through production keyboard input and observable telemetry only.
   await page.locator('#fileInput').setInputFiles(stepFile());
   await page.waitForFunction(()=>document.querySelector('#walkStatus').textContent.includes('14 collision triangles'));
+  await advanced(page, 'walkPanel');
   await setSpawn(-2,.04,0); await page.locator('#walkBtn').click();
   await page.waitForFunction(()=>document.querySelector('#walkTelemetry').textContent.includes('grounded'));
   await page.keyboard.down('d');

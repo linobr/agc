@@ -2,7 +2,7 @@
 import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { scanFile } from '../tests/fixture.js';
+import { advanced, scanFile } from '../tests/fixture.js';
 const url=process.argv[2] || 'http://127.0.0.1:4189/agc/';
 const scanPath=process.argv[3];
 if(scanPath && !['localhost','127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Private scans are restricted to localhost verification.');
@@ -17,8 +17,8 @@ try {
   await page.locator('#fileInput').setInputFiles(scanPath || scanFile(
     [-6,2,-6,-6,2,6,6,2,6,6,2,-6, 0,2,-6,0,5,-6,0,5,6,0,2,6, 20,2,0,20,2,.01,20.01,2,.01,20.01,2,0],
     [0,1,2,0,2,3,4,5,6,4,6,7,8,9,10,8,10,11]));
-  await page.locator('#scanPanel').waitFor({timeout:180000});
   await page.locator('#loadingOverlay').waitFor({state:'hidden',timeout:180000});
+  await advanced(page, 'scanPanel');
   await mkdir('artifacts/scan-verification',{recursive:true});
   const shot=async name=>{await page.locator('#scanPanel').scrollIntoViewIfNeeded();await page.screenshot({timeout:120000,path:`artifacts/scan-verification/${scanPath?'real':'synthetic'}-${name}.png`});};
   await shot('original');
@@ -43,7 +43,10 @@ try {
   const cropped=await page.locator('#scanComparison').textContent(),cropStatus=await page.locator('#cleanupStatus').textContent();
   await page.locator('#scanMode').selectOption('original'); await page.locator('#loadingOverlay').waitFor({state:'hidden'});await shot('original-restored');
   await page.locator('#scanMode').selectOption('cleaned'); await page.locator('#loadingOverlay').waitFor({state:'hidden'});
-  await page.locator('#backgroundMode').selectOption('dark');await shot('dark');
+  await advanced(page, 'viewPanel');
+  await page.locator('#backgroundMode').selectOption('dark');
+  await advanced(page, 'scanPanel');
+  await shot('dark');
   assert.deepEqual(errors,[]);
   const result={url,realScan:!!scanPath,original,auto,cropped,cropStatus,errors};
   await writeFile(`artifacts/scan-verification/${scanPath?'real':'synthetic'}-metrics.json`,JSON.stringify(result,null,2));

@@ -10,8 +10,55 @@
   border-radius: 8px;
   background: var(--mint);
 }
-#aiLinkPanel {
-  border-block: 1px solid #d9e5df;
-  margin-block: 14px;
+#aiDialog.help-dialog { width: min(452px, calc(100vw - 24px)); overscroll-behavior: contain; }
+#aiDialog .dialog { padding: clamp(16px, 5vw, 26px); }
+#aiDialog .dialog-close { width: 32px; height: 32px; color: #40594d; }
+#aiDialog .dialog-close:hover { border-radius: 8px; background: var(--mint); }
+#aiDialog .ai-steps { counter-reset: step; list-style: none; padding: 0; margin: 16px 0; }
+#aiDialog .ai-steps li {
+  position: relative;
+  counter-increment: step;
+  padding: 0 0 0 35px;
+  overflow-wrap: anywhere;
 }
-#aiLinkPanel #aiLink { width: 100%; }
+#aiDialog .ai-steps li + li { margin-top: 18px; }
+#aiDialog .ai-steps li::before {
+  content: counter(step);
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 24px;
+  height: 24px;
+  text-align: center;
+  border-radius: 50%;
+  font: 650 13px/24px system-ui, sans-serif;
+  background: var(--mint);
+  color: #146347;
+}
+#aiDialog .ai-steps h3 { color: var(--ink); font-size: 14px; line-height: 24px; margin: 0; }
+#aiDialog :is(#aiDownload, details) p { margin: 5px 0 0; background: transparent; padding: 0; }
+#aiDialog #aiDownload :is(a.quiet-button, #aiLink) {
+  display: block;
+  width: 100%;
+  text-align: center;
+  font-size: 13px;
+  line-height: 18px;
+  margin-top: 10px;
+  text-decoration: none;
+}
+#aiDialog #aiDownload a.quiet-button {
+  border: 1px solid #bad5c7;
+  border-radius: 8px;
+  color: #146347;
+  font-weight: 650;
+}
+#aiDialog #aiDownload a.quiet-button:hover { background: var(--mint); }
+#aiDialog #aiDownload #aiMacNote { color: #58675e; margin-top: 8px; }
+#aiDialog details { border-top: 1px solid var(--line); margin-top: 14px; }
+#aiDialog summary { padding: 12px 0 3px; color: #146347; font-weight: 600; cursor: pointer; }
+#aiDialog details code { overflow-wrap: anywhere; color: var(--ink); }
+#aiDialog .ai-single input { flex-shrink: 0; margin: 0; }
+#aiDialog .ai-actions .primary-button { min-height: 38px; }
+#aiDialog #aiLater { margin-right: auto; padding-inline: 0; }
+#aiDialog #aiLater:hover { text-decoration: underline; text-underline-offset: 3px; }
+#aiDialog #aiKeyStatus { background: var(--mint); }
+#aiDialog .ai-actions { margin-top: 14px; }

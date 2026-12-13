@@ -4,7 +4,7 @@ import { createEnemy } from '../src/enemies.js';
 import { inspectGameReadiness } from '../src/game-readiness.js';
 import { GameSession } from '../src/gameplay.js';
 import { analyzeWalk, WalkPlayer } from '../src/walk.js';
-import { scanFile } from './fixture.js';
+import { advanced, scanFile } from './fixture.js';
 import { floorMesh, scanEntries } from './walk-fixtures.js';
 
 const object = (type, x) => ({
@@ -102,6 +102,7 @@ test('changing the time limit refreshes readiness and the ZIP export button', as
   await page.goto('./');
   await page.setInputFiles('#fileInput', scanFile([-50,0,-8, -50,0,8, 50,0,8, 50,0,-8], [0,1,2,0,2,3]));
   await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  await advanced(page, 'gamePanel');
   await page.click('#addGoal');
   const spawn = await page.evaluate(() => window.agcDebug.walk.data.spawn.toArray());
   for (const [axis, value] of [['x', spawn[0] + (spawn[0] > 0 ? -40 : 40)], ['z', spawn[2]]]) {
@@ -111,6 +112,7 @@ test('changing the time limit refreshes readiness and the ZIP export button', as
   }
   const button = page.locator('#exportPlayableBtn');
   await expect(button).toBeEnabled();
+  await page.click('#promptTab');
   await page.fill('#gamePrompt', 'Set the timer to 10 seconds');
   await page.click('#previewPrompt');
   await page.click('#applyPrompt');

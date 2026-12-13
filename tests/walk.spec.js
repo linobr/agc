@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { roomFile, scanFile } from './fixture.js';
+import { advanced, roomFile, scanFile } from './fixture.js';
 import { floorMesh, scanEntries } from './walk-fixtures.js';
 import { analyzeWalk, chaseCamera, WalkPlayer } from '../src/walk.js';
 import { BoxGeometry, Mesh, PerspectiveCamera, Vector3 } from 'three';
@@ -10,6 +10,7 @@ test('scan walk: supported spawn, gravity, movement, wall, respawn and editor', 
   await page.locator('#fileInput').setInputFiles(roomFile());
   await expect(page.locator('#walkStatus')).toContainText('2 walkable candidates');
   await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  await advanced(page, 'walkPanel');
   await page.locator('#walkSurfaces').check();
   await page.locator('#walkColliders').check();
   await page.locator('#walkBtn').click();
@@ -54,6 +55,7 @@ test('scan walk: supported spawn, gravity, movement, wall, respawn and editor', 
   await page.screenshot({path:test.info().outputPath('walk.png')});
   await page.keyboard.press('Escape');
   await expect(page.locator('#sceneStatus')).toHaveText('EDITOR MODE');
+  await advanced(page, 'objectPanel');
   const y=page.locator('[data-vector="position"][data-axis="y"]');
   await y.fill('4'); await y.press('Tab');
   await expect(page.locator('#walkStatus')).toContainText('Scene changed');
@@ -80,6 +82,7 @@ test('no support or headroom refuses walk without breaking editor; thresholds in
   await page.locator('#fileInput').setInputFiles(roomFile());
   await expect(page.locator('#walkStatus')).toContainText('Spawn found.');
   await expect(page.locator('.inspector')).toHaveJSProperty('inert', false);
+  await advanced(page, 'walkPanel');
   await page.locator('#walkSlope').fill('80'); await page.locator('#walkSlope').press('Tab');
   await page.locator('#walkRebuild').click();
   await expect(page.locator('#walkStatus')).toContainText('Use slope 0–50');

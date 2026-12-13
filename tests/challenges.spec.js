@@ -7,7 +7,7 @@ import { GameSession } from '../src/gameplay.js';
 import { createEnemy } from '../src/enemies.js';
 import { analyzeWalk } from '../src/walk.js';
 import { floorMesh, scanEntries } from './walk-fixtures.js';
-import { roomFile } from './fixture.js';
+import { advanced, roomFile } from './fixture.js';
 
 const island = JSON.parse(readFileSync(new URL('../public/examples/pine-island.agc', import.meta.url), 'utf8'));
 const scene = () => ({ walk: analyzeWalk(scanEntries(floorMesh(24, 24))), definitions: [], timeLimit: 0 });
@@ -168,6 +168,7 @@ test('named checkpoint and manual flags stay local, retain the guided route and 
   await page.click('#previewPrompt');
   await expect(page.locator('#promptStatus')).toContainText('landmark');
   await expect(page.locator('#applyPrompt')).toBeHidden();
+  await advanced(page, 'gamePanel');
   await page.click('#addCheckpoint');
   await expect(page.locator('#gameName')).toHaveValue('Checkpoint 2');
   await expect(page.locator('#gameRuleSection')).toBeHidden();

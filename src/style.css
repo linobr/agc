@@ -713,11 +713,6 @@ button {
 #nextStep p:last-of-type:has(+ [hidden] + [hidden] + [hidden]) { margin-bottom: 0; }
 #inspectorTitle { font-size: 16px; margin: 0; overflow-wrap: anywhere; }
 #objectPanel:has(#objectProperties[hidden]) h2 { display: none; }
-#welcomeGuide ol { list-style: none; padding: 0; margin: 0; }
-#welcomeGuide li { display: flex; gap: 14px; margin: 20px 0; }
-#welcomeGuide li:last-child { margin-bottom: 4px; }
-#welcomeGuide p { margin: 4px 0; color: #586c62; font-size: 12px; line-height: 1.55; }
-#welcomeGuide .icon { width: 36px; height: 36px; color: #246e55; background: var(--mint); border-radius: 9px; padding: 8px; }
 .panel-nav { display: flex; padding: 7px 12px; gap: 2px; border-bottom: 1px solid var(--line); }
 .panel-nav button { flex: auto; padding: 7px 4px; border: 0; background: transparent; color: #435c51; font-weight: 600; font-size: 12px; border-radius: 5px; }
 .panel-nav button:hover:not(:disabled) { background: var(--mint); }

@@ -79,7 +79,7 @@ async function readPlan(prompt, useModel, signal) {
   return { plan: commandPlan(prompt), source: useModel ? 'AI unavailable · Command' : 'Command' };
 }
 
-export function initPromptEditor({ read, write, busy, display }) {
+export function initPromptEditor({ read, write, busy, display, reveal, openingProject }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
   const redo = $('redoPrompt'), localPreview = $('localPreview'), meter = $('promptUsage');
@@ -186,9 +186,13 @@ export function initPromptEditor({ read, write, busy, display }) {
     }
     preview.hidden = !!(pending || proposal);
     const text = input.value.trim();
-    preview.disabled = !text;
+    const blocked = openingProject();
+    $('pendingPrompt').hidden = !blocked;
+    const ready = !blocked && !!read().walk?.spawn && !$('promptPanel').hidden;
+    preview.disabled = !text || !ready;
+    preview.title = blocked ? $('pendingPrompt').textContent : ready ? '' : 'Find a player start before previewing changes.';
     let cloud = false;
-    if (openAi.active && !openAi.limited && text && !preview.hidden) {
+    if (ready && openAi.active && !openAi.limited && text && !preview.hidden) {
       try {
         const state = read();
         cloud = designing ? !!state.walk?.spawn && !localMission(text) :
@@ -205,6 +209,7 @@ export function initPromptEditor({ read, write, busy, display }) {
     meter.hidden = !openAi.active && !previewNotice;
     meter.textContent = openAi.active ? openAi.usage() : previewNotice;
     apply.hidden = !proposal;
+    apply.disabled = undo.disabled = redo.disabled = blocked;
     apply.textContent = proposal?.replace ? 'Replace gameplay' : 'Apply changes';
     cancel.hidden = !proposal && !pending;
     cancel.textContent = pending ? 'Cancel' : 'Discard';
@@ -213,12 +218,21 @@ export function initPromptEditor({ read, write, busy, display }) {
     undo.title = 'Undo prompt (' + past.length + ')';
     redo.title = 'Redo prompt (' + future.length + ')';
   }
-  function reset() {
+  const firstIdea = $('firstIdea');
+  firstIdea.oninput = () => {
+    const invalid = containsKey(firstIdea.value);
+    if (invalid) firstIdea.value = '';
+    $('ideaWarning').hidden = !invalid;
+    $('ideaWarning').textContent = invalid ? 'Enter API keys only in AI settings in AGC Local.' : '';
+  };
+  function reset(keepFirstIdea = false) {
     clearHistory();
     designing = false;
     otherText = '';
     updateMode();
-    input.value = '';
+    input.value = keepFirstIdea && !containsKey(firstIdea.value) ? firstIdea.value : '';
+    firstIdea.value = '';
+    $('ideaWarning').hidden = true;
     discard();
     refresh();
   }
@@ -236,6 +250,7 @@ export function initPromptEditor({ read, write, busy, display }) {
     input.focus();
   };
   $('previewBadge').onclick = () => {
+    reveal();
     apply.parentElement.scrollIntoView({ block: 'end' });
     apply.focus({ preventScroll: true });
   };
@@ -246,7 +261,7 @@ export function initPromptEditor({ read, write, busy, display }) {
   localPreview.onclick = () => runPreview(false);
   async function runPreview(allowCloud) {
     const text = input.value.trim();
-    if (busy() || pending || proposal || !text || text.length > 400) return;
+    if (busy() || pending || proposal || !text || text.length > 400 || !read().walk?.spawn || $('promptPanel').hidden) return;
     if (containsKey(text)) return input.oninput();
     const request = pending = { ...snapshot(), controller: new AbortController() };
     const timer = setTimeout(() => request.controller.abort(), openAi.linked ? 180000 : 45000);
@@ -316,11 +331,11 @@ export function initPromptEditor({ read, write, busy, display }) {
       if (pending === request) {
         pending = null;
         refresh();
-        if (proposal) {
+        if (proposal && !$('createTools').hidden) {
           apply.focus({ preventScroll: true });
           // Keep Apply and Discard visible together, even below a long brief.
           apply.parentElement.scrollIntoView({ block: 'nearest' });
-        } else status.scrollIntoView({ block: 'nearest' });
+        } else if (!$('createTools').hidden) status.scrollIntoView({ block: 'nearest' });
       }
     }
   }

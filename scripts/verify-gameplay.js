@@ -2,7 +2,7 @@
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
-import { roomFile } from '../tests/fixture.js';
+import { advanced, roomFile } from '../tests/fixture.js';
 const url=process.argv[2] || 'http://127.0.0.1:4189/agc/';
 const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist']});
 try {
@@ -11,10 +11,14 @@ try {
   page.on('response',r=>{if(/\.(js|css)(\?|$)/.test(r.url()) && r.status()>=400) errors.push(`${r.status()} ${r.url()}`);});
   page.on('requestfailed',r=>{if(/\.(js|css)(\?|$)/.test(r.url())) errors.push(r.url());});
   const response=await page.goto(url);assert.equal(response.status(),200);
-  await page.locator('#addTrigger').waitFor();assert.equal(await page.evaluate(()=>typeof window.agcDebug),'undefined');
-  await page.locator('#fileInput').setInputFiles(roomFile());await page.getByText(/2 walkable candidates/).waitFor();
+  await page.locator('#advancedTab').waitFor();assert.equal(await page.evaluate(()=>typeof window.agcDebug),'undefined');
+  await page.locator('#fileInput').setInputFiles(roomFile());
+  await page.locator('#loadingOverlay').waitFor({ state: 'hidden' });
+  await advanced(page, 'walkPanel');
+  await page.getByText(/2 walkable candidates/).waitFor();
   const fill=async(id,value)=>{await page.locator(`#${id}`).fill(String(value));await page.locator(`#${id}`).press('Tab');};
   await fill('spawnX',-3);await fill('spawnY',.04);await fill('spawnZ',0);
+  await advanced(page, 'gamePanel');
   await page.locator('#addTrigger').click();await page.locator('#gameAddRule').click();
   await page.getByLabel('Rule 1 text',{exact:true}).fill('You found the exit');await page.getByLabel('Rule 1 text',{exact:true}).press('Tab');
   await page.locator('#addGoal').click();await page.locator('#gameRequireAll').check();
@@ -45,6 +49,7 @@ try {
   assert.equal(await page.locator('#gameCount').textContent(),'3/100');
   await page.locator('#gameBtn').click();await page.waitForFunction(()=>document.querySelector('#gameHudCount').textContent==='Collectibles: 0 / 1');
   await page.locator('#gameExit').click();
+  await advanced(page, 'gamePanel');
   await page.locator('#gameObjectSelect').selectOption(saved.gameplay[2].id);await fill('game-size-x',.8);
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({url,http:response.status(),errors,game:'UI rules, blocked goal, keyboard pickup/win, objective, restart, v5 save/open and editor verified'}));

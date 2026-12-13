@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { scanFile } from "./fixture.js";
+import { advanced, scanFile } from "./fixture.js";
 const palm = scanFile();
 test("import scan, edit transform and verify collider alignment", async ({
   page,
@@ -20,6 +20,7 @@ test("import scan, edit transform and verify collider alignment", async ({
   await expect(page.locator("#objectName")).toHaveValue(
     "generated-scan",
   );
+  await advanced(page, 'objectPanel');
   await page.locator('[data-vector="rotation"][data-axis="y"]').fill("32");
   await page.locator('[data-vector="rotation"][data-axis="y"]').press("Tab");
   await page.locator('[data-vector="scale"][data-axis="x"]').fill("1.4");
@@ -59,6 +60,7 @@ test("generated physics body falls, can be grabbed and dropped, and reset restor
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await page.locator("#addBoxBtn").click();
+  await advanced(page, 'objectPanel');
   await page.locator('[data-vector="position"][data-axis="x"]').fill("3");
   await page.locator('[data-vector="position"][data-axis="x"]').press("Tab");
   await page.locator('[data-vector="position"][data-axis="y"]').fill("3");

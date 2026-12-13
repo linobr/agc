@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { roomFile, scanFile } from './fixture.js';
+import { advanced, roomFile, scanFile } from './fixture.js';
 import { commandPlan } from '../src/game-prompt.js';
 
 const fake = 'sk-' + 'synthetic-test-only-'.repeat(2);
@@ -75,7 +75,7 @@ test('a local text key is imported once and cleared on reload without a paid tes
   await page.locator('#aiDone').click();
   expect(requests).toEqual([{ key: fake }]);
   await page.reload();
-  await expect(page.locator('#aiSettings')).toHaveText('AI');
+  await expect(page.locator('#aiSettings')).toHaveText('AI setup');
   await expect(page.locator('#aiWelcome')).toBeHidden();
   await page.locator('#aiSettings').click();
   await expect(page.locator('#aiKey')).toBeFocused();
@@ -299,6 +299,10 @@ test('single-request session clearly labels paid previews and keeps local edits 
   await preview.click();
   await expect(page.locator('#promptStatus')).toContainText('OpenAI · Replace');
   await page.locator('#cancelPrompt').click();
+  await page.click('#aiSettings');
+  await expect(page.locator('#aiTitle')).toContainText('One-request limit reached');
+  await expect(page.locator('#aiActive')).toBeHidden();
+  await page.click('#aiDone');
   await expect(page.locator('#promptUsage')).toContainText('limit reached');
   await expect(page.locator('#localPreview')).toBeHidden();
   await text.fill('2 gems');
@@ -313,6 +317,7 @@ test('key-like text pasted into an object blocks both exports and storage until 
   page.on('download', download => downloads.push(download.suggestedFilename()));
   await page.goto('./');
   await page.locator('#tryIslandBtn').click();
+  await advanced(page, 'gamePanel');
   await page.locator('#gameObjectSelect').selectOption({index:1});
   const name = page.locator('#gameName');
   await name.fill(fake);

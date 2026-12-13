@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { roomFile, stepFile } from './fixture.js';
+import { advanced, roomFile, stepFile } from './fixture.js';
 
 async function save(page, selector = '#exportBtn') {
   const dl = page.waitForEvent('download');
@@ -35,6 +35,7 @@ test('project change protects unsaved work and offers a downloadable copy', asyn
 
 test('discarding changes during scan replacement resets walk settings in the saved project', async ({ page }) => {
   await openRoom(page);
+  await advanced(page, 'walkPanel');
   await page.fill('#walkSlope', '10');
   await page.press('#walkSlope', 'Tab');
   await page.setInputFiles('#fileInput', { ...stepFile(), name: 'steps.glb' });
@@ -63,10 +64,12 @@ test('a scan with a test box offers a fresh start even without gameplay', async 
 
 test('draft restores a changed game after reload, requiring the correct GLB', async ({page}) => {
   await openRoom(page);
+  await advanced(page, 'gamePanel');
   await page.locator('#addCollectible').click();
   // The label may still refer to this first save while the goal is pending.
   await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
   await page.locator('#addGoal').click();
+  await page.click('#promptTab');
   await page.locator('#gamePrompt').fill('private words only, no preview');
   const readDraft = () => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith('agc.draft.')))));
   await expect.poll(async () => (await readDraft())?.project.gameplay.map(o => o.type)).toEqual(['collectible', 'goal']);
@@ -295,6 +298,7 @@ test.describe('download safeguards', () => {
   for (const [object, button] of [['a test box', '#addBoxBtn'], ['gameplay', '#addCollectible']]) {
     test(`keeping ${object} on a new scan preserves the prior backup and drafts the new scene`, async ({ page }) => {
       await openRoom(page);
+      if (button === '#addCollectible') await advanced(page, 'gamePanel');
       await page.click(button);
       await blocked(page, '#exportBtn');
       await page.setInputFiles('#fileInput', { ...stepFile(), name: 'steps.glb' });
@@ -343,6 +347,7 @@ test.describe('download safeguards', () => {
 
   test('save before replacing a scan requires confirmation and preserves a backup', async ({ page }) => {
     await openRoom(page);
+    await advanced(page, 'gamePanel');
     await page.locator('#addCollectible').click();
     await page.locator('#fileInput').setInputFiles({ ...roomFile(), name: 'other.glb' });
     await blocked(page, '#saveBeforeScan');
@@ -393,6 +398,7 @@ test.describe('download safeguards', () => {
 
 test('a delayed scan restore rechecks its source after the file picker', async ({ page, context }) => {
   await openRoom(page);
+  await advanced(page, 'gamePanel');
   await page.locator('#addCollectible').click();
   await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
   const other = await context.newPage();
@@ -416,6 +422,7 @@ test('a draft changing during the unsaved dialog leaves the previous scene and d
   const other = await context.newPage();
   await other.goto('./');
   await other.locator('#addBoxBtn').click();
+  await advanced(other, 'objectPanel');
   await other.locator('#objectName').fill('Other work');
   await other.locator('#draftsBtn').click();
   await other.locator('#draftList > div').filter({ hasText: 'Test box 1' }).getByText('Restore').click();
@@ -431,6 +438,7 @@ test('a draft changing during the unsaved dialog leaves the previous scene and d
 
 test('reloading while typing in a scene field commits through normal validation', async ({ page }) => {
   await openRoom(page);
+  await advanced(page, 'objectPanel');
   await page.locator('#objectName').fill('Unfinished title');
   await expect(page.locator('#objectName')).toBeFocused();
   await page.reload();

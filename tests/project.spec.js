@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { scanFile } from "./fixture.js";
+import { advanced, scanFile } from "./fixture.js";
 import { MAX_PROJECT_BYTES, parseProject, projectVersion } from "../src/project.js";
 
 const examplePath = new URL("../public/examples/production-game.agc", import.meta.url);
@@ -34,6 +34,7 @@ test("export and reopen a complete editor scene with scan, transforms, colliders
   await page.goto("/");
   await page.locator("#fileInput").setInputFiles(scanFile());
   await expect(page.locator("#objectCount")).toHaveText("1");
+  await advanced(page, 'objectPanel');
   await page.locator("#objectName").fill("My scan");
   await page.locator("#objectName").press("Tab");
   for (const [vector, values] of Object.entries({ position: [2, 4, -1], rotation: [15, 32, -20], scale: [1.4, 0.8, 2] }))
@@ -96,6 +97,7 @@ test("primitive and empty projects open without a scan; malformed projects prese
   await page.goto("/");
   const empty = await exportProject(page);
   await page.locator("#addBoxBtn").click();
+  await advanced(page, 'objectPanel');
   await edit(page, "position", "y", 3);
   const original = await exportProject(page);
   const invalid = [
@@ -212,6 +214,7 @@ test("an oversized scale edit keeps the last valid pose and the saved project ca
   await page.goto("/");
   await page.locator("#fileInput").setInputFiles(scanFile());
   await expect(page.locator("#objectCount")).toHaveText("1");
+  await advanced(page, 'objectPanel');
   await edit(page, "scale", "y", 2);
   // This is a valid numeric scale, but the resulting mesh is 12,000 units high.
   await edit(page, "scale", "y", 6000);

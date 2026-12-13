@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import * as THREE from 'three';
 import { analyzeWalk, WalkPlayer } from '../src/walk.js';
 import { floorMesh, scanEntries, stepScene, benchmarkScene } from './walk-fixtures.js';
-import { roomFile } from './fixture.js';
+import { advanced, roomFile } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 
 test('separate islands and stacked floors form regions; largest usable region wins', () => {
@@ -129,6 +129,7 @@ test('manual spawn is used and invalid spawn blocks; v2 persists settings and v1
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
   await page.goto('/'); await page.locator('#fileInput').setInputFiles(roomFile());
   await expect(page.locator('#walkRegions')).toContainText('Regions: 1');
+  await advanced(page, 'walkPanel');
   await page.locator('#walkSlope').fill('35'); await page.locator('#walkSlope').press('Tab');
   await page.locator('#walkStep').fill('0.3'); await page.locator('#walkStep').press('Tab');
   await spawn(page,-3,.04,-2);
@@ -144,6 +145,7 @@ test('manual spawn is used and invalid spawn blocks; v2 persists settings and v1
   await page.reload(); await open(page,saved);
   expect((await save(page)).walk).toEqual(saved.walk);
   await expect(page.locator('#walkStep')).toHaveValue('0.3');
+  await advanced(page, 'walkPanel');
   await spawn(page,0,.04,0); // wall center
   await expect(page.locator('#spawnStatus')).toContainText('cannot start');
   await page.locator('#walkBtn').click(); await expect(page.locator('#sceneStatus')).toHaveText('EDITOR MODE');
@@ -191,6 +193,7 @@ test('v2 rejects malformed walk state instead of losing the current project', as
 test('Place Spawn mode picks a surface without editing the scan and Escape exits the mode', async ({page}) => {
   await page.goto('/'); await page.locator('#fileInput').setInputFiles(roomFile());
   await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  await advanced(page, 'walkPanel');
   await page.locator('#spawnPlace').click(); await expect(page.locator('#spawnPlace')).toHaveAttribute('aria-pressed','true');
   const point=await page.evaluate(()=>{
     // Import/focus changes the camera before the next (potentially slow) GPU frame.

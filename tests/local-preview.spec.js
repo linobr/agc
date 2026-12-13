@@ -15,7 +15,7 @@ const dialog = readFileSync(new URL('../index.html', import.meta.url), 'utf8').m
 // Only the two real, isolated browser origins are simulated. Serve the actual
 // dialog and settings code from the test server, without loading WebGL or HMR.
 const html = `<!doctype html><title>Preview test</title>
-  <button id="aiSettings">AI</button><button id="aiSetup"></button><button id="promptMode"></button>
+  <button id="aiSettings"><span id="aiSettingsLabel">AI setup</span></button><button id="aiSetup"></button><button id="promptMode"></button>
   <div id="aiWelcome"><button id="aiSkip"></button></div><div id="promptUsage"></div>
   <button id="run">Preview</button><output></output>${dialog}
   <script type="module">
@@ -78,6 +78,67 @@ async function launch(page) {
   expect(popup.url()).toBe(local + '/agc/#confirm-preview');
   return popup;
 }
+
+test('AI setup separates the hosted instructions from local key entry and keeps free prompts available', async ({ page, context, request, baseURL }) => {
+  const posts = await setup({ page, context, request, baseURL });
+  await page.click('#aiSettings');
+  await page.click('#aiDisconnect');
+  await page.click('#aiSettings');
+  await expect(page.locator('#aiSettingsLabel')).toHaveText('AI setup');
+  await expect(page.locator('#aiLinkPanel')).toContainText('127.0.0.1:41683');
+  await expect(page.locator('#aiAdvanced')).toHaveJSProperty('open', false);
+  const signed = process.env.VITE_AGC_MAC_APP === '1';
+  const macDownload = page.locator('#aiMacDownload');
+  if (signed) {
+    await expect(macDownload).toBeVisible();
+    await expect(macDownload).toHaveAttribute('href', './agc-local-mac.zip');
+    await expect(page.locator('#aiPortableStart')).toBeHidden();
+  } else {
+    await expect(macDownload).toBeHidden();
+    expect(await macDownload.getAttribute('href')).toBeNull();
+    await expect(page.locator('#aiMacNote')).toContainText('unsigned');
+  }
+  await page.click('#aiAdvanced summary');
+  await expect(page.locator('#aiPortableStart a[download]')).toHaveAttribute('href', './agc-local.zip');
+  await expect(page.locator('#aiOtherPort')).toBeVisible();
+  await page.getByRole('button', { name: 'Use free prompts' }).click();
+  await expect(page.locator('#aiDialog')).toBeHidden();
+  expect(await page.evaluate(() => window.settings.active)).toBe(false);
+  await page.goto(local + '/agc/');
+  await page.click('#aiSettings');
+  await expect(page.locator('#aiKey')).toBeFocused();
+  await expect(page.locator('#aiDownload')).toBeHidden();
+  await page.click('#aiKeyHelp summary');
+  await expect(page.locator('#aiKeyHelp')).toContainText('Preview with OpenAI');
+  expect(posts).toEqual([]);
+});
+
+test('leaving AI setup opens the prompt on an existing scan without sending it', async ({ page }) => {
+  const posts = [];
+  await page.route('**/api/game-prompt', route => route.fulfill({ json: { available: false } }));
+  await page.route('**/api/openai', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { available: true } });
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ json: { token } });
+  });
+  await page.goto('./');
+  await page.click('#tryIslandBtn');
+  await page.fill('#gamePrompt', prompt);
+  for (const useKey of [false, true]) {
+    await page.click('#advancedTab');
+    await expect(page.locator('#gamePrompt')).toBeHidden();
+    await page.click('#aiSettings');
+    if (useKey) {
+      await page.fill('#aiKey', fake);
+      await page.check('#aiSingle');
+      await page.click('#aiEnable');
+    } else await page.click('#aiLater');
+    await expect(page.locator('#gamePrompt')).toBeFocused();
+    await expect(page.locator('#gamePrompt')).toHaveValue(prompt);
+    expect(posts).toEqual(useKey ? [{ key: fake, single: true }] : []);
+  }
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview with OpenAI');
+});
 
 test('a web preview transfers only text, requires local confirmation, and revokes its single-use session', async ({ page, context, request, baseURL }) => {
   const posts = await setup({ page, context, request, baseURL });

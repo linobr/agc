@@ -16,7 +16,7 @@
 
 Import a 3D scan in GLB format and build a game in your browser. AGC finds walkable surfaces and looks for a safe starting point. Add collectibles, enemies and rules in plain English. German commands also work. You can build a complete treasure hunt without an account or API key.
 
-> Choose **Try example → Prompt** and enter **“Create a game with a star, a coin, a treasure chest and a guard.”** Preview the route, choose **Replace gameplay**, then start **Game Test**.
+> Choose **Try example → AI Prompt** and enter **“Create a game with a star, a coin, a treasure chest and a guard.”** Preview the route, choose **Replace gameplay**, then start **Game Test**.
 
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
@@ -57,8 +57,8 @@ Download [production-game.agc](https://linobr.github.io/agc/examples/production-
 ### Start with your own scan
 
 1. Select **Import GLB** or drop a self-contained `.glb` file into the viewport. AGC checks the surfaces and looks for a safe start. **Cancel analysis** keeps the current scene.
-2. Check the scale, rotation and floor level. One scene unit represents one meter. On a very small scan, **Fit scan to 40 m** scales the longer horizontal side to 40 meters. Use **Undo map scale** before further edits to restore the original scale.
-3. Open **Scan** to compare the original, cleaned and optimized meshes. Use **Walk Test** to check the starting point and floor. If the start is invalid, adjust the scan or place a new start under **Walk**.
+2. A standalone scan narrower than 4 m in both horizontal directions may be too small for a player. If it has no valid start, AGC tries a 40 m map and keeps that scale only when it finds a start. Choose **Undo map scale** before editing gameplay to restore the original size. Your GLB stays unchanged.
+3. Open **Advanced → Scan** to compare the original, cleaned and optimized meshes. Use **Walk Test** to check the starting point and floor. If the start is invalid, adjust the scan or place a new start under **Advanced → Walk**.
 4. With a valid start and an empty gameplay list, select 1–5 **Gems on route** and choose **Create starter game**. AGC searches for a route, turns corners where needed and simulates the round trip.
 5. Follow the directions to each gem and back to the goal. Press **Esc** to edit. **Undo starter game** removes the generated objects before your first gameplay edit or reload.
 
@@ -68,7 +68,7 @@ If AGC cannot verify a route, move the start or [place objects manually](#build-
 
 ### Describe your game
 
-Open **Prompt** on a scan with a valid start. Write one request at a time, up to 400 characters. Select **Preview changes** and check the objects and dashed route in the scene.
+Start typing in **AI Prompt** before importing a GLB or choosing **Use Pine Island**. Your idea carries over to the first scene. When a start is missing, follow the steps above the input to enable previews. **More** reveals additional examples. Open **Advanced** for Object, Scan, Gameplay, Walk and View settings. You can switch back without losing your prompt. Write one request at a time, up to 400 characters. Select **Preview changes** and check the objects and dashed route in the scene.
 
 - **Apply changes** commits an edit to the current game. **Replace gameplay** replaces all existing gameplay objects and their rules.
 - **Discard** closes the preview without changing your game.
@@ -78,7 +78,7 @@ Open **Prompt** on a scan with a valid start. Write one request at a time, up to
 
 ### Design a mission
 
-Open **Try example → Prompt → Design a mission**. The three examples work offline. Choose one, preview the changes and select **Replace gameplay**. A single **Undo** restores the previous objects, rules, lighting and timer.
+Open **Try example → AI Prompt → Design a mission**. The three examples work offline. Choose one, preview the changes and select **Replace gameplay**. A single **Undo** restores the previous objects, rules, lighting and timer.
 
 | Mission | What happens |
 | --- | --- |
@@ -96,7 +96,7 @@ In **Edit game**, choose a detected place and object, then **Use in prompt**. Tr
 
 ### Edit a game one step at a time
 
-Start with **Try example → Prompt**. Review and apply each change before entering the next one.
+Start with **Try example → AI Prompt**. Review and apply each change before entering the next one.
 
 | English prompt | What to check |
 | --- | --- |
@@ -207,16 +207,16 @@ AGC’s built-in **Commands** mode understands short English and German requests
 
 ### Connect your own OpenAI key
 
-1. In the hosted editor, choose **AI → Download AGC Local**. Save your project and original GLB first. If you already run AGC with `npm run dev` or `npm run preview`, skip to step 3.
-2. Install [Node.js 22 or later](https://nodejs.org/) and extract the entire ZIP. Open **Start AGC.command** on macOS or **Start AGC.cmd** on Windows. Alternatively run `node agc.mjs` from the extracted folder and open the address it prints. Keep the terminal open while editing.
-3. In the local editor, choose **Set up OpenAI** or **AI**. Paste your [OpenAI project key](https://platform.openai.com/api-keys) or choose **Import .txt** and select a small text file containing only the key. Store the key file outside your project folder.
+1. In the hosted editor, open **AI setup** and choose the download for your computer. Save your project and original GLB first. If you already run AGC with `npm run dev` or `npm run preview`, skip to step 3.
+2. When **Download for Mac** is offered, unzip the [Mac app](docs/MAC.md) and open **AGC Local**. It includes Node.js. For the portable ZIP, install [Node.js 22 or later](https://nodejs.org/) and extract the entire folder. Use **Start AGC.cmd** on Windows. macOS can block the unsigned **Start AGC.command**. For a trusted source checkout or portable copy, open the extracted folder in Terminal and run `node agc.mjs --open`. Keep the app or terminal open. Free commands work directly on the website.
+3. In the local editor, choose **Set up OpenAI** or **AI setup**. Paste your [OpenAI project key](https://platform.openai.com/api-keys) or choose **Import .txt** and select a small text file containing only the key. Store the key file outside your project folder.
 4. For a first test, check **Limit this session to one OpenAI request** and select **Use OpenAI**. Importing a key does not send a paid test. The first successful OpenAI preview verifies the connection.
-5. Choose **Try example → Prompt** or reopen your saved project. **Preview locally** keeps the prompt on this device. Only **Preview with OpenAI** sends the prompt to [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Some precise edits always run locally.
+5. Choose **Try example → AI Prompt** or reopen your saved project. **Preview locally** keeps the prompt on this device. Only **Preview with OpenAI** sends the prompt to [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Some precise edits always run locally.
 6. Choose **OpenAI → Disconnect** to end the session. You can still apply or discard a completed preview. Reloading requires entering the key again.
 
 #### Keep a scene open in the hosted editor
 
-Start the current AGC Local package. If its terminal shows `http://127.0.0.1:41683/agc/`, choose **AI → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). Choose **Preview with OpenAI**. In the local window, review the text, enter or import your key and confirm that one request. The editor receives the validated game plan. Enter your key only in the local window. If you see a different port or your browser blocks the window, use AGC Local directly.
+Start the current AGC Local package. If its window shows `http://127.0.0.1:41683/agc/`, choose **AI setup → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). Choose **Preview with OpenAI**. In the local window, review the text, enter or import your key and confirm that one request. The editor receives the validated game plan. Enter your key only in the local window. If you see a different port or your browser blocks the window, use AGC Local directly.
 
 #### Costs and limits
 
@@ -258,7 +258,7 @@ These screenshots show an earlier prototype. The original scan is private. A [Ge
 | Optimization | Compare Original, Cleaned and Optimized views and tune a separate collision proxy |
 | Walk Test | Check connected regions, slopes, step heights, ground contact and spawn |
 | Starter game | Generate a round trip with 1–5 gems and a return goal |
-| Prompt | Preview, apply, discard, undo and redo game edits in 3D |
+| AI Prompt | Preview, apply, discard, undo and redo game edits in 3D |
 | Enemies | Add up to eight guards, patrolling enemies or chasers and adjust each one |
 | Game Test | Check win conditions for up to 100 gameplay objects and up to eight rules per object |
 | Physics Test | Test dynamic bodies against static surfaces using simplified Cannon colliders |
@@ -340,6 +340,8 @@ The preview normally runs at [localhost:4173/agc/](http://localhost:4173/agc/). 
 | `src/prompt-language.js`, `src/prompt-intent.js`, `src/english-edits.js` | Command parsing and English phrasing |
 | `src/game-prompt.js`, `src/prompt-editor.js`, `src/pickup-rule.js` | Proposals, pickup rules, preview and history |
 | `src/missions.js`, `src/landmarks.js`, `src/landmark-edits.js` | Mission design, scan landmarks and local placement |
+| `src/inspector.js` | AI Prompt, advanced tools and keyboard focus |
+| `scripts/mac/`, `scripts/build-mac.mjs` | Universal Mac launcher, embedded Node.js and release verification |
 | `src/local-preview.js` | One-request confirmation between the hosted editor and AGC Local |
 | `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optional on-device model on macOS |
 | `src/openai-settings.js`, `scripts/openai-prompt.mjs` | Optional OpenAI sessions on localhost |

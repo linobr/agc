@@ -4,7 +4,7 @@ import { Box3, Vector3 } from 'three';
 import { makeCollectibleModel } from '../src/collectible-model.js';
 import { COLLECTIBLE_SHAPES, GameSession, simpleGameHint, validateGameplay } from '../src/gameplay.js';
 import { parseProject, projectVersion } from '../src/project.js';
-import { roomFile } from './fixture.js';
+import { advanced, roomFile } from './fixture.js';
 
 test('version 7 accepts only built-in shapes on collectibles, including legacy migration checks', async () => {
   const source = await readFile(new URL('../public/examples/production-game.agc', import.meta.url), 'utf8');
@@ -63,6 +63,7 @@ test('changing appearance preserves the pickup ID, rules and route through save 
   await page.locator('#starterBtn').click();
   await expect(page.locator('#sceneStatus')).toHaveText('GAME TEST');
   await page.keyboard.press('Escape');
+  await advanced(page, 'gamePanel');
   const selector = page.locator('#gameObjectSelect');
   await selector.selectOption({ index: 1 });
   await page.locator('#gameAddRule').click();
@@ -81,6 +82,7 @@ test('changing appearance preserves the pickup ID, rules and route through save 
   await expect(page.locator('#chooseProjectScan')).toBeVisible();
   await page.locator('#projectScanInput').setInputFiles(roomFile());
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await advanced(page, 'gamePanel');
   await selector.selectOption(saved.gameplay[1].id);
   await expect(appearance).toBeHidden();
   await selector.selectOption(saved.gameplay[0].id);

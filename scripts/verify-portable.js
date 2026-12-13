@@ -95,7 +95,8 @@ try {
   assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '1');
   // Serve the built editor under its Pages origin, fully intercepted. The
   // popup uses the real extracted loopback server and its real response headers.
-  if (url === 'http://127.0.0.1:41683/agc/') {
+  {
+    const standard = 'http://127.0.0.1:41683/agc/';
     const site = 'https://linobr.github.io/agc/';
     const context = await browser.newContext();
     const web = await context.newPage();
@@ -107,9 +108,25 @@ try {
         const asset = await context.request.get(url + address.slice(site.length), { maxRedirects: 0 });
         return route.fulfill({ response: asset });
       }
-      if (address.startsWith(url)) {
+      if (address.startsWith(standard)) {
         if (request.method() === 'POST') localCalls.push(request.postDataJSON());
-        return route.continue();
+        if (standard === url) return route.continue();
+        // A real editor may be occupying the default port. Keep both browser
+        // origins intact, but route only to our isolated test server. Preserve
+        // cross-origin headers so the server can still reject invalid requests.
+        const headers = await request.allHeaders();
+        headers.host = new URL(url).host;
+        if (headers.origin === new URL(standard).origin) headers.origin = new URL(url).origin;
+        // Chromium adds Fetch Metadata after interception. Only simulate it
+        // for API reads from the actual first-party confirmation window.
+        if (address === standard + 'api/openai' && request.method() === 'GET') {
+          assert.equal(request.frame().url(), standard + '#confirm-preview');
+          headers['sec-fetch-site'] ??= 'same-origin';
+        }
+        const response = await route.fetch({
+          url: url + address.slice(standard.length), headers, maxRedirects: 0,
+        });
+        return route.fulfill({ response });
       }
       errors.push('Unexpected request outside the web editor and AGC Local');
       return route.abort();
@@ -140,7 +157,8 @@ try {
     assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '11');
     await context.close();
     console.log('Hosted mission preview passed against the unpacked AGC Local server with a simulated response.');
-  } else console.warn('Default port in use. Skipped the web editor link check.');
+    if (url !== standard) console.log('Default port in use. Browser requests were routed to the isolated test server.');
+  }
   assert.deepEqual(errors, []);
   console.log('Portable ZIP passed. Local preview, one-request limit, private exports and disconnect verified.');
 } finally {

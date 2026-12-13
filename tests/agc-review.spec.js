@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { roomFile, scanFile } from './fixture.js';
+import { advanced, roomFile, scanFile } from './fixture.js';
 import { containsKey } from '../src/prompt-plan.mjs';
 
 async function open(page) {
@@ -53,6 +53,7 @@ test('A2 ordinary desk file can be saved as a draft', async ({ page }) => {
   await open(page);
   await page.setInputFiles('#fileInput', {...roomFile(), name: 'desk-photogrammetry-2026.glb'});
   await page.waitForSelector('#starterBtn');
+  await advanced(page, 'gamePanel');
   await page.click('#addCollectible');
   await expect(page.locator('#draftsBtn')).toHaveText('Draft saved', { timeout: 2600 });
   const done = page.waitForEvent('download');
@@ -101,6 +102,7 @@ test('C1 reject a goal unconditionally disabled by its only mandatory pickup', a
   await open(page);
   await page.click('#tryIslandBtn');
   await preview(page, '1 star', true);
+  await advanced(page, 'gamePanel');
   await page.selectOption('#gameObjectSelect', {index:1});
   await page.click('#gameAddRule');
   await page.locator('.game-rule select').nth(1).selectOption('deactivate');
@@ -163,6 +165,7 @@ test('a pickup message cannot hide the direction back to the goal', async ({page
   await open(page);
   await page.click('#tryIslandBtn');
   await preview(page, '3 stars', true);
+  await advanced(page, 'gamePanel');
   await page.selectOption('#gameObjectSelect', {index:1});
   await page.click('#gameAddRule');
   await page.click('#gameBtn');
@@ -184,10 +187,12 @@ test('the direction and distance remain visible under a 2.25 m ceiling', async (
   await open(page);
   await page.setInputFiles('#fileInput', scanFile([...plane(0), ...plane(2.25)], [0,1,2,0,2,3, 4,6,5,4,7,6]));
   await page.waitForSelector('#starterBtn');
+  await advanced(page, 'walkPanel');
   for (const [id, value] of [['spawnX',0],['spawnY',0.04],['spawnZ',-3.8]]) {
     await page.fill('#' + id, String(value));
     await page.press('#' + id, 'Tab');
   }
+  await page.click('#promptTab');
   await page.click('#starterBtn');
   await expect(page.locator('#gameMessage')).toContainText('Press S');
   await expect(page.locator('#routeCue')).toBeInViewport();

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { analyzeScan, deriveScan, activateScan, groundOffset, DEFAULT_CLEANUP, SCAN_LIMIT } from '../src/scan-cleanup.js';
 import { analyzeWalk } from '../src/walk.js';
 import { parseProject } from '../src/project.js';
-import { scanFile } from './fixture.js';
+import { advanced, scanFile } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 function fixture() {
   const root=new THREE.Group();
@@ -66,14 +66,19 @@ test('v1 v2 v3 projects migrate to v4 and presentation values are validated',()=
   const p=parseProject(JSON.stringify(legacy));p.presentation.exposure=10;expect(()=>parseProject(JSON.stringify(p))).toThrow('presentation');
 });
 test('save/open preserves cleanup, crop, mode and lighting; reset restores Original and colliders',async({page})=>{
-  await page.goto('/'); await page.locator('#fileInput').setInputFiles(scanFile()); await expect(page.locator('#scanPanel')).toBeVisible();
+  await page.goto('/'); await page.locator('#fileInput').setInputFiles(scanFile());
+  await advanced(page, 'scanPanel');
+  await expect(page.locator('#scanPanel')).toBeVisible();
+  await advanced(page, 'gamePanel');
   await page.locator('#addTrigger').click();
+  await advanced(page, 'scanPanel');
   await page.locator('#autoClean').click();await expect(page.locator('#cleanupStatus')).toContainText('Applied');
   await page.locator('#cropStart').click();await page.locator('#cropSize0').fill('0.8');
   await page.locator('#cropKeep').click();await expect(page.locator('#cleanupStatus')).toContainText('entire scan');
   // Box surfaces: removing a thin volume at the top removes the top and touching sides.
   await page.locator('#cropSize0').fill('2');await page.locator('#cropSize1').fill('0.1');await page.locator('#cropCenter1').fill('2');await page.locator('#cropSize2').fill('2');
   await page.locator('#cropRemove').click();await expect(page.locator('#cleanupStatus')).toContainText('Applied');
+  await advanced(page, 'viewPanel');
   await page.locator('#lightingMode').selectOption('neutral'); await page.locator('#backgroundMode').selectOption('dark');
   const download=page.waitForEvent('download');await page.locator('#exportBtn').click();const path=test.info().outputPath('cleanup.agc');await(await download).saveAs(path);
   const p=JSON.parse(await readFile(path,'utf8'));expect(p.version).toBe(5);expect(p.gameplay).toHaveLength(1);expect(p.objects[0].cleanup.crop.operation).toBe('remove');expect(p.presentation.lighting).toBe('neutral');
@@ -81,6 +86,7 @@ test('save/open preserves cleanup, crop, mode and lighting; reset restores Origi
   await expect(page.locator('#scanMode')).toHaveValue('cleaned');await expect(page.locator('#lightingMode')).toHaveValue('neutral');
   const result=await page.evaluate(()=>({triangles:agcDebug.walk.data.triangles.length,geometry:agcDebug.objects[0].triangleCount,height:agcDebug.objects[0].localCollider.size.y}));
   expect(result.triangles).toBe(2);expect(result.height).toBe(0);
+  await advanced(page, 'scanPanel');
   await page.locator('#cleanupReset').click();await expect(page.locator('#scanMode')).toHaveValue('original');
   expect(await page.evaluate(()=>agcDebug.objects[0].localCollider.size.y)).toBe(2);
   expect(await page.evaluate(()=>agcDebug.walk.data.triangles.length)).toBe(12);

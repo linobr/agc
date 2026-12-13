@@ -62,7 +62,7 @@ Die Aufnahmen zeigen einen früher dokumentierten Prototypstand. Sie sind keine 
 | **Optimierung** | Original, Cleaned und Optimized vergleichen; einen eigenen Collision Proxy erzeugen oder abstimmen lassen. |
 | **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
 | **Create starter game** | Eine Route mit Kurven und 1–5 Kristallen prüfen, ein Rückkehrziel setzen und direkt spielen. |
-| **Prompt** | Einen Spielvorschlag in 3D prüfen, übernehmen, verwerfen oder rückgängig machen. |
+| **AI Prompt** | Einen Spielvorschlag in 3D prüfen, übernehmen, verwerfen oder rückgängig machen. |
 | **Gegner** | Bis zu acht Gegner einzeln einstellen. Sie können Wache halten, patrouillieren oder die Spielfigur verfolgen. |
 | **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
 | **Physics Test** | Statische und dynamische Objekte mit vereinfachten Cannon-Kollisionskörpern ausprobieren. |
@@ -132,7 +132,7 @@ Datenbasis: [Messprotokoll](AGC_PROGRESS.md) · [Werte und Parameter als JSON](d
 ### Automatisch starten
 
 1. Importiere einen GLB-Scan mit begehbarem Boden. AGC prüft die Oberflächen und sucht einen Startpunkt.
-2. Bei sehr kleinen Szenen kannst du **Fit scan to 40 m** wählen. Die längere horizontale Seite wird auf 40 m skaliert. **Undo map scale** stellt den bisherigen Massstab wieder her, solange keine Spielobjekte platziert sind.
+2. Ist ein einzeln importierter Scan in beiden horizontalen Richtungen kleiner als 4 m und fehlt der Startpunkt, probiert AGC automatisch eine Kartengrösse von 40 m. Nur bei einem gültigen Start bleibt die Änderung bestehen. **Undo map scale** stellt den bisherigen Massstab vor dem Bearbeiten des Spiels wieder her. Die GLB bleibt unverändert.
 3. Wähle unter **Gems on route** die Anzahl der Kristalle und klicke auf **Create starter game**. AGC sucht einen Weg, der bei Bedarf abbiegt, und simuliert Hin- und Rückweg mit der Spielfigur.
 4. Folge den Richtungshinweisen zu den Kristallen und zurück zum grünen Ziel. **Esc** öffnet den Editor. Dort kannst du die Objekte bearbeiten oder sie vor der ersten Änderung mit **Undo starter game** entfernen.
 
@@ -140,14 +140,16 @@ Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste vora
 
 ### Ein Spiel beschreiben
 
-1. Lade einen Scan mit gültigem Startpunkt oder wähle **Try example**. Öffne **Prompt** und schreibe «Erstelle ein Spiel mit drei Kristallen und einem patrouillierenden Gegner.»
+Schreibe deine Idee schon vor dem ersten Import unter **AI Prompt**. Der Text bleibt beim Öffnen der ersten Szene erhalten. Fehlt ein Startpunkt, zeigt AGC direkt über der Eingabe, was zu tun ist. **More** zeigt weitere Beispiele. Unter **Advanced** findest du Object, Scan, Gameplay, Walk und View.
+
+1. Lade einen Scan oder wähle **Try example**. Öffne **AI Prompt** und schreibe «Erstelle ein Spiel mit drei Kristallen und einem patrouillierenden Gegner.»
 2. **Preview changes** zeigt den Vorschlag direkt auf der Karte. Prüfe die gestrichelte Route und die Platzierung der Gegner. Bei **Replace gameplay** ersetzt der Vorschlag alle bisherigen Spielobjekte und Regeln. **Discard** verwirft ihn.
 3. Übernimm den Vorschlag und starte **Game Test**. Wenn dich ein Gegner berührt, kehrst du mit den gesammelten Kristallen zum Start zurück. Musst du dort das Spiel beenden, verlasse die Zielzone kurz und kehre zurück.
 4. Mit **Esc** kommst du zurück. **Undo** und **Redo** bewegen dich durch die letzten 20 übernommenen Prompt-Änderungen. Manuelle Änderungen am Spiel, an der Karte oder Beleuchtung sowie ein Projektwechsel löschen diesen Verlauf. «Füge einen Gegner hinzu», «Lass alle Gegner langsam verfolgen» und «Entferne alle Gegner» verändern die Gegner im vorhandenen Spiel. Einzelne Gegner lassen sich unter **Gameplay** bearbeiten.
 
 ### Ein Spiel Schritt für Schritt ändern
 
-Öffne **Try example → Prompt** und bestätige jede Vorschau einzeln.
+Öffne **Try example → AI Prompt** und bestätige jede Vorschau einzeln.
 
 1. «Erstelle ein Spiel mit zwei Sternen und einer Wache.» Prüfe die neue Route, bevor du das bisherige Spiel ersetzt.
 2. «Füge einen Verfolger hinzu.»
@@ -177,7 +179,7 @@ Bei einer offenen Spielidee wie «Eine spannende Schatzsuche für meine Freunde�
 
 ### Schatzsuche ohne API-Schlüssel
 
-1. Öffne **Try example → Prompt → Treasure run** und prüfe die Vorschau. Die lokale Eingabe «Erstelle ein Spiel mit einem Stern, einer Münze, einer Schatztruhe und einer Wache» erzeugt dieselbe Szene. **Replace gameplay** ersetzt das bisherige Spiel auf der Insel.
+1. Öffne **Try example → AI Prompt → Treasure run** und prüfe die Vorschau. Die lokale Eingabe «Erstelle ein Spiel mit einem Stern, einer Münze, einer Schatztruhe und einer Wache» erzeugt dieselbe Szene. **Replace gameplay** ersetzt das bisherige Spiel auf der Insel.
 2. Wähle **Star switch** oder schreibe «Wenn ich den Stern einsammle, deaktiviere die Wache.» Nach der Übernahme steht die neue Regel beim Stern unter **Gameplay**. Bei mehreren Sternen oder Wachen nenne ihre Reihenfolge, etwa «den zweiten Stern» oder «die erste Wache».
 3. Mit **Night** kannst du eine Nachtvariante übernehmen. Starte **Game Test**, gehe mit **W** über die Brücke und kehre nach allen drei Fundstücken mit **S** zurück. Beim Einsammeln des Sterns verschwindet die Wache bis zum Neustart.
 
@@ -191,7 +193,7 @@ Unter **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 1
 
 ### Eine Mission entwerfen
 
-Öffne **Try example → Prompt → Design a mission**. Alle drei Beispiele funktionieren ohne Schlüssel. Bei **Treasure relay** sammelst du Münze, Stern und Truhe in 45 Sekunden. Bei **Moonlight escape** weckt der Stern einen Verfolger. Bei **Guard switch** deaktiviert der Stern eine Wache, während die Patrouille aktiv bleibt. Die Sekundenangabe in den zeitlich begrenzten Vorlagen kannst du ändern.
+Öffne **Try example → AI Prompt → Design a mission**. Alle drei Beispiele funktionieren ohne Schlüssel. Bei **Treasure relay** sammelst du Münze, Stern und Truhe in 45 Sekunden. Bei **Moonlight escape** weckt der Stern einen Verfolger. Bei **Guard switch** deaktiviert der Stern eine Wache, während die Patrouille aktiv bleibt. Die Sekundenangabe in den zeitlich begrenzten Vorlagen kannst du ändern.
 
 Prüfe den Vorschlag und wähle **Replace gameplay**. **Undo** setzt Objekte, Regeln, Zeitlimit und Beleuchtung zusammen zurück. Mit OpenAI kannst du eine eigene Sammelmission beschreiben. AGC kombiniert bis zu fünf Fundstücke, vier Gegner, einen Kontrollpunkt, Licht und Zeitlimit. Prüfe vor dem Übernehmen, ob der Entwurf deiner Idee entspricht. Die Platzierung erfolgt lokal. Eine Anfrage kann auch dann Guthaben verbrauchen, wenn der Entwurf auf der Karte keinen Platz findet.
 
@@ -199,14 +201,14 @@ Unter **Edit game** kannst du erkannte Orte auswählen. Wähle den Ort und das g
 
 ### OpenAI mit eigenem Schlüssel (optional)
 
-1. Wähle **Set up OpenAI** oder überspringe den Schritt mit **Skip**. Über **AI** oben rechts kommst du später wieder zur Einrichtung.
-2. Wenn du die statische Ausgabe dieser Version verwendest, erhältst du über **Download AGC Local** den lokalen Editor. Sichere zunächst die Projektdatei und die Original-GLB. Entpacke das ZIP und installiere bei Bedarf [Node.js 22 oder neuer](https://nodejs.org/). Öffne **Start AGC.command** auf dem Mac oder **Start AGC.cmd** unter Windows. Alternativ startest du im entpackten Ordner `node agc.mjs` und öffnest die angezeigte Adresse. Wähle dort **Open Project**, um die Szene weiterzubearbeiten. Wer AGC mit `npm run dev` oder `npm run preview` startet, kann diesen Schritt überspringen.
+1. Wähle **Set up OpenAI** oder überspringe den Schritt mit **Skip**. Über **AI setup** oben rechts kommst du später wieder zur Einrichtung.
+2. Wenn du die statische Ausgabe dieser Version verwendest, erhältst du über **Download AGC Local** den lokalen Editor. Sichere zunächst die Projektdatei und die Original-GLB. Wenn **Download for Mac** angeboten wird, entpacke das ZIP und öffne [AGC Local](docs/MAC.md). Node.js ist darin enthalten. Beim portablen ZIP benötigst du [Node.js 22 oder neuer](https://nodejs.org/). Unter Windows öffnest du **Start AGC.cmd**. macOS kann das unsignierte Startskript blockieren. Bei einer vertrauenswürdigen Kopie kannst du im entpackten Ordner im Terminal `node agc.mjs --open` ausführen. Kostenlose Befehle funktionieren direkt auf der Website. Wähle dort **Open Project**, um die Szene weiterzubearbeiten. Wer AGC mit `npm run dev` oder `npm run preview` startet, kann diesen Schritt überspringen.
 3. Klicke im lokalen Editor auf **Set up OpenAI**. Füge deinen [eigenen OpenAI-Projektschlüssel](https://platform.openai.com/api-keys) ein oder wähle über **Import .txt** eine kleine Datei, die nur den Schlüssel enthält. Für einen ersten Versuch kannst du **Limit this session to one OpenAI request** einschalten. Bestätige mit **Use OpenAI**. Halte Schlüsseldateien ausserhalb des Projektordners.
-4. Wähle **Try example → Prompt** und beschreibe dein Spiel. Mit **Preview locally** bleibt die Eingabe auf dem Gerät. Ausschliesslich **Preview with OpenAI** sendet den Prompt an [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Nach dem Import ist dein Schlüssel ungeprüft. Die erste erfolgreiche OpenAI-Vorschau bestätigt die Verbindung. Vorschauen mit OpenAI können [API-Guthaben](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) kosten, auch wenn du den Vorschlag verwirfst. Die Abrechnung ist vom ChatGPT-Abo getrennt.
+4. Wähle **Try example → AI Prompt** und beschreibe dein Spiel. Mit **Preview locally** bleibt die Eingabe auf dem Gerät. Ausschliesslich **Preview with OpenAI** sendet den Prompt an [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Nach dem Import ist dein Schlüssel ungeprüft. Die erste erfolgreiche OpenAI-Vorschau bestätigt die Verbindung. Vorschauen mit OpenAI können [API-Guthaben](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) kosten, auch wenn du den Vorschlag verwirfst. Die Abrechnung ist vom ChatGPT-Abo getrennt.
 5. AGC zeigt an, wie viele Anfragen du in diesem Tab gestartet hast. Bei aktivem Limit zählt auch ein abgebrochener oder fehlgeschlagener Versuch. Danach bleiben lokale Befehle verfügbar. Das Limit gilt für die aktuelle Sitzung und legt keinen Geldbetrag fest.
 6. Über **OpenAI → Disconnect** entfernst du den Schlüssel. Eine fertige Vorschau kannst du weiterhin übernehmen oder verwerfen. Nach einem Neuladen musst du den Schlüssel neu eingeben.
 
-**Szene im Web-Editor offen lassen.** Wenn der Start der aktuellen AGC-Local-Version die Adresse `http://127.0.0.1:41683/agc/` anzeigt, wähle im Web-Editor **AI → Use AGC Local for this tab**. Klicke auf **Preview with OpenAI**. Prüfe im lokalen Fenster den Prompt, importiere dort den Schlüssel und bestätige diese einzelne Vorschau. Der Web-Editor erhält den geprüften Spielplan. Bei einem anderen Port oder blockierten Pop-ups kannst du direkt im lokalen Editor arbeiten.
+**Szene im Web-Editor offen lassen.** Wenn der Start der aktuellen AGC-Local-Version die Adresse `http://127.0.0.1:41683/agc/` anzeigt, wähle im Web-Editor **AI setup → Use AGC Local for this tab**. Klicke auf **Preview with OpenAI**. Prüfe im lokalen Fenster den Prompt, importiere dort den Schlüssel und bestätige diese einzelne Vorschau. Der Web-Editor erhält den geprüften Spielplan. Bei einem anderen Port oder blockierten Pop-ups kannst du direkt im lokalen Editor arbeiten.
 
 Unter **Edit game** prüft AGC konkrete Befehle vor dem Senden kostenlos auf dem Gerät, unter anderem die Platzierung und die Objektgrenzen. Scheitert die Prüfung, bleibt dein Anfragelimit unberührt. Befehle für Orte, Zeitlimits und Kontrollpunkte bleiben lokal. Liegt die geschätzte Mindestzeit über dem Zeitlimit, blockiert AGC den spielbaren Export. Hindernisse und Umwege können weitere Zeit kosten.
 

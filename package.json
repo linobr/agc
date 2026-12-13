@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --base /agc/",
     "build": "vite build",
+    "build:mac": "npm run build && node scripts/build-mac.mjs",
+    "verify:mac": "node scripts/verify-mac.mjs",
     "preview": "vite preview --base /agc/",
     "test": "playwright test"
   },

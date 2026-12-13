@@ -1,3 +1,4 @@
+import { advanced } from './fixture.js';
 import { expect, test } from '@playwright/test';
 import { BoxGeometry, Mesh, Vector3 } from 'three';
 import { createEnemy, findEnemyPosition } from '../src/enemies.js';
@@ -168,6 +169,7 @@ test('Pine Island enemy controls validate edits and restore the placed model aft
   await page.goto('./');
   await page.getByRole('button', { name: 'Try example' }).click();
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await advanced(page, 'gamePanel');
   await page.locator('#addEnemy').click();
   await expect(page.locator('#enemyOptions')).toBeVisible();
   await expect(page.locator('#game-size-x')).toBeDisabled();

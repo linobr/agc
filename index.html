@@ -30,7 +30,8 @@
           <button id="openProjectBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Open Project</button>
           <input id="projectInput" type="file" accept=".agc,.json,application/json" hidden />
           <button id="exportBtn" class="quiet-button" title="Save editor settings as .agc and keep the original GLB to reopen"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Save Project</button>
-          <button id="aiSettings" class="icon-button" aria-label="AI settings" aria-haspopup="dialog" title="AI settings">AI</button>
+          <button id="promptShortcut" class="quiet-button" aria-label="Jump to AI Prompt" aria-controls="createTools">AI Prompt ↓</button>
+          <button id="aiSettings" class="icon-button" aria-labelledby="aiSettingsLabel" aria-haspopup="dialog" title="AI settings"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg><span id="aiSettingsLabel">AI setup</span></button>
           <button id="helpBtn" class="icon-button" aria-label="Help" aria-haspopup="dialog">?</button>
         </div>
       </header>
@@ -93,7 +94,7 @@
               <div class="intro-copy">
                 <div class="empty-kicker"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M2 12h20"/></svg> 3D GAME EDITOR</div>
                 <h1>Bring a scan<br /><span>into play.</span></h1>
-                <p>Turn a 3D scan into a game you can play and share, right in your browser.</p>
+                <p>Import a 3D scan, describe your game in AI Prompt and play it in your browser.</p>
                 <div class="intro-actions">
                   <button id="importEmptyBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Import a GLB</button>
                   <button id="tryIslandBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Try example</button>
@@ -192,136 +193,252 @@
         </section>
 
         <aside class="inspector">
-          <div class="play-panel">
-            <div class="section-title">PLAYTEST <span id="playState">No scan</span></div>
-            <div class="play-actions">
-              <button id="gameBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Game Test</button>
-              <button id="walkBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M14 6a2 2 0 1 1 0-4 2 2 0 1 1 0 4ZM5 14l1-4 6-2 4 5 4 1m-8-6-2 7 5 2 1 5M10 15l-2 4-4 2"/></svg> <span id="walkLabel">Walk Test</span></button>
-            </div>
-            <label id="gameModeRow" class="game-mode" hidden>Play mode
-              <select id="gameMode">
-                <option value="0">Classic</option>
-                <option value="30">Time trial · 30 s</option>
-                <option value="60">Time trial · 60 s</option>
-                <option value="120">Time trial · 120 s</option>
-              </select>
-            </label>
-            <button id="exportPlayableBtn" class="quiet-button" title="Export the game and its original scan" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Export playable ZIP</button>
-            <button id="cancelExport" class="quiet-button" hidden>Cancel export</button>
-            <p id="exportNote" class="fine-print" hidden></p>
-          </div>
-          <nav class="panel-nav" aria-label="Inspector sections">
-            <button data-panel="promptPanel" disabled>Prompt</button>
-            <button data-panel="objectPanel">Object</button>
-            <button data-panel="scanPanel" disabled>Scan</button>
-            <button data-panel="gamePanel">Gameplay</button>
-            <button data-panel="walkPanel">Walk</button>
+          <nav class="workspace-modes" aria-label="Editor tools">
+            <button id="promptTab" data-panel="promptPanel" aria-controls="createTools" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg>AI Prompt</button>
+            <button id="advancedTab" aria-controls="advancedTools" aria-expanded="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 6h3m5 0h10M3 18h10m5 0h3"/><circle cx="8.5" cy="6" r="2.5"/><circle cx="15.5" cy="18" r="2.5"/></svg>Advanced
+            </button>
+          </nav>
+          <nav id="advancedTools" class="panel-nav" aria-label="Advanced tools" hidden>
+            <button data-panel="objectPanel" aria-controls="objectTools">Object</button>
+            <button data-panel="scanPanel" aria-controls="scanPanel" disabled>Scan</button>
+            <button data-panel="gamePanel" aria-controls="gamePanel">Gameplay</button>
+            <button data-panel="walkPanel" aria-controls="walkPanel">Walk</button>
+            <button data-panel="viewPanel" aria-controls="viewPanel">View</button>
           </nav>
           <div class="inspector-scroll">
-            <section id="welcomeGuide" class="panel-section">
-              <div class="section-title">GETTING STARTED</div>
-              <ol>
-                <li><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M2 12h20"/></svg><div><strong>Import a scan</strong><p>Choose a GLB file or explore Pine Island with Try example.</p></div></li>
-                <li><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M5 22V4c5-5 10 5 15 0v10c-5 5-10-5-15 0"/></svg><div><strong>Build a game</strong><p>Describe your game or choose a gem route. Fine-tune goals and enemies in Gameplay.</p></div></li>
-                <li><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg><div><strong>Play and share</strong><p>Test the route, then export a playable ZIP for another device.</p></div></li>
-              </ol>
-            </section>
-            <section id="nextStep" class="panel-section" hidden>
-              <div class="section-title">NEXT STEP</div>
-              <p id="stepHint" role="status"></p>
-              <button id="fitScanBtn" class="quiet-button" hidden>Fit scan to map</button>
-              <button id="undoFitBtn" class="quiet-button" hidden>Undo map scale</button>
-              <label id="starterOptions" hidden>Gems on route
-                <select id="starterCount" aria-label="Gems on route"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
-              </label>
-              <button id="starterBtn" class="primary-button" hidden>Create starter game</button>
-              <button id="undoStarterBtn" class="quiet-button" hidden>Undo starter game</button>
-              <button id="repairBtn" class="quiet-button" hidden></button>
-            </section>
-            <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
-              <div class="section-title"><label for="gamePrompt">DESCRIBE YOUR GAME</label><button class="type-chip" id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button></div>
-              <div id="promptTabs" role="group" aria-label="Prompt mode">
-                <button id="editMode" aria-pressed="true">Edit game</button>
-                <button id="missionMode" aria-pressed="false">Design a mission</button>
-              </div>
-              <textarea id="gamePrompt" rows="3" maxlength="400" placeholder="Turn this scan into a treasure hunt with two stars and a guard" aria-describedby="promptHelp" spellcheck="false"></textarea>
-              <div id="editExamples" class="prompt-examples" aria-label="Try a prompt">
-                <button data-prompt="Create a game with a star, a coin, a treasure chest and a guard">Treasure run</button>
-                <button id="starSwitch" data-prompt="When I collect the star, disable the guard" hidden>Star switch</button>
-                <button data-prompt="Create a game with two gems and a return goal">2 gems</button>
-                <button data-prompt="Add a patrolling enemy">+ Patrol</button>
-                <button data-prompt="Make all enemies chase me slowly">Slow chase</button>
-                <button data-prompt="Remove all enemies">No enemies</button>
-                <button data-prompt="Add a treasure chest">+ Chest</button>
-                <button data-prompt="Switch to moonlight">Night</button>
-                <button data-prompt="Add a checkpoint">+ Checkpoint</button>
-                <button data-prompt="Turn this into a 60-second race">Time trial</button>
-              </div>
-              <div id="missionExamples" class="prompt-examples" aria-label="Local missions" hidden></div>
-              <div id="landmarkTools" hidden>
-                <label for="landmarkPlace">Places found in this scan</label>
-                <select id="landmarkPlace"></select>
-                <div>
-                  <select id="landmarkObject" aria-label="Object to place">
-                    <option value="checkpoint">Checkpoint</option>
-                    <option value="guard">Guard</option>
-                    <option value="gem">Gem</option>
-                    <option value="star">Star</option>
-                    <option value="coin">Coin</option>
-                  </select>
-                  <button id="useLandmark" class="quiet-button">Use in prompt</button>
+            <div id="createTools" tabindex="-1">
+              <section id="welcomeGuide" class="panel-section">
+                <div class="section-title">GETTING STARTED</div>
+                <h2>What would you like to play?</h2>
+                <p>Describe your game here. Choose a scan or start with Pine Island to preview your idea.</p>
+                <label class="idea-label" for="firstIdea">Your first prompt</label>
+                <textarea id="firstIdea" rows="3" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Make a game with two gems." aria-describedby="ideaHelp"></textarea>
+                <p role="status" id="ideaWarning" hidden></p>
+                <div class="idea-actions">
+                  <button id="promptExample" class="primary-button">Use Pine Island</button>
+                  <button id="promptImport" class="quiet-button">Choose a GLB</button>
                 </div>
-              </div>
-              <p class="fine-print" id="promptHelp">Describe one change in English or German. Your scan stays on this device.</p>
-              <p id="promptUsage" hidden></p>
-              <p id="promptStatus" role="status" hidden></p>
-              <div class="prompt-actions">
-                <button id="previewPrompt" class="quiet-button" disabled>Preview changes</button>
-                <button id="localPreview" class="quiet-button" hidden>Preview locally</button>
-                <button id="applyPrompt" class="primary-button" hidden>Apply</button>
-                <button id="cancelPrompt" class="quiet-button" hidden>Discard</button>
-                <button id="undoPrompt" class="quiet-button" hidden>Undo</button>
-                <button id="redoPrompt" class="quiet-button" hidden>Redo</button>
-              </div>
-            </section>
-            <section id="objectPanel" class="panel-section" tabindex="-1">
-              <div class="section-title">OBJECT <span id="objectType" class="type-chip">EMPTY</span></div>
-              <h2 id="inspectorTitle">Scene</h2>
-              <div id="noSelection" class="no-selection">
-                <div class="selection-glyph">⌖</div>
-                <strong>Select an object</strong
-                ><span
-                  >Choose an object from the scene list or add a primitive to
-                  get started.</span
-                >
-              </div>
-              <div id="objectProperties" hidden>
-                <label class="field-label"
-                  >Name<input id="objectName" maxlength="500" type="text" value=""
-                /></label>
-                <div class="field-label">
-                  Behavior
-                  <div class="segmented">
-                    <button data-body="static" class="selected">Static</button
-                    ><button data-body="dynamic">Physics</button>
+                <p id="ideaHelp">Your text stays here until you choose a preview. Local commands work without a key.</p>
+              </section>
+              <section id="promptPaused" class="panel-section" hidden>
+                <h2>Return to editing</h2>
+                <p>End the current test to describe changes to your game.</p>
+                <button id="promptReturn" class="primary-button">End test and edit</button>
+              </section>
+              <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
+                <div class="section-title"><label for="gamePrompt">Describe your game</label><button class="type-chip" id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button></div>
+                <div id="promptTabs" role="group" aria-label="Prompt mode">
+                  <button id="editMode" aria-pressed="true">Edit game</button>
+                  <button id="missionMode" aria-pressed="false">Design a mission</button>
+                </div>
+                <textarea id="gamePrompt" autocomplete="off" rows="3" maxlength="400" placeholder="Turn this scan into a treasure hunt with two stars and a guard" aria-describedby="promptHelp" spellcheck="false"></textarea>
+                <div id="editExamples" class="prompt-examples" aria-label="Try a prompt">
+                  <button data-prompt="Create a game with a star, a coin, a treasure chest and a guard">Treasure run</button>
+                  <button id="starSwitch" data-prompt="When I collect the star, disable the guard" hidden>Star switch</button>
+                  <button data-prompt="Create a game with two gems and a return goal">2 gems</button>
+                  <button data-prompt="Add a patrolling enemy">+ Patrol</button>
+                  <button id="moreExamples" aria-expanded="false" aria-controls="extraExamples">More</button>
+                  <div id="extraExamples" hidden>
+                    <button data-prompt="Make all enemies chase me slowly">Slow chase</button>
+                    <button data-prompt="Remove all enemies">No enemies</button>
+                    <button data-prompt="Add a treasure chest">+ Chest</button>
+                    <button data-prompt="Switch to moonlight">Night</button>
+                    <button data-prompt="Add a checkpoint">+ Checkpoint</button>
+                    <button data-prompt="Turn this into a 60-second race">Time trial</button>
                   </div>
                 </div>
-                <div class="field-label">
-                  Collider shape
-                  <div class="select-wrap">
-                    <select id="colliderShape">
-                      <option value="box">Bounding box — fast</option>
-                      <option value="compound">
-                        Segmented boxes — scan
-                      </option></select
-                    ><span>⌄</span>
+                <div id="missionExamples" class="prompt-examples" aria-label="Local missions" hidden></div>
+                <p class="fine-print" id="promptHelp">Free commands in English or German. Your scan stays on this device.</p>
+                <p id="pendingPrompt" class="fine-print" role="status" hidden>Choose the original GLB or cancel opening the project to continue.</p>
+                <p id="promptUsage" hidden></p>
+                <p id="promptStatus" role="status" hidden></p>
+                <div class="prompt-actions">
+                  <button id="previewPrompt" class="quiet-button" disabled>Preview changes</button>
+                  <button id="localPreview" class="quiet-button" hidden>Preview locally</button>
+                  <button id="applyPrompt" class="primary-button" hidden>Apply</button>
+                  <button id="cancelPrompt" class="quiet-button" hidden>Discard</button>
+                  <button id="undoPrompt" class="quiet-button" hidden>Undo</button>
+                  <button id="redoPrompt" class="quiet-button" hidden>Redo</button>
+                </div>
+                <div id="landmarkTools" hidden>
+                  <label for="landmarkPlace">Places found in this scan</label>
+                  <select id="landmarkPlace"></select>
+                  <div>
+                    <select id="landmarkObject" aria-label="Object to place">
+                      <option value="checkpoint">Checkpoint</option>
+                      <option value="guard">Guard</option>
+                      <option value="gem">Gem</option>
+                      <option value="star">Star</option>
+                      <option value="coin">Coin</option>
+                    </select>
+                    <button id="useLandmark" class="quiet-button">Use in prompt</button>
                   </div>
                 </div>
-                <div id="colliderNote" class="collider-note">
-                  Fast box approximation. Scan detail is visual only.
+              </section>
+              <section id="nextStep" class="panel-section" tabindex="-1" hidden>
+                <div class="section-title" id="stepTitle">NEXT STEP</div>
+                <p id="stepHint" role="status"></p>
+                <button id="fitScanBtn" class="quiet-button" hidden>Fit scan to map</button>
+                <button id="undoFitBtn" class="quiet-button" hidden>Undo map scale</button>
+                <label id="starterOptions" hidden>Gems on route
+                  <select id="starterCount" aria-label="Gems on route"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+                </label>
+                <button id="starterBtn" class="primary-button" hidden>Create starter game</button>
+                <button id="undoStarterBtn" class="quiet-button" hidden>Undo starter game</button>
+                <button id="repairBtn" class="quiet-button" hidden></button>
+              </section>
+            </div>
+            <div id="objectTools" hidden>
+              <section id="objectPanel" class="panel-section" tabindex="-1">
+                <div class="section-title">OBJECT <span id="objectType" class="type-chip">EMPTY</span></div>
+                <h2 id="inspectorTitle">Scene</h2>
+                <div id="noSelection" class="no-selection">
+                  <div class="selection-glyph">⌖</div>
+                  <strong>Select an object</strong
+                  ><span
+                    >Choose an object from the scene list or add a primitive to
+                    get started.</span
+                  >
                 </div>
-              </div>
-            </section>
+                <div id="objectProperties" hidden>
+                  <label class="field-label"
+                    >Name<input id="objectName" maxlength="500" type="text" value=""
+                  /></label>
+                  <div class="field-label">
+                    Behavior
+                    <div class="segmented">
+                      <button data-body="static" class="selected">Static</button
+                      ><button data-body="dynamic">Physics</button>
+                    </div>
+                  </div>
+                  <div class="field-label">
+                    Collider shape
+                    <div class="select-wrap">
+                      <select id="colliderShape">
+                        <option value="box">Bounding box — fast</option>
+                        <option value="compound">
+                          Segmented boxes — scan
+                        </option></select
+                      ><span>⌄</span>
+                    </div>
+                  </div>
+                  <div id="colliderNote" class="collider-note">
+                    Fast box approximation. Scan detail is visual only.
+                  </div>
+                </div>
+              </section>
+              <section id="transformPanel" class="panel-section" hidden>
+                <div class="section-title">
+                  TRANSFORM
+                  <button id="transformResetSmall" class="reset-link">
+                    Reset
+                  </button>
+                </div>
+                <div class="vector-field">
+                  <label>Position</label>
+                  <div>
+                    <span>X</span
+                    ><input
+                      data-vector="position"
+                      data-axis="x"
+                      type="number"
+                      step="0.1"
+                    /><span>Y</span
+                    ><input
+                      data-vector="position"
+                      data-axis="y"
+                      type="number"
+                      step="0.1"
+                    /><span>Z</span
+                    ><input
+                      data-vector="position"
+                      data-axis="z"
+                      type="number"
+                      step="0.1"
+                    />
+                  </div>
+                </div>
+                <div class="vector-field">
+                  <label>Rotation <small>°</small></label>
+                  <div>
+                    <span>X</span
+                    ><input
+                      data-vector="rotation"
+                      data-axis="x"
+                      type="number"
+                      step="5"
+                    /><span>Y</span
+                    ><input
+                      data-vector="rotation"
+                      data-axis="y"
+                      type="number"
+                      step="5"
+                    /><span>Z</span
+                    ><input
+                      data-vector="rotation"
+                      data-axis="z"
+                      type="number"
+                      step="5"
+                    />
+                  </div>
+                </div>
+                <div class="vector-field">
+                  <label>Scale</label>
+                  <div>
+                    <span>X</span
+                    ><input
+                      data-vector="scale"
+                      data-axis="x"
+                      type="number"
+                      step="0.1"
+                    /><span>Y</span
+                    ><input
+                      data-vector="scale"
+                      data-axis="y"
+                      type="number"
+                      step="0.1"
+                    /><span>Z</span
+                    ><input
+                      data-vector="scale"
+                      data-axis="z"
+                      type="number"
+                      step="0.1"
+                    />
+                  </div>
+                  <button
+                    id="uniformScale"
+                    class="uniform-button"
+                    title="Uniform scale"
+                  >
+                    ↔
+                  </button>
+                </div>
+              </section>
+              <section class="panel-section">
+                <div class="section-title">
+                  COLLISION <span class="section-state"><i></i> APPROXIMATE</span>
+                </div>
+                <div class="collision-card">
+                  <div class="collision-icon">◇</div>
+                  <div>
+                    <strong>Simple collider</strong
+                    ><span id="collisionDimensions">No collider yet</span>
+                  </div>
+                  <button
+                    id="showColliderBtn"
+                    class="eye-button"
+                    title="Toggle collider overlay"
+                  >
+                    ◉
+                  </button>
+                </div>
+                <p class="fine-print">
+                  Collider bounds are simplified. Scan holes and surface detail
+                  are not represented.
+                </p>
+              </section>
+            </div>
             <section id="scanPanel" tabindex="-1" class="panel-section" hidden>
               <p id="scanHealth" style="white-space:pre-line" aria-live="polite"></p>
               <label>Scan preset <select id="scanPreset"><option>Object</option><option>Room</option><option>Outdoor</option><option>Vegetation</option></select></label>
@@ -364,117 +481,7 @@
               </div>
               <p id="cleanupStatus" role="status">Original GLB stays unchanged. Cleanup is reversible. Optional error-limited simplification. No hole filling or texture repair.</p>
             </section>
-            <section id="transformPanel" class="panel-section" hidden>
-              <div class="section-title">
-                TRANSFORM
-                <button id="transformResetSmall" class="reset-link">
-                  Reset
-                </button>
-              </div>
-              <div class="vector-field">
-                <label>Position</label>
-                <div>
-                  <span>X</span
-                  ><input
-                    data-vector="position"
-                    data-axis="x"
-                    type="number"
-                    step="0.1"
-                  /><span>Y</span
-                  ><input
-                    data-vector="position"
-                    data-axis="y"
-                    type="number"
-                    step="0.1"
-                  /><span>Z</span
-                  ><input
-                    data-vector="position"
-                    data-axis="z"
-                    type="number"
-                    step="0.1"
-                  />
-                </div>
-              </div>
-              <div class="vector-field">
-                <label>Rotation <small>°</small></label>
-                <div>
-                  <span>X</span
-                  ><input
-                    data-vector="rotation"
-                    data-axis="x"
-                    type="number"
-                    step="5"
-                  /><span>Y</span
-                  ><input
-                    data-vector="rotation"
-                    data-axis="y"
-                    type="number"
-                    step="5"
-                  /><span>Z</span
-                  ><input
-                    data-vector="rotation"
-                    data-axis="z"
-                    type="number"
-                    step="5"
-                  />
-                </div>
-              </div>
-              <div class="vector-field">
-                <label>Scale</label>
-                <div>
-                  <span>X</span
-                  ><input
-                    data-vector="scale"
-                    data-axis="x"
-                    type="number"
-                    step="0.1"
-                  /><span>Y</span
-                  ><input
-                    data-vector="scale"
-                    data-axis="y"
-                    type="number"
-                    step="0.1"
-                  /><span>Z</span
-                  ><input
-                    data-vector="scale"
-                    data-axis="z"
-                    type="number"
-                    step="0.1"
-                  />
-                </div>
-                <button
-                  id="uniformScale"
-                  class="uniform-button"
-                  title="Uniform scale"
-                >
-                  ↔
-                </button>
-              </div>
-            </section>
-            <section class="panel-section">
-              <div class="section-title">
-                COLLISION <span class="section-state"><i></i> APPROXIMATE</span>
-              </div>
-              <div class="collision-card">
-                <div class="collision-icon">◇</div>
-                <div>
-                  <strong>Simple collider</strong
-                  ><span id="collisionDimensions">No collider yet</span>
-                </div>
-                <button
-                  id="showColliderBtn"
-                  class="eye-button"
-                  title="Toggle collider overlay"
-                >
-                  ◉
-                </button>
-              </div>
-              <p class="fine-print">
-                Collider bounds are simplified. Scan holes and surface detail
-                are not represented.
-              </p>
-            </section>
-            <section id="gamePanel" class="panel-section" tabindex="-1">
+            <section id="gamePanel" class="panel-section" tabindex="-1" hidden>
               <div class="section-title">GAMEPLAY <span id="gameCount">0/100</span></div>
               <fieldset id="gameEditorFields">
                 <button id="addTrigger" class="quiet-button">Add Trigger</button>
@@ -511,7 +518,7 @@
 
 
             </section>
-            <section id="walkPanel" class="panel-section" tabindex="-1">
+            <section id="walkPanel" class="panel-section" tabindex="-1" hidden>
               <div class="section-title">WALK SETTINGS</div>
               <p id="walkStatus" role="status" class="fine-print">Import a scan to detect walkable surfaces.</p>
               <label class="field-label">Maximum slope (°)<input id="walkSlope" type="number" min="0" max="50" value="40" /></label>
@@ -537,7 +544,7 @@
               <label><input id="performanceToggle" type="checkbox"> Performance HUD</label>
               <output id="walkTelemetry" class="fine-print"></output>
             </section>
-            <section class="panel-section lighting-section">
+            <section id="viewPanel" class="panel-section lighting-section" tabindex="-1" hidden>
               <div class="section-title">VIEWPORT</div>
               <label>Lighting <select id="lightingMode"><option value="studio">Studio</option><option value="moonlight">Moonlight</option><option value="neutral">Neutral</option><option value="original">Original</option></select></label>
               <label>Exposure <input id="exposure" type="number" min="0.2" max="3" step="0.05" value="1.05"></label>
@@ -545,9 +552,26 @@
               <p>Original uses the previous editor light rig. Embedded material and texture colors are preserved; baked shadows cannot be repaired by lighting.</p>
             </section>
           </div>
+          <div class="play-panel">
+            <div class="section-title">PLAYTEST <span id="playState">No scan</span></div>
+            <div class="play-actions">
+              <button id="gameBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Game Test</button>
+              <button id="walkBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M14 6a2 2 0 1 1 0-4 2 2 0 1 1 0 4ZM5 14l1-4 6-2 4 5 4 1m-8-6-2 7 5 2 1 5M10 15l-2 4-4 2"/></svg> <span id="walkLabel">Walk Test</span></button>
+            </div>
+            <label id="gameModeRow" class="game-mode" hidden>Play mode
+              <select id="gameMode">
+                <option value="0">Classic</option>
+                <option value="30">Time trial · 30 s</option>
+                <option value="60">Time trial · 60 s</option>
+                <option value="120">Time trial · 120 s</option>
+              </select>
+            </label>
+            <button id="exportPlayableBtn" class="quiet-button" title="Export the game and its original scan" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Export playable ZIP</button>
+            <button id="cancelExport" class="quiet-button" hidden>Cancel export</button>
+            <p id="exportNote" class="fine-print" hidden></p>
+          </div>
           <div class="inspector-footer">
-            <div class="local-lock">Save Project downloads a portable .agc file</div>
-            <button id="downloadScan" class="file-button" hidden>Download original GLB</button>
+            <button id="downloadScan" class="file-button" hidden title="Download the original GLB to reopen your saved project">Download original GLB</button>
             <button id="fileButton" class="file-button">＋ Import GLB</button
             ><input
               id="fileInput"
@@ -595,9 +619,9 @@
       <dialog id="aiDialog" class="help-dialog" aria-labelledby="aiTitle">
         <div class="dialog">
           <button id="aiClose" class="dialog-close" aria-label="Close AI settings">×</button>
-          <div class="empty-kicker">OPTIONAL · GAME PROMPTS</div>
+          <div id="aiContext" class="empty-kicker">AI PROMPT · OPTIONAL</div>
           <h2 id="aiTitle">Use OpenAI</h2>
-          <div id="aiPrivacy">Only <b>Preview with OpenAI</b> sends your prompt to OpenAI (GPT-6 Luna) and may use API credits. Local previews keep your text and scan here.</div>
+          <div id="aiPrivacy">Only <b>Preview with OpenAI</b> sends your prompt to GPT-6 Luna and may use API credits. Your scan stays on this device.</div>
           <p id="aiReviewPrompt" dir="auto" tabindex="0" aria-label="Prompt for OpenAI" hidden></p>
           <div id="aiImport" hidden>
             <div class="ai-key-label">
@@ -610,34 +634,55 @@
               <input id="aiFile" type="file" accept=".txt,text/plain" hidden />
             </div>
             <label class="ai-single"><input type="checkbox" id="aiSingle" /> Limit this session to one OpenAI request</label>
-            <p id="aiNote">Loading the key is free. Only the first OpenAI preview checks it. A failed or cancelled attempt counts toward the limit. Reload, disconnect or leave it idle for 30 minutes to clear the key.</p>
+            <p id="aiNote">Loading your key is free. For a first test, check the box above. Failed or cancelled requests count toward the limit.</p>
+            <details id="aiKeyHelp">
+              <summary>How do I test my key?</summary>
+              <p>Open a scan or <b>Try example</b>. In <b>AI Prompt</b>, enter “Make a game with two gems.” and select <b>Preview with OpenAI</b>. This first request checks your key.</p>
+              <p>AGC Local keeps your key in memory for this tab. Reload, disconnect or wait 30 minutes without using it to clear the session.</p>
+            </details>
           </div>
           <div id="aiDownload" hidden>
-            <p id="aiLocalIntro">Use your own key in the local editor. It runs on your computer and keeps your key off this website.</p>
-            <div id="aiLinkPanel" hidden>
-              <p>Already running the latest AGC Local? Continue only if its startup window shows <b>127.0.0.1:41683</b>. Your scene stays in this tab.</p>
-              <button id="aiLink" class="primary-button">Use AGC Local for this tab</button>
-              <p>Enter your key only in the local window. If AGC Local shows a different port, use the local editor directly.</p>
-            </div>
-            <div id="aiTransfer" hidden>
-              <p>AGC Local starts with an empty scene. Save your settings, keep the original GLB and use <b>Open Project</b> there.</p>
-              <button id="aiSaveScene" class="quiet-button">Save Project</button>
-              <button id="aiSaveScan" class="quiet-button">Save original GLB</button>
-            </div>
-            <ol>
-              <li>Download and unzip <b>AGC Local</b>.</li>
-              <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node.js 22+</a> if needed. Open <b>Start AGC.command</b> on Mac or <b>Start AGC.cmd</b> on Windows.</li>
-              <li id="aiLocalStep">Choose <b>Set up OpenAI</b> in the local editor. You can also start it with <code>node agc.mjs</code> in the extracted folder.</li>
+            <ol class="ai-steps">
+              <li>
+                <h3>Start AGC Local</h3>
+                <div id="aiMacStart" hidden>
+                  <p>On macOS 14 or later, unzip the download and double-click <b>AGC Local</b>. Keep the app open.</p>
+                  <a id="aiMacDownload" class="quiet-button" download>Download for Mac ↓</a>
+                </div>
+                <div id="aiPortableStart">
+                  <p>Install <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node.js 22+</a> and unzip the download. Open <b>Start AGC.command</b> on Mac or <b>Start AGC.cmd</b> on Windows. Keep the window open.</p>
+                  <a class="quiet-button" href="./agc-local.zip" download>Download AGC Local ↓</a>
+                  <p id="aiMacNote">macOS may block this unsigned starter. Free prompts work without any installation.</p>
+                </div>
+              </li>
+              <li id="aiLinkPanel" hidden>
+                <h3>Keep editing in this tab</h3>
+                <p>Continue only if AGC Local shows <b>127.0.0.1:41683</b>. Enter your key in the local window when you preview a prompt.</p>
+                <button id="aiLink" class="primary-button">Use AGC Local for this tab</button>
+              </li>
+              <li id="aiLocalIntro">
+                <h3>Open the local editor</h3>
+                <p>Choose <b>AI setup</b> there to enter your key. Your key stays off this website.</p>
+              </li>
             </ol>
-            <a class="primary-button" href="./agc-local.zip" download>Download AGC Local ↓</a>
+            <details id="aiAdvanced">
+              <summary>Setup help &amp; advanced options</summary>
+              <p>For a manual start with Node.js, open a terminal in the extracted <b>agc-local</b> folder and run <code>node agc.mjs --open</code>. Only run downloads you trust.</p>
+              <p id="aiOtherPort" hidden>If the address differs or pop-ups are blocked, use the local editor directly. Choose <b>AI setup</b> there.</p>
+              <div id="aiTransfer" hidden>
+                <p>To move this scene to the local editor, save the project and keep the original GLB. Choose <b>Open Project</b> there.</p>
+                <button id="aiSaveScene" class="quiet-button">Save Project</button>
+                <button id="aiSaveScan" class="quiet-button">Save original GLB</button>
+              </div>
+            </details>
           </div>
           <p id="aiKeyStatus" role="status" hidden></p>
           <p id="aiUsage" hidden></p>
-          <p id="aiLinked" hidden>Select <b>Preview with OpenAI</b> to review the prompt in AGC Local. Each preview requires your key and confirmation there. Only the game plan returns to this tab.</p>
-          <p id="aiActive" hidden>Choose <b>Prompt</b> in your scene. Local previews are always available. The key stays in memory for this tab until reload, disconnect or 30 minutes of inactivity.</p>
+          <p id="aiLinked" hidden>In <b>AI Prompt</b>, select <b>Preview with OpenAI</b>. Enter your key only in the AGC Local window at <b>127.0.0.1:41683</b>. Confirm one request to return the game plan to this tab. For setup instructions, disconnect and reopen AI setup.</p>
+          <p id="aiActive" hidden>Open <b>AI Prompt</b> in your scene. Your key stays in memory for this tab until reload, disconnect or 30 minutes of inactivity.</p>
           <p id="aiError" role="alert" hidden></p>
           <div class="ai-actions">
-            <button id="aiLater" class="quiet-button">Skip for now</button>
+            <button id="aiLater" class="quiet-button">Use free prompts</button>
             <button id="aiEnable" class="primary-button" hidden>Use OpenAI</button>
             <button id="aiDisconnect" class="quiet-button" hidden>Disconnect</button>
             <button id="aiDone" class="primary-button" hidden>Done</button>
@@ -677,11 +722,12 @@
               arrow keys, jump with Space, use R to respawn, and press Esc to return.
             </li>
             <li>
-              <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. For small scans, Fit scan to map scales the scene while keeping the source file unchanged.
-              <br><b>Prompt</b> accepts English and German. Start with “Make a game where I collect two stars and avoid a guard”. After applying the preview, try “Once I pick up the first star, turn off the guard”. Use “Add a coin” to extend the route.
+              <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. Small scans without a player start are automatically fitted to 40 m when possible. Undo map scale restores the original size before gameplay edits.
+              <br><b>AI Prompt</b> accepts English and German. Start with “Make a game where I collect two stars and avoid a guard”. After applying the preview, try “Once I pick up the first star, turn off the guard”. Use “Add a coin” to extend the route.
               <br><b>Design a mission</b> offers three local games. Try <b>Moonlight escape</b> to wake a pursuer with a star. For a custom mission, connect OpenAI and describe the items, guards, timer or lighting. Review the full replacement before applying it.
               <br><b>Places found in this scan</b> appears when AGC finds a reachable landmark. Choose a place and an object, then select <b>Use in prompt</b>. Check suggested locations in Game Test.
-              <br><b>Undo</b> and <b>Redo</b> cover up to 20 applied prompts. Manual changes to the game, map or lighting clear this history. Choose <b>AI</b> to set up or disconnect your personal OpenAI key in the local editor.
+              <br><b>Advanced</b> opens Object, Scan, Gameplay, Walk and View settings. Choose AI Prompt to return to your text.
+              <br><b>Undo</b> and <b>Redo</b> cover up to 20 applied prompts. Manual changes to the game, map or lighting clear this history. Choose <b>AI setup</b> to set up or disconnect your personal OpenAI key in the local editor.
               <br><b>Enemies</b> can patrol an axis, stand guard or chase you. Contact returns you to the start with your gems. Restart resets the entire game.
               <b>Game Test</b> previews your goals, collectibles and triggers.
               <b>Physics Test</b> starts the separate physics test.

@@ -1,3 +1,4 @@
+import { advanced } from './fixture.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PLAYABLE_TEMPLATE_MARKER, readPlayableData } from '../src/playable-export.js';
@@ -41,6 +42,7 @@ test('a delayed export never downloads the previous scan or replaces new scene s
 
 test('editing gameplay during export stops the old ZIP and a retry contains the edited game', async ({ page }) => {
   const { downloads, release } = await delayExport(page);
+  await advanced(page, 'gamePanel');
   await page.selectOption('#gameObjectSelect', { index: 1 });
   await page.fill('#gameName', 'Forest prize');
   await page.press('#gameName', 'Tab');
@@ -77,6 +79,7 @@ test('crop previews cannot be mistaken for redaction when sharing the original s
   await page.route(player, route => { requests++; return route.abort(); });
   await page.goto('./');
   await page.click('#tryIslandBtn');
+  await advanced(page, 'scanPanel');
   await page.click('#cropStart');
   await page.click('#cropPreview');
   await expect(page.locator('#cropCancelPreview')).toBeVisible();

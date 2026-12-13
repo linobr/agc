@@ -1,12 +1,15 @@
 // Local-only follow-up for the representative private scan: no uploads, no committed outputs.
 import {chromium} from '@playwright/test';
-import {writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
+import { advanced } from '../tests/fixture.js';
 const path=process.argv[2];if(!path) throw new Error('Provide a local GLB path.');
 const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist']});
 try {
   const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(180000);
   await page.addInitScript(()=>{const raf=window.requestAnimationFrame.bind(window);window.requestAnimationFrame=fn=>raf(t=>setTimeout(()=>fn(t),120));});
-  await page.goto('http://127.0.0.1:4189/agc/');await page.locator('#fileInput').setInputFiles(path);await page.locator('#scanPanel').waitFor();await page.locator('#loadingOverlay').waitFor({state:'hidden'});
+  await page.goto('http://127.0.0.1:4189/agc/');await page.locator('#fileInput').setInputFiles(path);await page.locator('#loadingOverlay').waitFor({state:'hidden'});
+  await advanced(page, 'scanPanel');
+  await mkdir('artifacts/scan-verification', { recursive: true });
   await page.locator('#scanPanel summary').click();
   const results=[];
   for(const error of ['0.01','0.02']) {

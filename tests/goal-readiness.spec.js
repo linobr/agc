@@ -5,7 +5,7 @@ import { GameSession } from '../src/gameplay.js';
 import { createEnemy } from '../src/enemies.js';
 import { createStarterGame } from '../src/starter-game.js';
 import { analyzeWalk } from '../src/walk.js';
-import { roomFile } from './fixture.js';
+import { advanced, roomFile } from './fixture.js';
 import { floorMesh, scanEntries } from './walk-fixtures.js';
 
 test('spawn checks distinguish locked returns, reachable instant wins and rules', () => {
@@ -173,6 +173,7 @@ test('wall checks allow local detours, low rails, wide goals and enforce a share
 
 test('a thin dividing wall on one floor gets a selectable advisory and keeps the ZIP available', async ({ page }) => {
   await loadRoom(page);
+  await advanced(page, 'gamePanel');
   await page.locator('#addGoal').click();
   for (const axis of ['x', 'z']) {
     const input = page.locator('#game-position-' + axis);
@@ -197,6 +198,7 @@ async function loadRoom(page) {
 
 test('a first manual goal is placed off spawn and moving it back produces a selectable warning', async ({ page }) => {
   await loadRoom(page);
+  await advanced(page, 'gamePanel');
   await page.locator('#addGoal').click();
   await expect(page.locator('#playState')).toHaveText('Ready to play');
   const spawn = await page.evaluate(() => window.agcDebug.walk.data.spawn.toArray());
@@ -213,6 +215,7 @@ test('a first manual goal is placed off spawn and moving it back produces a sele
 
 test('a new goal after a manual collectible stays locked until the pickup', async ({ page }) => {
   await loadRoom(page);
+  await advanced(page, 'gamePanel');
   await page.locator('#addCollectible').click();
   await page.locator('#addGoal').click();
   await expect(page.locator('#gameRequireAll')).toBeChecked();

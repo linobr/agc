@@ -1,3 +1,4 @@
+import { advanced } from './fixture.js';
 import { test, expect } from '@playwright/test';
 test('Pine Island: mandatory Sun crystal disables the only goal Bridge entrance', async ({page}) => {
   await page.route('**/api/openai', r=>r.abort());
@@ -5,6 +6,7 @@ test('Pine Island: mandatory Sun crystal disables the only goal Bridge entrance'
   await page.goto('./');
   await page.click('#tryIslandBtn');
   await expect(page.locator('#gameCount')).toHaveText('2/100');
+  await advanced(page, 'gamePanel');
   await page.selectOption('#gameObjectSelect', {index:1});
   await page.click('#gameAddRule');
   await page.locator('.game-rule select').nth(1).selectOption('deactivate');

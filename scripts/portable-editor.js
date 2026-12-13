@@ -7,7 +7,10 @@ const instructions = `AGC local editor
 
 1. Install Node.js 22 or newer from https://nodejs.org/ if needed.
 2. Extract the entire ZIP. No npm install is required.
-3. Double-click Start AGC.command on macOS or Start AGC.cmd on Windows.
+3. On Windows double-click Start AGC.cmd. On macOS the unsigned starter
+   Start AGC.command may be blocked. If you trust the source, open Terminal
+   in the extracted folder and run node agc.mjs --open. The separate Mac
+   app, when available, includes Node.js and needs no Terminal.
    Your default browser should open. You can also follow the local link
    in the terminal. Keep the terminal open while editing.
 4. Try the example or choose Open Project and select your .agc file.
@@ -20,7 +23,7 @@ this launch. AGC normally uses http://127.0.0.1:41683/agc/ and chooses a
 temporary address if that port is busy. Browser drafts and preferences are
 specific to the address and browser profile.
 
-Try these English commands in the Prompt panel on Pine Island. Preview and
+Try these English commands in the AI Prompt panel on Pine Island. Preview and
 apply each one before moving on to the next. German commands also work.
 
 1. Turn this scan into a treasure hunt with two stars and a guard.
@@ -31,14 +34,14 @@ apply each one before moving on to the next. German commands also work.
 Choose Game Test. Walk forward with W to collect both stars and the coin,
 then return to the start with S. Press Space to jump or Esc to edit again.
 
-Try Prompt > Design a mission > Moonlight escape. Preview and apply the
+Try AI Prompt > Design a mission > Moonlight escape. Preview and apply the
 mission. The star wakes a chaser. Collect the chest and run back to the goal.
 All three example missions work without an API key.
 
 OpenAI is optional. Only enter your own key in the local AI settings. Using
 OpenAI previews can cost API credits. Keep key files outside this folder.
 If you are editing on linobr.github.io/agc/ and this launch shows port
-41683, choose AI > Use AGC Local for this tab on the website. Check the
+41683, choose AI setup > Use AGC Local for this tab on the website. Check the
 prompt and confirm each preview in the local window. On another port,
 work directly in the local editor.
 `;

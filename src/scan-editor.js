@@ -83,7 +83,6 @@ export class ScanEditor {
   entry() {return this.hooks.entry();}
   update() {
     const entry=this.entry(),scan=entry?.scan;
-    $('scanPanel').hidden=!scan;
     if(!scan) {this.helper.visible=false;this.proxyView.visible=false;return;}
     const a=scan.analysis,d=scan.derived,o=scan.optimized,proxy=scan.proxies[scan.cleanup.mode==='original' ? 'original' : 'cleaned'];
     $('scanMode').value=scan.cleanup.mode;
@@ -185,7 +184,7 @@ export class ScanEditor {
     this.proxyView.visible=!!(entry?.scan && $('showProxy').checked && !this.hooks.busy() && !this.preview);
     if(entry) {entry.root.updateMatrixWorld(true);this.proxyView.matrix.copy(entry.root.matrixWorld);}
     if(this.preview) this.preview.root.matrix.copy(this.preview.entry.root.matrixWorld);
-    this.helper.visible=!!(this.cropping && entry?.scan && !this.hooks.busy());
+    this.helper.visible=!!(this.cropping && !$('scanPanel').hidden && entry?.scan && !this.hooks.busy());
     if(!this.helper.visible) return;
     const offset=entry.scan.cleanup.mode!=='original' || this.preview ? entry.scan.cleanup.offset : [0,0,0];
     this.helper.matrixWorldAutoUpdate=true;this.helper.updateMatrixWorld(true);

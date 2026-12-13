@@ -24,6 +24,7 @@ export function initOpenAiSettings(onChange) {
   const dialog = $('aiDialog'), key = $('aiKey'), file = $('aiFile'), enable = $('aiEnable');
   const settings = $('aiSettings'), welcome = $('aiWelcome'), error = $('aiError');
   const limit = $('aiSingle');
+  let returnToPrompt = false;
   let token = null, generation = 0, verified = false, expiry, single = false, attempts = 0, linked = false;
   const limited = () => single && attempts > 0;
   // A failed request still counts. Never suggest a second attempt in a
@@ -59,21 +60,24 @@ export function initOpenAiSettings(onChange) {
     key.disabled = true;
     showError();
   }
-  function close() {
+  function close(toPrompt = false) {
+    returnToPrompt = toPrompt;
     clear();
     dialog.close();
   }
   function render() {
     const active = !!token || linked;
-    settings.textContent = active ? 'OpenAI' : 'AI';
-    settings.title = linked ? 'OpenAI via AGC Local' : active ? (verified ? 'OpenAI connected' : 'OpenAI key loaded · Unverified') : 'AI settings';
-    settings.classList.toggle('unverified', !!token && !verified);
-    $('aiKeyStatus').textContent = token ? (verified ? 'API connection verified' : 'Key loaded · Not verified yet') : '';
+    const spent = !!token && limited();
+    $('aiSettingsLabel').textContent = active ? 'OpenAI' : 'AI setup';
+    settings.title = spent ? 'One-request limit reached' : linked ? 'OpenAI via AGC Local' : active ? (verified ? 'OpenAI connected' : 'OpenAI key loaded · Unverified') : 'AI settings';
+    settings.classList.toggle('unverified', !!token && (!verified || spent));
+    $('aiKeyStatus').textContent = token ? (verified ? 'API connection verified' : spent ? 'API connection unverified' : 'Key loaded · Not verified yet') : '';
     $('aiKeyStatus').hidden = !token;
     settings.classList.toggle('connected', active);
-    $('aiTitle').textContent = linked ? 'OpenAI via AGC Local' : active ? (verified ? 'OpenAI connected' : 'Key loaded') : 'Use OpenAI';
+    $('aiTitle').textContent = spent ? 'One-request limit reached' : linked ? 'OpenAI via AGC Local' : active ? (verified ? 'OpenAI connected' : 'Key loaded') : 'Use OpenAI';
     $('aiDisconnect').hidden = $('aiDone').hidden = !active;
-    $('aiUsage').hidden = $('aiActive').hidden = !token;
+    $('aiUsage').hidden = !token;
+    $('aiActive').hidden = !token || spent;
     $('aiLinked').hidden = !linked;
     $('aiUsage').textContent = active ? usage() : '';
     $('aiImport').hidden = enable.hidden = $('aiDownload').hidden = true;
@@ -84,11 +88,18 @@ export function initOpenAiSettings(onChange) {
     // Pointer clicks do not always focus buttons in WebKit. Record the
     // invoking control explicitly before the modal takes over focus.
     const opener = event.currentTarget;
+    returnToPrompt = false;
     dialog.addEventListener('close', () => {
-      if (!dialog.open) (opener.getClientRects().length ? opener : settings).focus({ preventScroll: true });
+      if (dialog.open) return;
+      if (returnToPrompt && $('promptPanel')?.hidden === false) {
+        const tab = document.querySelector('[data-panel="promptPanel"]:enabled');
+        if (tab) return tab.click();
+      }
+      (opener.getClientRects().length ? opener : settings).focus({ preventScroll: true });
     }, { once: true });
     clear();
     render();
+    $('aiKeyHelp').open = $('aiAdvanced').open = false;
     dialog.showModal();
     if (token || linked) return $('aiDone').focus();
     await prepareImport();
@@ -148,7 +159,7 @@ export function initOpenAiSettings(onChange) {
       single = oneRequest;
       verified = false;
       renewExpiry();
-      close();
+      close(true);
       skip();
       render();
       onChange();
@@ -180,19 +191,29 @@ export function initOpenAiSettings(onChange) {
   key.oninput = () => { generation++; showError(); };
   key.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) enable.click(); };
   dialog.oncancel = clear;
-  $('aiClose').onclick = $('aiDone').onclick = close;
+  $('aiClose').onclick = $('aiDone').onclick = () => close();
   $('aiSetup').onclick = settings.onclick = $('promptMode').onclick = open;
-  $('aiLater').onclick = () => { close(); skip(); };
+  $('aiLater').onclick = () => { close(true); skip(); };
   $('aiSkip').onclick = () => { skip(); settings.focus(); };
   $('aiDisconnect').onclick = disconnect;
+  if (local) $('aiContext').textContent = 'AGC LOCAL · THIS DEVICE';
+  $('aiKeyHelp').hidden = inPopup;
+  // Only release builds that ship the signed Mac archive advertise it.
+  // No device probing or extra requests just to open settings.
+  if (!local && import.meta.env.VITE_AGC_MAC_APP === '1') {
+    $('aiMacDownload').href = './agc-local-mac.zip';
+    $('aiMacStart').hidden = false;
+    const summary = $('aiAdvanced').querySelector('summary');
+    summary.textContent = 'Windows, Node.js & setup help';
+    summary.after($('aiPortableStart'));
+  }
   if (canLink) {
     $('aiLocalIntro').hidden = true;
-    $('aiLinkPanel').hidden = false;
-    $('aiPrivacy').textContent = 'OpenAI previews require confirmation in AGC Local and may use API credits. Local previews keep your prompt and scan here.';
-    $('aiLocalStep').textContent = 'Leave AGC Local running and return here to choose “Use AGC Local for this tab”.';
+    $('aiLinkPanel').hidden = $('aiOtherPort').hidden = false;
+    $('aiPrivacy').textContent = 'AGC Local keeps your API key off this website. Each preview you confirm sends your prompt to OpenAI and may use API credits. Your scan stays here.';
     $('aiLink').onclick = () => {
       linked = true;
-      close();
+      close(true);
       skip();
       render();
       onChange();
@@ -206,6 +227,7 @@ export function initOpenAiSettings(onChange) {
     const id = token;
     if (!id || limited()) throw new Error('Reconnect in AI settings to send another request.');
     attempts++;
+    if (single) render();
     $('aiUsage').textContent = usage();
     $('promptUsage').textContent = usage();
     let res, data;

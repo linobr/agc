@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { GameSession, validateGameplay } from '../src/gameplay.js';
 import { inspectGameReadiness } from '../src/game-readiness.js';
 import { parseProject } from '../src/project.js';
-import { roomFile, scanFile } from './fixture.js';
+import { advanced, roomFile, scanFile } from './fixture.js';
 const object = (id,type,position=[0,1,0],extra={}) => ({id,name:id,type,position,size:[1,2,1],enabled:true,rules:[],...(type==='goal'?{requireAll:false}:{}),...extra});
 const rule = (event,type,extra={}) => ({event,action:{type,...extra}});
 const pos=(x=0,y=0,z=0)=>({x,y,z});
@@ -96,12 +96,14 @@ test('readiness rejects activation cycles without an entry route', () => {
 
 test('readiness updates after editing rules, moving the spawn and removing the scan', async ({ page }) => {
   await page.goto('/');
+  await advanced(page, 'gamePanel');
   const panel = page.getByRole('region', { name: 'Game readiness' });
   await expect(panel).toContainText('Import a GLB scan');
   await expect(panel).toContainText('Add an active goal');
 
   await page.locator('#fileInput').setInputFiles(roomFile());
   await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  await advanced(page, 'gamePanel');
   await expect(panel).not.toContainText('Import a GLB scan');
   await page.locator('#addGoal').click();
   await page.locator('#gameRequireAll').check();
@@ -118,16 +120,21 @@ test('readiness updates after editing rules, moving the spawn and removing the s
   await expect(panel).toContainText('Ready for a playtest');
   await expect(panel).not.toContainText('Enable “Collectible 2”');
 
+  await advanced(page, 'walkPanel');
   const spawnX = page.getByRole('spinbutton', { name: 'Spawn X' });
   await spawnX.fill('999');
   await spawnX.press('Tab');
+  await advanced(page, 'gamePanel');
   await expect(panel).toContainText('Place a valid spawn');
+  await advanced(page, 'walkPanel');
   await page.getByRole('button', { name: 'Auto Spawn / Reset' }).click();
+  await advanced(page, 'gamePanel');
   await expect(panel).toContainText('Ready for a playtest');
 
   const saved = await save(page);
   await open(page, { ...saved, objects: [], editor: { ...saved.editor, selectedId: null } });
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await advanced(page, 'gamePanel');
   await expect(panel).toContainText('Import a GLB scan');
 });
 
@@ -140,6 +147,7 @@ test('readiness identifies and selects required objects outside the spawn region
   await page.locator('#fileInput').setInputFiles(twoPlatforms);
   await expect(page.locator('#walkStatus')).toContainText('Spawn found');
 
+  await advanced(page, 'gamePanel');
   const panel = page.getByRole('region', { name: 'Game readiness' });
   const selected = page.locator('#gameObjectSelect');
   await page.locator('#addGoal').click();
@@ -199,6 +207,7 @@ test('no-code editor builds a game: enter message, collectible, locked goal, res
   await page.goto('/');await page.locator('#fileInput').setInputFiles(roomFile());
   await expect(page.locator('#walkStatus')).toContainText('Spawn found');
   const start=await page.evaluate(()=>window.agcDebug.walk.data.spawn.toArray());
+  await advanced(page, 'gamePanel');
   await page.locator('#addTrigger').click();
   await page.locator('#gameAddRule').click();
   await page.getByLabel('Rule 1 text',{exact:true}).fill('Welcome to the room');await page.getByLabel('Rule 1 text',{exact:true}).press('Tab');
@@ -235,6 +244,7 @@ test('no-code editor builds a game: enter message, collectible, locked goal, res
 
 test('v3 roundtrip, v1/v2 migrations and invalid gameplay leave the scene intact',async({page})=>{
   await page.goto('/');await page.locator('#fileInput').setInputFiles(roomFile());await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  await advanced(page, 'gamePanel');
   await page.locator('#addTrigger').click();await page.locator('#gameAddRule').click();
   await page.locator('#addCollectible').click();
   const saved=await save(page);
@@ -255,7 +265,9 @@ test('v3 roundtrip, v1/v2 migrations and invalid gameplay leave the scene intact
 
 
 test('gameplay size edits update the volume; deleting a target removes referencing rules',async({page})=>{
-  await page.goto('/');await page.locator('#addTrigger').click();
+  await page.goto('/');
+  await advanced(page, 'gamePanel');
+  await page.locator('#addTrigger').click();
   await expect(page.locator('#emptyState')).toBeHidden();
   const trigger=await page.locator('#gameObjectSelect').inputValue();
   await page.locator('#gameAddRule').click();await page.getByLabel('Rule 1 action',{exact:true}).selectOption('activate');

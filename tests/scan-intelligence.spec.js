@@ -1,3 +1,4 @@
+import { advanced } from './fixture.js';
 import {test,expect} from '@playwright/test';
 import * as THREE from 'three';
 import {analyzeScan,DEFAULT_CLEANUP,validateCleanup} from '../src/scan-cleanup.js';
@@ -46,11 +47,13 @@ test('frame meter uses real frame intervals, smoothing and reset',()=>{
 test('manual controls, preset save/open and optional Walk performance HUD',async({page})=>{
   const g=plane(),file=scanFile(Array.from(g.attributes.position.array),Array.from(g.index.array));
   await page.goto('/');await page.locator('#fileInput').setInputFiles(file);await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await advanced(page, 'scanPanel');
   await page.locator('#scanPreset').selectOption('Outdoor');await page.locator('#presetApply').click();await expect(page.locator('#loadingOverlay')).toBeHidden();
   await expect(page.locator('#walkStep')).toHaveValue('0.3');await page.locator('#scanPanel summary').click();
   await page.locator('#proxyTarget').fill('1500');await page.locator('#proxyApply').click();await expect(page.locator('#loadingOverlay')).toBeHidden();
   await expect(page.locator('#proxyAutoTune')).not.toBeChecked();await expect(page.locator('#proxyTarget')).toHaveValue('1500');
   await page.locator('#proxyTune').click();await expect(page.locator('#loadingOverlay')).toBeHidden();await expect(page.locator('#tuneStatus')).toContainText('valid');
+  await advanced(page, 'walkPanel');
   await page.locator('#performanceToggle').check();await page.locator('#walkBtn').click();await expect(page.locator('#performanceHud')).toBeVisible();await expect(page.locator('#performanceHud')).toContainText('FPS');
   await page.locator('#performanceToggle').uncheck();await expect(page.locator('#performanceHud')).toBeHidden();await page.locator('#walkBtn').click();
   const event=page.waitForEvent('download');await page.locator('#exportBtn').click();const path=test.info().outputPath('intelligence.agc');await(await event).saveAs(path);
