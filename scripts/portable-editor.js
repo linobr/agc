@@ -20,6 +20,17 @@ this launch. AGC normally uses http://127.0.0.1:41683/agc/ and chooses a
 temporary address if that port is busy. Browser drafts and preferences are
 specific to the address and browser profile.
 
+Try these English commands in the Prompt panel on Pine Island. Preview and
+apply each one before moving on to the next. German commands also work.
+
+1. Turn this scan into a treasure hunt with two stars and a guard.
+2. Add a coin to the map.
+3. Once I pick up the first star, turn off the guard.
+4. Make it nighttime.
+
+Choose Game Test. Walk forward with W to collect both stars and the coin,
+then return to the start with S. Press Space to jump or Esc to edit again.
+
 OpenAI is optional. Only enter your own key in the local AI settings. Using
 OpenAI previews can cost API credits. Keep key files outside this folder.
 `;

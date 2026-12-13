@@ -240,18 +240,18 @@
             </section>
             <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
               <div class="section-title"><label for="gamePrompt">DESCRIBE YOUR GAME</label><button class="type-chip" id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button></div>
-              <textarea id="gamePrompt" rows="3" maxlength="400" placeholder="Create a game with 3 gems and a patrolling enemy" aria-describedby="promptHelp" spellcheck="false"></textarea>
+              <textarea id="gamePrompt" rows="3" maxlength="400" placeholder="Turn this scan into a treasure hunt with two stars and a guard" aria-describedby="promptHelp" spellcheck="false"></textarea>
               <div class="prompt-examples" aria-label="Try a prompt">
                 <button data-prompt="Create a game with a star, a coin, a treasure chest and a guard">Treasure run</button>
                 <button id="starSwitch" data-prompt="When I collect the star, disable the guard" hidden>Star switch</button>
-                <button data-prompt="Setze zwei Kristalle und ein Ziel">2 gems</button>
+                <button data-prompt="Create a game with two gems and a return goal">2 gems</button>
                 <button data-prompt="Add a patrolling enemy">+ Patrol</button>
                 <button data-prompt="Make all enemies chase me slowly">Slow chase</button>
                 <button data-prompt="Remove all enemies">No enemies</button>
                 <button data-prompt="Add a treasure chest">+ Chest</button>
                 <button data-prompt="Switch to moonlight">Night</button>
               </div>
-              <p class="fine-print" id="promptHelp">Use a short German or English command. Your scan stays on this device.</p>
+              <p class="fine-print" id="promptHelp">Describe one change in English or German. Your scan stays on this device.</p>
               <p id="promptUsage" hidden></p>
               <p id="promptStatus" role="status" hidden></p>
               <div class="prompt-actions">
@@ -648,7 +648,8 @@
             </li>
             <li>
               <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. For small scans, Fit scan to map scales the scene while keeping the source file unchanged.
-              <br><b>Prompt</b> accepts German or English. Preview a new game, add enemies, change their behaviour or remove them. Apply confirms the preview. Undo and redo up to 20 applied prompts. Manual changes to the game, map or lighting clear this history. Choose <b>AI</b> to set up or disconnect your personal OpenAI key in the local editor.
+              <br><b>Prompt</b> accepts English and German. Start with “Make a game where I collect two stars and avoid a guard”. After applying the preview, try “Once I pick up the first star, turn off the guard”. Use “Add a coin” to extend the route.
+              <br><b>Undo</b> and <b>Redo</b> cover up to 20 applied prompts. Manual changes to the game, map or lighting clear this history. Choose <b>AI</b> to set up or disconnect your personal OpenAI key in the local editor.
               <br><b>Enemies</b> can patrol an axis, stand guard or chase you. Contact returns you to the start with your gems. Restart resets the entire game.
               <b>Game Test</b> previews your goals, collectibles and triggers.
               <b>Physics Test</b> starts the separate physics test.

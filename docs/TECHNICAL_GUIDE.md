@@ -1,8 +1,8 @@
-# AGC – technische Referenz
+# AGC technical guide
 
-[← Zur Projektübersicht](../README.md)
+[← Project overview](../README.md)
 
-Diese Referenz erhält die ausführlichen Verhaltensbeschreibungen der bisherigen README. Alle Shell-Befehle werden vom Repository-Stamm aus ausgeführt. Die Übersicht, Diagramme und der Schnellstart stehen in der [README](../README.md).
+This guide covers editor controls, game rules, project files and testing. Run commands from the repository root. For the quick start and diagrams, see the [README](../README.md).
 
 ## Navigation
 
@@ -35,11 +35,13 @@ Diese Referenz erhält die ausführlichen Verhaltensbeschreibungen der bisherige
 
 ### Prompt and 3D preview
 
-Choose **Prompt** on a scan with a valid start. Try “Create a game with 3 gems and a patrolling enemy” or “Setze zwei Kristalle und ein Ziel”. **Preview changes** draws separate models and a dashed route in the viewport. Nothing in the preview is saved. **Apply changes** commits the proposed objects. **Replace gameplay** replaces all existing gameplay and rules. **Discard** closes the preview. **Undo** and **Redo** retain up to 20 applied edits in this tab. A new edit clears the redo branch. Changes to gameplay, spawn, walk data or lighting invalidate stale history and proposals.
+Choose **Prompt** on a scan with a valid start. Try “Turn this scan into a treasure hunt with two stars and a guard” or “Make a game where I collect three gems and avoid a patrolling enemy”. **Preview changes** draws separate models and a dashed route in the viewport. Only applied changes are saved. **Apply changes** commits the proposed objects. **Replace gameplay** replaces all existing gameplay and rules. **Discard** closes the preview. **Undo** and **Redo** retain up to 20 applied edits in this tab. A new edit clears the redo branch. Changes to gameplay, spawn, walk data or lighting invalidate stale history and proposals.
 
-The static site uses a small German/English command parser. On loopback, Vite dev and preview can use the local Apple Foundation Models framework through Swift on a compatible Mac with the system model available. The optional endpoint accepts a same-origin JSON request containing only `prompt` (up to 400 characters and a 2 KiB request body). It processes one request at a time. Model output can specify an action, counts, behaviour and pace. All coordinates and IDs come from the editor. Projects and offline games contain the applied result only. They do not retain prompt text or depend on a model for playback.
+The built-in commands support English and German. On loopback, Vite dev and preview can use the local Apple Foundation Models framework through Swift on a compatible Mac with the system model available. The optional endpoint accepts a same-origin JSON request containing only `prompt` (up to 400 characters and a 2 KiB request body). It processes one request at a time. Model output can specify an action, counts, behaviour and pace. All coordinates and IDs come from the editor. Projects and offline games contain the applied result only. They do not retain prompt text or depend on a model for playback.
 
-A new game can have 1–5 gems and up to four new enemies per prompt. Adding an enemy to a blank scan also creates a gem and return goal. Other commands change or remove enemies in an existing game. A rule that targets an enemy must be edited before removing the group. If the Mac model is unavailable, the preview identifies the command parser.
+To expand an existing route, try “Add a coin to the map”. To edit one enemy, “Turn the first guard into a chaser” changes its role and “Slow the first chaser down” changes its speed. “Enemy #2” refers to a name. “The second enemy” refers to the current list order. An ambiguous name blocks the edit. Use a separate prompt for lighting or a pickup rule such as “Once I pick up the first star, turn off the guard”.
+
+A new game can have 1–5 gems and up to four new enemies per prompt. Adding an enemy to a blank scan also creates a gem and return goal. Other commands change or remove enemies in an existing game. A rule that targets an enemy must be edited before removing the group. If the Mac model is unavailable or disagrees with an explicit command, AGC identifies the local command in the preview. This fallback requires an unambiguous supported command. A conflicting OpenAI response is rejected without sending another request.
 
 **Treasure run** creates a star, coin, chest and guard in a single local preview. **Star switch** adds a collected event that disables the guard. Each group in a mixed prompt needs an explicit number or article. If any placement fails, the proposal is discarded in full. Use ordinals to distinguish duplicates, for example “When I collect the second star, disable the first guard”. These changes reuse the existing gameplay and project formats.
 

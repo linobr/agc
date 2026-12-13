@@ -55,7 +55,7 @@ try {
   await click('localPreview');
   await click('cancelPrompt');
   assert.deepEqual(posts, [{ key, single:true }]);
-  const prompt = 'Baue eine Schatzsuche mit zwei Kristallen.';
+  const prompt = 'Turn this scan into a treasure hunt with two gems.';
   await page.locator('#gamePrompt').fill(prompt);
   await page.getByRole('button', {name:'Preview with OpenAI', exact:true}).click();
   await page.locator('#applyPrompt').waitFor();

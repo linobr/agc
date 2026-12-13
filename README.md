@@ -1,97 +1,272 @@
 # AGC · Automatic Game Creator
 
+[Deutsch](README.de.md)
+
 <p align="center">
-  <img src="docs/assets/agc-hero.svg" width="100%" alt="Vom Scan zur Spielszene: GLB importieren, Geometrie kontrollieren und eigene Regeln im Browser testen." />
+  <img src="docs/assets/agc-hero.svg" width="100%" alt="Turn a 3D scan into a playable game. Import a GLB, describe the game and test it in your browser." />
 </p>
 
 <p align="center">
-  <strong>Ein lokaler Browser-Editor für interaktive 3D-Scans.</strong><br />
-  Importiere einen 3D-Scan, beschreibe dein Spiel auf Deutsch oder Englisch und probiere es direkt im Browser aus.
+  <a href="https://linobr.github.io/agc/"><strong>Open the editor ↗</strong></a>
+  &nbsp;·&nbsp; <a href="https://linobr.github.io/agc/play/example/"><strong>Play Pine Island ↗</strong></a>
+  &nbsp;·&nbsp; <a href="#your-first-game">Build a game</a>
+  &nbsp;·&nbsp; <a href="#run-locally">Run locally</a>
+  &nbsp;·&nbsp; <a href="docs/TECHNICAL_GUIDE.md">Technical guide</a>
 </p>
+
+Import a 3D scan in GLB format and build a game in your browser. AGC finds walkable surfaces and looks for a safe starting point. Add collectibles, enemies and rules in plain English. German commands also work. You can build a complete treasure hunt without an account or API key.
+
+> Choose **Try example → Prompt** and enter **“Create a game with a star, a coin, a treasure chest and a guard.”** Preview the route, choose **Replace gameplay**, then start **Game Test**.
 
 <p align="center">
-  <a href="https://linobr.github.io/agc/"><strong>App starten ↗</strong></a>
-  &nbsp;·&nbsp; <a href="#beispielszene-spielen">Beispielszene spielen</a>
-  &nbsp;·&nbsp; <a href="#schnellstart">Lokal starten</a>
-  &nbsp;·&nbsp; <a href="#geometrie-in-zahlen">Geometrie in Zahlen</a>
-  &nbsp;·&nbsp; <a href="docs/TECHNICAL_GUIDE.md">Technische Referenz</a>
+  <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
+  <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v7-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 7" />
+  <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
-<p align="center">
-  <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="Status des GitHub-Pages-Workflows" /></a>
-  <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Entwicklungsstand: MVP" />
-  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v7-56e4cf?labelColor=101827" alt="GLB und AGC-Projekt bis v7" />
-  <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Lokale Entwicklung mit Node.js ab Version 22" />
-</p>
+[Play](#play-pine-island) · [Prompts](#describe-your-game) · [Optional AI](#optional-ai) · [Controls](#controls) · [Save and share](#save-and-share) · [Geometry](#geometry-in-numbers) · [Development](#development) · [Limits](#limits)
 
-<table>
-  <tr>
-    <td width="33%" valign="top"><strong>01 · Original erhalten</strong><br /><br />Cleanup, Crops und Optimierung entstehen als abgeleitete Varianten. Die ursprüngliche GLB-Datei bleibt unverändert.</td>
-    <td width="33%" valign="top"><strong>02 · Geometrie kontrollieren</strong><br /><br />Darstellung und Kollision haben eigene Ziele. Overlays zeigen Flächen, Proxy und geprüften Spawn.</td>
-    <td width="33%" valign="top"><strong>03 · Gameplay ausprobieren</strong><br /><br />Eine Route generieren, Gegner platzieren und Regeln im Game Test erproben.</td>
-  </tr>
-</table>
+<a id="beispielszene-spielen"></a>
 
-**Navigation:** [Vorschau](#vorschau) · [Funktionsumfang](#funktionsumfang) · [Workflow](#workflow) · [Erstes Minispiel](#dein-erstes-minispiel) · [Speichern](#projekte-speichern) · [Entwicklung](#entwicklung) · [Grenzen](#status-und-grenzen)
+## Play Pine Island
 
-## Vorschau
+[Play the example](https://linobr.github.io/agc/play/example/) or open the [editor](https://linobr.github.io/agc/), choose **Try example** and select **Game Test**. Save your current scene first if you want to keep it.
 
-<p align="center">
-  <img src="artifacts/agc-start.png" width="100%" alt="Der AGC-Editor zeigt eine Vorschau von Pine Island neben Import und Beispielstart." />
-</p>
+1. Hold **W** or **↑** to cross the bridge and collect the gold gem.
+2. Once the counter reaches **1 / 1**, hold **S** or **↓** to return to the green goal.
+3. At **Game complete!**, restart or return to the editor to change the rules.
+
+![A player facing the bridge, gold gem and lighthouse on Pine Island](artifacts/agc-pine-island.png)
+
+Pine Island is an [original scene generated in this repository](scripts/build-island.js) under the [ISC license](LICENSE). Use **Save Project** and **Download original GLB** to keep your own editable copy. The [example files](public/examples/) are also available in the repository.
 
 <details>
-<summary>Weitere dokumentierte Ansichten</summary>
+<summary>Open the smaller test room</summary>
 
-| Scan und vereinfachter Collider | Separater Physiktest |
-| --- | --- |
-| ![Scan mit Collider-Overlay](artifacts/agc-scan-collider.png) | ![Physiktest mit Testobjekten](artifacts/agc-physics.png) |
-
-Die Aufnahmen zeigen einen früher dokumentierten Prototypstand. Sie sind keine aktuelle Abnahme aller Funktionen. Die private GLB-Quelldatei gehört nicht zum Repository.
+Download [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) and [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb). Keep both filenames unchanged. Use **Open Project** for the settings file, then **Choose original GLB** for the scan.
 
 </details>
 
-## Funktionsumfang
+<a id="dein-erstes-minispiel"></a>
 
-| Bereich | Was du damit machen kannst |
+## Your first game
+
+<a id="automatisch-starten"></a>
+
+### Start with your own scan
+
+1. Select **Import GLB** or drop a self-contained `.glb` file into the viewport. AGC checks the surfaces and looks for a safe start. **Cancel analysis** keeps the current scene.
+2. Check the scale, rotation and floor level. One scene unit represents one meter. On a very small scan, **Fit scan to 40 m** scales the longer horizontal side to 40 meters. Use **Undo map scale** before further edits to restore the original scale.
+3. Open **Scan** to compare the original, cleaned and optimized meshes. Use **Walk Test** to check the starting point and floor. If the start is invalid, adjust the scan or place a new start under **Walk**.
+4. With a valid start and an empty gameplay list, select 1–5 **Gems on route** and choose **Create starter game**. AGC searches for a route, turns corners where needed and simulates the round trip.
+5. Follow the directions to each gem and back to the goal. Press **Esc** to edit. **Undo starter game** removes the generated objects before your first gameplay edit or reload.
+
+If AGC cannot verify a route, move the start or [place objects manually](#build-without-prompts). When switching scans, **Start fresh** removes existing gameplay, **Keep objects and rules** carries it over and **Cancel** keeps your current scene.
+
+<a id="ein-spiel-beschreiben"></a>
+
+### Describe your game
+
+Open **Prompt** on a scan with a valid start. Write one request at a time, up to 400 characters. Select **Preview changes** and check the objects and dashed route in the scene.
+
+- **Apply changes** commits an edit to the current game. **Replace gameplay** replaces all existing gameplay objects and their rules.
+- **Discard** closes the preview without changing your game.
+- **Undo** and **Redo** let you revisit up to 20 applied prompts. Editing the map, gameplay or lighting manually, or switching projects, clears that history.
+
+![English treasure hunt preview showing the proposed route and objects on Pine Island](docs/assets/agc-prompt-en.png)
+
+<a id="ein-spiel-schritt-für-schritt-ändern"></a>
+
+### Edit a game one step at a time
+
+Start with **Try example → Prompt**. Review and apply each change before entering the next one.
+
+| English prompt | What to check |
 | --- | --- |
-| **Import und Ausrichtung** | Eine GLB-Datei laden, verschieben, drehen, skalieren und am Boden ausrichten. |
-| **Scan-Aufbereitung** | Komponenten analysieren, getrennte Fragmente bereinigen und Crop-Schritte mit Vorschau und Undo anwenden. |
-| **Optimierung** | Original, Cleaned und Optimized vergleichen; einen eigenen Collision Proxy erzeugen oder abstimmen lassen. |
-| **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
-| **Create starter game** | Eine Route mit Kurven und 1–5 Kristallen prüfen, ein Rückkehrziel setzen und direkt spielen. |
-| **Prompt** | Einen Spielvorschlag in 3D prüfen, übernehmen, verwerfen oder rückgängig machen. |
-| **Gegner** | Bis zu acht Gegner einzeln einstellen. Sie können Wache halten, patrouillieren oder die Spielfigur verfolgen. |
-| **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
-| **Physics Test** | Statische und dynamische Objekte mit vereinfachten Cannon-Kollisionskörpern ausprobieren. |
-| **Projekte** | Einstellungen als `.agc` speichern und mit der ursprünglichen GLB-Datei wieder öffnen. |
+| “Turn this scan into a treasure hunt with two stars and a guard.” | Two stars, a return goal and a stationary guard replace the example game. |
+| “Add a chaser.” | The original guard and both stars stay in place. |
+| “Make only the second enemy faster.” | Only the chaser speeds up. |
+| “Add a treasure chest.” | AGC extends the route if it can place another pickup safely. |
+| “Once I pick up the first star, turn off the guard.” | The star gains a rule. Collecting it disables the guard for that run. |
+| “Make it nighttime.” | Preview moonlight, then try “Switch to daylight” to change it back. |
 
-Der Scan bleibt im Browser. Standardmässig verarbeitet AGC deine Befehle lokal. Wenn du OpenAI aktivierst, können Vorschauen deinen Prompt an OpenAI senden. Eindeutige Folgeänderungen verarbeitet AGC direkt auf dem Gerät. Ein exportiertes Spiel enthält eine Kopie des Scans. Teile es nur, wenn du auch die Geometrie und Texturen weitergeben möchtest.
+**Names and order matter.** “Enemy 2” refers to an enemy named “Enemy 2” or “Gegner 2”. “The second enemy” means the second one in the current list. After a deletion these can point to different enemies. The same distinction applies to pickup rules. If a reference matches more than one object, use **Gameplay** to select the right one.
+
+For groups, give each a count or article, as in “Add a guard and two chasers.” Use **Gameplay** for precise positions such as the middle of a bridge. Separate unrelated requests like adding a coin and changing a patrol’s speed. If any part of a group fails, the current scene stays intact.
+
+<a id="schatzsuche-ohne-api-schlüssel"></a>
+
+### Build a treasure hunt without an API key
+
+1. Choose **Treasure run** to preview a star, coin, treasure chest and guard. Select **Replace gameplay** to use the new game on Pine Island.
+2. Choose **Star switch** or type “When I collect the star, disable the guard.” Apply the change. You can inspect the rule by selecting the star in **Gameplay**.
+3. Optionally select **Night** and apply the lighting change. Start **Game Test**. Cross the bridge, collect all three items and return to the start. The guard disappears when you pick up the star.
+
+If an enemy catches you, you return to the start and keep your collected items. If you land inside the goal, step outside and back in to finish. Restarting resets the entire run.
+
+<a id="selbst-gestalten"></a>
+
+### Build without prompts
+
+1. Under **Gameplay**, choose **Add Trigger**, **Add Collectible** and **Add Goal**. Move each object to a reachable location. Position is the center and size is the full extent on each axis.
+2. Select the collectible and choose a gem, coin, star or treasure chest under **Appearance**.
+3. Select the trigger, choose **Add rule** and set **Player enters zone → Show message**. Enter a hint for the player.
+4. Select the goal and enable **Require all collectibles**. Give any initially inactive pickups a rule that activates them.
+5. Use **Game Test** to check the hint, pickup and goal. The display shows time, progress, messages and completed objectives.
+
+Triggers also support **Player leaves zone**. Collectibles use **Collectible collected**. Each event can show a message, activate or deactivate an object, mark an objective complete or finish the game. A **Finish game** action creates an independent path to victory, even when a goal still needs more collectibles. See [gameplay rules and contacts](docs/TECHNICAL_GUIDE.md#make-a-small-game-without-code) for the exact order of events.
+
+<a id="steuerung"></a>
+
+## Controls
+
+| Mode | Input | Action |
+| --- | --- | --- |
+| Editor | Move, Rotate, Scale | Transform the selected object |
+| Editor | Focus, Ground, Reset | Center the camera, place an object on the floor or restore its import transform |
+| Walk or Game Test | WASD or arrow keys | Move on the horizontal plane |
+| Walk or Game Test | Space | Jump from the ground |
+| Touch | On-screen arrows and Jump | Hold to move and tap to jump |
+| Game Test or exported game | P or Pause | Pause or resume the game and clock |
+| Walk or Game Test | R or Respawn | Return to the start and reset the run |
+| Walk or Game Test | Esc or Back to Editor | Return to editing |
+| Physics Test | Click and drag a dynamic object | Move the body and release it to let it fall |
+
+Choose **Classic** or a 30, 60 or 120 second time trial under **Play mode**. You can switch modes in an exported game with **Change mode** from the pause or results screen. The timer pauses when you switch tabs or open a dialog. Select **Sound off** to enable sound effects for the current session.
+
+During play, the direction arrow points toward the next waypoint even when the camera cannot see it. The distance is horizontal. Rule messages and directions appear separately. Return to the editor before making gameplay changes.
+
+<a id="projekte-speichern"></a>
+
+## Save and share
+
+| What you want | What to save |
+| --- | --- |
+| Edit your game later | **Save Project** downloads `scene.agc`. Keep it with the original `.glb`. |
+| Share a playable game | **Export playable ZIP** bundles the player, game settings and full original scan. |
+| Recover recent edits in this browser | **Drafts** stores settings for this browser profile and site address. |
+
+### Reopen a project
+
+Choose **Open Project**, select the `.agc` file and use **Choose original GLB** when prompted. Keep the original filename and byte size. On HTTPS or localhost, AGC also checks a saved SHA-256 digest when one is present. A failed validation leaves your current scene intact.
+
+Projects store applied changes only. Runtime progress, collected items and wins reset when you start a game. AGC saves moonlight and special collectible shapes in **v7**, routes and enemies in **v6**, and other projects in **v5**. It migrates versions 1–4 on open. See the [project format](AGC_PROJECT_FORMAT.md).
+
+<details>
+<summary>Recover an edit or a download</summary>
+
+- Use **Recover draft → Restore** and select the original GLB again. Drafts can contain file names, object names and rule text. AGC keeps scan data, prompt text and credentials out of the draft.
+- When switching scenes with unsaved changes, you can download a copy, discard changes or cancel. Check your Downloads folder after saving. Browsers cannot reliably confirm that a file reached disk.
+- With drafts enabled, **Drafts → Last download → Recover copy** restores a scene’s last downloaded settings. AGC keeps up to eight such copies per browser profile and address, subject to free space. Delete an older copy to make room.
+- If a backup disappears, AGC warns before discarding unconfirmed edits. A second tab can restore its own working copy. If the source changes during file selection, reopen **Drafts** and review that version.
+- Turning off drafts removes download copies and active drafts in open tabs. Delete older drafts individually. Keep your own backups of both project and scan.
+
+</details>
+
+### Share a playable ZIP
+
+**The ZIP includes the entire original scan, including hidden and cropped areas.** Remove private geometry and textures permanently from the source GLB before importing it for a game you plan to share.
+
+1. Review **Game readiness**, play the route and resolve any pending prompt or crop previews.
+2. In the production editor, select **Export playable ZIP**. **Cancel export** stops preparation. Switching scenes or editing the game prevents an outdated ZIP from downloading.
+3. For scans up to 16 MiB, unzip and open `index.html` in a WebGL 2 browser. You can also host that file on a static website.
+4. For larger scans up to 250 MiB, extract both files. Open `index.html` and select the included `scan.glb`. The player verifies the checksum before starting.
+
+The game runs offline. For more detail, see [playable ZIP exports](docs/TECHNICAL_GUIDE.md#share-a-playable-zip).
+
+<a id="openai-mit-eigenem-schlüssel-optional"></a>
+
+## Optional AI
+
+AGC’s built-in **Commands** mode understands short English and German requests. Give quantities and supported object types for predictable local results. With a connected model you can also try an open idea like “A fun treasure hunt for my friends.” AGC checks specific counts, enemy roles and speeds against the proposal, then computes positions and routes locally.
+
+| Mode | Where it runs | How to use it |
+| --- | --- | --- |
+| Commands | In your browser | Choose **Skip** during setup. Try the example prompts or type your own. |
+| On-device AI | On a compatible Mac with Apple’s system model and Swift developer tools | Run the development or preview server from source. AGC detects the available model. |
+| OpenAI | Through the AGC server on your computer | Connect your own project key, then explicitly choose **Preview with OpenAI**. |
+
+### Connect your own OpenAI key
+
+1. In the hosted editor, choose **AI → Download AGC Local**. Save your project and original GLB first. If you already run AGC with `npm run dev` or `npm run preview`, skip to step 3.
+2. Install [Node.js 22 or later](https://nodejs.org/) and extract the entire ZIP. Open **Start AGC.command** on macOS or **Start AGC.cmd** on Windows. Alternatively run `node agc.mjs` from the extracted folder and open the address it prints. Keep the terminal open while editing.
+3. In the local editor, choose **Set up OpenAI** or **AI**. Paste your [OpenAI project key](https://platform.openai.com/api-keys) or choose **Import .txt** and select a small text file containing only the key. Store the key file outside your project folder.
+4. For a first test, check **Limit this session to one OpenAI request** and select **Use OpenAI**. Importing a key does not send a paid test. The first successful OpenAI preview verifies the connection.
+5. Choose **Try example → Prompt** or reopen your saved project. **Preview locally** keeps the prompt on this device. Only **Preview with OpenAI** sends the prompt to [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Some precise edits always run locally.
+6. Choose **OpenAI → Disconnect** to end the session. Reloading requires entering the key again.
+
+#### Costs and limits
+
+OpenAI previews can consume [API credits](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) even if you discard the result. API usage is billed separately from ChatGPT subscriptions. The counter shows how many requests you started in this tab. A failed or canceled attempt uses the one-request allowance, and AGC does not retry automatically. Local commands stay available.
+
+#### What leaves your device
+
+The local server holds the key in memory and issues a random session token for each tab. Sessions expire after 30 minutes of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API with `store: false`. The scan, project file and chat history stay on your device. AGC validates the five plan fields and saves the applied result. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
+
+AGC remembers setup preferences and drafts by browser address. If AGC Local starts on another port because the usual one is busy, that address has its own settings.
+
+<a id="vorschau"></a>
+
+## Editor preview
+
+![Editor welcome screen showing Pine Island, scan import and example controls](artifacts/agc-start.png)
+
+<details>
+<summary>Earlier prototype views</summary>
+
+| Scan and collider overlay | Physics test |
+| --- | --- |
+| ![A scan with simplified collision bounds](artifacts/agc-scan-collider.png) | ![Physics test with dynamic objects](artifacts/agc-physics.png) |
+
+These screenshots show an earlier prototype. The original scan is private. A [German prompt preview](artifacts/agc-prompt.png) also shows the previous on-device AI interface.
+
+</details>
+
+<a id="funktionsumfang"></a>
+
+## Features
+
+| Area | What you can do |
+| --- | --- |
+| Import | Move, rotate, scale and align a GLB to the ground |
+| Scan cleanup | Analyze components, remove isolated fragments, preview crops and undo edits |
+| Optimization | Compare Original, Cleaned and Optimized views and tune a separate collision proxy |
+| Walk Test | Check connected regions, slopes, step heights, ground contact and spawn |
+| Starter game | Generate a round trip with 1–5 gems and a return goal |
+| Prompt | Preview, apply, discard, undo and redo game edits in 3D |
+| Enemies | Add up to eight guards, patrolling enemies or chasers and adjust each one |
+| Game Test | Check win conditions for up to 100 gameplay objects and up to eight rules per object |
+| Physics Test | Test dynamic bodies against static surfaces using simplified Cannon colliders |
 
 ## Workflow
 
-![AGC-Datenfluss: Das unveränderte Original speist getrennte Darstellungsvarianten und einen Kollisionsproxy.](docs/assets/agc-workflow.svg)
+![AGC builds separate visual meshes and a collision proxy from the original GLB](docs/assets/agc-workflow.svg)
 
-**Wichtig:** Ein kleineres sichtbares Mesh garantiert keine begehbare Szene. Walk Test und Game Test prüfen die ausgewählte Kollisionsgeometrie zusätzlich auf Regionen, Spawn und lokale Dichte. Der separate Physics Test verwendet vereinfachte Kollisionskörper.
+Reducing the visible triangle count alone cannot guarantee a walkable surface. **Walk Test** and **Game Test** check the collision mesh for connected regions, a valid start and local triangle density. **Physics Test** uses simplified bodies separately.
 
-## Beispielszene spielen
+<a id="geometrie-in-zahlen"></a>
 
-Auf **Pine Island** führt eine Holzbrücke zum goldenen Kristall. Sammle ihn ein und kehre zum grünen Ziel zurück. Die Insel ist eine frei nutzbare, [im Projekt erzeugte 3D-Szene](scripts/build-island.js) unter der [ISC-Lizenz](LICENSE).
+## Geometry in numbers
 
-1. Öffne die [Browser-App](https://linobr.github.io/agc/) und wähle **Try example**. Speichere deine aktuelle Szene vorher, wenn du sie behalten möchtest.
-2. Starte **Game Test**. Gehe mit **W** oder **↑** bis zur Anzeige **Collectibles: 1 / 1**. Gehe mit **S** oder **↓** zurück zum Ziel. Bei Erfolg erscheint **Game complete!**.
+![Separate charts compare original and optimized visual geometry and the default and tuned collision proxies](docs/assets/agc-geometry.svg)
 
-![Spieltest auf Pine Island mit Spielfigur, Kristall und Leuchtturm](artifacts/agc-pine-island.png)
+These counts come from one recorded scan on September 28, 2026. Each chart has its own scale.
 
-Über **Download original GLB** kannst du die Insel zusammen mit dem über **Save Project** gespeicherten Projekt aufbewahren. Die beiden [Inseldateien](public/examples/) liegen auch im Repository.
+| Mesh | Triangles | Observed result |
+| --- | ---: | --- |
+| Original | 448,567 | Source geometry |
+| Optimized | 199,999 | 55.4% fewer visual triangles |
+| Default proxy | 19,939 | Local density exceeded the Walk Test limit |
+| Tuned proxy | 7,195 | Valid spawn and ground contact, with 7,101 triangles after duplicate filtering |
 
-Für den manuellen Import des bisherigen **Testraums** lade [production-game.agc](https://linobr.github.io/agc/examples/production-game.agc) und [generated-scan.glb](https://linobr.github.io/agc/examples/generated-scan.glb) herunter. Behalte beide Dateinamen bei. Wähle **Open Project** für die `.agc` und dann **Choose original GLB** für den Scan.
+The [test log](AGC_PROGRESS.md) and [sample data](docs/assets/geometry-sample.json) include the settings used. Actual frame rate depends on the device, browser and scene.
 
-<a id="run-locally"></a>
+<a id="schnellstart"></a>
 
-## Schnellstart
+## Run locally
 
-**Voraussetzungen:** Node.js 22 oder neuer, npm und ein Browser mit WebGL-Unterstützung.
+Use Node.js 22 or later, npm and a browser with WebGL 2. To run AGC from source, open a terminal and run the following commands.
 
 ```sh
 git clone https://github.com/linobr/agc.git
@@ -100,248 +275,92 @@ npm ci
 npm run dev
 ```
 
-Öffne normalerweise **http://localhost:5173/agc/**. Falls Vite einen anderen Port meldet, verwende diese Adresse mit dem Pfad `/agc/`.
-
-1. **Import GLB** wählen oder eine `.glb` in die Ansicht ziehen.
-2. Grösse, Ausrichtung und Bodenlage prüfen. Eine Szeneneinheit entspricht einem Meter.
-3. Unter **SCAN QUALITY** Original, Bereinigung und Optimierung vergleichen.
-4. Die begehbaren Flächen berechnen und einen gültigen Spawn prüfen.
-5. **Walk Test** starten oder Gameplay-Objekte ergänzen.
-
-## Geometrie in Zahlen
-
-![Zwei Balkendiagramme mit getrennten Skalen: Original gegen optimierte Darstellung sowie Standardproxy gegen angepassten Kollisionsproxy.](docs/assets/agc-geometry.svg)
-
-Die Werte stammen aus **einem dokumentierten Scan-Lauf vom 28.09.2026**. Sie wurden für diese README nicht neu gemessen.
-
-| Geometrie | Dreiecke | Einordnung dieses Laufs |
-| --- | ---: | --- |
-| Original | 448’567 | Ausgangsgeometrie |
-| Optimized | 199’999 | 55,4 % weniger Renderdreiecke |
-| Standardproxy | 19’939 | Lokales Dichte-Limit verhinderte den Walk Test |
-| Angepasster Proxy | 7’195 | Gültiger Spawn und Bodenkontakt; 7’101 Dreiecke nach Walk-Duplikatfilterung |
-
-**Darstellung und Kollision sind unterschiedliche Messgrössen.** Die Diagramme verwenden deshalb getrennte Skalen. Das Ergebnis ist kein Hardwarevergleich und keine FPS-Zusage. Weniger Dreiecke beheben keine Löcher, defekten Texturen oder ungeeigneten Flächen.
-
-Datenbasis: [Messprotokoll](AGC_PROGRESS.md) · [Werte und Parameter als JSON](docs/assets/geometry-sample.json).
-
-## Dein erstes Minispiel
-
-### Automatisch starten
-
-1. Importiere einen GLB-Scan mit begehbarem Boden. AGC prüft die Oberflächen und sucht einen Startpunkt.
-2. Bei sehr kleinen Szenen kannst du **Fit scan to 40 m** wählen. Die längere horizontale Seite wird auf 40 m skaliert. **Undo map scale** stellt den bisherigen Massstab wieder her, solange keine Spielobjekte platziert sind.
-3. Wähle unter **Gems on route** die Anzahl der Kristalle und klicke auf **Create starter game**. AGC sucht einen Weg, der bei Bedarf abbiegt, und simuliert Hin- und Rückweg mit der Spielfigur.
-4. Folge den Richtungshinweisen zu den Kristallen und zurück zum grünen Ziel. **Esc** öffnet den Editor. Dort kannst du die Objekte bearbeiten oder sie vor der ersten Änderung mit **Undo starter game** entfernen.
-
-Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste voraus. Findet AGC keinen geeigneten Weg, kannst du den Startpunkt verschieben oder die Objekte selbst setzen. Beim Wechsel eines Scans mit Spielobjekten entscheidest du zwischen **Start fresh** und **Keep objects and rules**. **Cancel** behält die bisherige Szene.
-
-### Ein Spiel beschreiben
-
-1. Lade einen Scan mit gültigem Startpunkt oder wähle **Try example**. Öffne **Prompt** und schreibe «Erstelle ein Spiel mit drei Kristallen und einem patrouillierenden Gegner.»
-2. **Preview changes** zeigt den Vorschlag direkt auf der Karte. Prüfe die gestrichelte Route und die Platzierung der Gegner. Bei **Replace gameplay** ersetzt der Vorschlag alle bisherigen Spielobjekte und Regeln. **Discard** verwirft ihn.
-3. Übernimm den Vorschlag und starte **Game Test**. Wenn dich ein Gegner berührt, kehrst du mit den gesammelten Kristallen zum Start zurück. Musst du dort das Spiel beenden, verlasse die Zielzone kurz und kehre zurück.
-4. Mit **Esc** kommst du zurück. **Undo** und **Redo** bewegen dich durch die letzten 20 übernommenen Prompt-Änderungen. Manuelle Änderungen am Spiel, an der Karte oder Beleuchtung sowie ein Projektwechsel löschen diesen Verlauf. «Füge einen Gegner hinzu», «Lass alle Gegner langsam verfolgen» und «Entferne alle Gegner» verändern die Gegner im vorhandenen Spiel. Einzelne Gegner lassen sich unter **Gameplay** bearbeiten.
-
-### Ein Spiel Schritt für Schritt ändern
-
-Öffne **Try example → Prompt** und bestätige jede Vorschau einzeln.
-
-1. «Erstelle ein Spiel mit zwei Sternen und einer Wache.» Prüfe die neue Route, bevor du das bisherige Spiel ersetzt.
-2. «Füge einen Verfolger hinzu.»
-3. «Mach nur den zweiten Gegner schneller.» Die Wache und die Sterne bleiben erhalten.
-4. «Füge eine Schatztruhe hinzu.» AGC erweitert eine passende Route, sofern ein weiterer sicherer Weg möglich ist. Wähle für andere Positionen die manuelle Bearbeitung.
-
-Mit «Verwandle die Umgebung in eine Nachtlandschaft» oder **Night** kannst du die Beleuchtung vor der Übernahme testen. «Mach es Tag» setzt sie auf Tageslicht zurück. Alle vier Schritte sowie Beleuchtungsänderungen sind auch ohne OpenAI möglich.
-
-«Gegner 2» bezeichnet das Objekt mit dem sichtbaren Namen «Enemy 2» oder «Gegner 2». «Der zweite Gegner» meint die zweite Figur in der aktuellen Liste. Nach einer Löschung können das unterschiedliche Figuren sein. Wenn die Zuordnung fehlt oder mehrdeutig ist, wähle das Objekt unter **Gameplay**. Dort legst du auch Positionen wie «auf der Brücke» von Hand fest.
-
-Das gilt auch für Sammelregeln. «Wenn ich die 1. Münze einsammle, deaktiviere den 2. Gegner» verwendet die Reihenfolge. «Deaktiviere Gegner 2, wenn ich die Münze einsammle» verwendet den Namen des Gegners.
-
-«Setze eine Münze» erweitert eine passende bestehende Route. Sammelregeln funktionieren in beiden Satzstellungen, etwa «Deaktiviere die Wache, wenn ich den Stern einsammle». Teile unterschiedliche Änderungen wie das Einfügen einer Münze und das Beschleunigen eines Gegners auf zwei Vorschauen auf.
-
-**Gameplay → Appearance** bietet für Sammelobjekte Kristall, Münze, Stern und Schatztruhe. Bei mehrdeutigen Auswahlen fragt AGC nach einem präziseren Befehl. Du kannst mehrere Gruppen auf einmal anlegen, etwa «Füge eine Wache und zwei Verfolger hinzu». Nenne für jede Gruppe eine Zahl oder einen Artikel. Passt ein Teil der Liste nicht, bleibt die Szene unverändert. Ein Ziel nach einem Sammelobjekt setzt standardmässig alle Funde voraus. **Game readiness** warnt vor Sofortsiegen, Gegnerkontakt am Start und fehlendem Boden bei benötigten Schaltern.
-
-Bei einer offenen Spielidee wie «Eine spannende Schatzsuche für meine Freunde» kann ein verbundenes Modell die Zusammenstellung vorschlagen. Die Vorschau zeigt, ob du das bisherige Spiel ersetzen würdest. AGC gleicht konkrete Angaben zu Anzahl, Gegnertyp und Tempo mit der Modellantwort ab. Widersprüchliche Vorschläge lassen sich nicht übernehmen. Verwende für lokale Befehle konkrete Mengen und die unterstützten Objekttypen.
-
-### Schatzsuche ohne API-Schlüssel
-
-1. Öffne **Try example → Prompt → Treasure run** und prüfe die Vorschau. Die lokale Eingabe «Erstelle ein Spiel mit einem Stern, einer Münze, einer Schatztruhe und einer Wache» erzeugt dieselbe Szene. **Replace gameplay** ersetzt das bisherige Spiel auf der Insel.
-2. Wähle **Star switch** oder schreibe «Wenn ich den Stern einsammle, deaktiviere die Wache.» Nach der Übernahme steht die neue Regel beim Stern unter **Gameplay**. Bei mehreren Sternen oder Wachen nenne ihre Reihenfolge, etwa «den zweiten Stern» oder «die erste Wache».
-3. Mit **Night** kannst du eine Nachtvariante übernehmen. Starte **Game Test**, gehe mit **W** über die Brücke und kehre nach allen drei Fundstücken mit **S** zurück. Beim Einsammeln des Sterns verschwindet die Wache bis zum Neustart.
-
-Über **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 120 Sekunden. Der Spieler kann diesen Modus auch im exportierten Spiel auswählen. **Sound off** schaltet auf Wunsch lokale Klangeffekte ein. Nach dem Verlassen des Spiels ist der Ton wieder aus. **Pause** oder **P** unterbricht das Spiel. Bei einem Tabwechsel oder einem offenen Dialog hält auch die Uhr an. Im exportierten Spiel führt **Change mode** im Pausenmenü oder nach dem Lauf zur Moduswahl.
-
-![KI-Vorschau mit drei Kristallen und einer Patrouille auf Pine Island](artifacts/agc-prompt.png)
-
-**On-device AI** nutzt auf unterstützten Macs das lokale Systemmodell von Apple. Starte AGC mit `npm run dev` oder nach dem Build mit `npm run preview`. Dafür müssen das Modell und die Swift-Entwicklerwerkzeuge auf dem Gerät verfügbar sein. Auf statischem Hosting und ohne lokales Modell zeigt **Commands** den regelbasierten Modus an. Probiere die Beispielschaltflächen oder kurze Befehle. Alle drei Modi bearbeiten Sammelspiele und Gegner. Die lokale Spracheingabe kann einzelne Sammelregeln anlegen. Frei programmierbare Spiellogik und neu generierte 3D-Modelle werden bisher nicht unterstützt.
-
-### OpenAI mit eigenem Schlüssel (optional)
-
-1. Wähle **Set up OpenAI** oder überspringe den Schritt mit **Skip**. Über **AI** oben rechts kommst du später wieder zur Einrichtung.
-2. Wenn du die statische Ausgabe dieser Version verwendest, erhältst du über **Download AGC Local** den lokalen Editor. Sichere zunächst die Projektdatei und die Original-GLB. Entpacke das ZIP und installiere bei Bedarf [Node.js 22 oder neuer](https://nodejs.org/). Öffne **Start AGC.command** auf dem Mac oder **Start AGC.cmd** unter Windows. Alternativ startest du im entpackten Ordner `node agc.mjs` und öffnest die angezeigte Adresse. Wähle dort **Open Project**, um die Szene weiterzubearbeiten. Wer AGC mit `npm run dev` oder `npm run preview` startet, kann diesen Schritt überspringen.
-3. Klicke im lokalen Editor auf **Set up OpenAI**. Füge deinen [eigenen OpenAI-Projektschlüssel](https://platform.openai.com/api-keys) ein oder wähle über **Import .txt** eine kleine Datei, die nur den Schlüssel enthält. Für einen ersten Versuch kannst du **Limit this session to one OpenAI request** einschalten. Bestätige mit **Use OpenAI**. Halte Schlüsseldateien ausserhalb des Projektordners.
-4. Wähle **Try example → Prompt** und beschreibe dein Spiel. Mit **Preview locally** bleibt die Eingabe auf dem Gerät. Ausschliesslich **Preview with OpenAI** sendet den Prompt an [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Nach dem Import ist dein Schlüssel ungeprüft. Die erste erfolgreiche OpenAI-Vorschau bestätigt die Verbindung. Vorschauen mit OpenAI können [API-Guthaben](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) kosten, auch wenn du den Vorschlag verwirfst. Die Abrechnung ist vom ChatGPT-Abo getrennt.
-5. AGC zeigt an, wie viele Anfragen du in diesem Tab gestartet hast. Bei aktivem Limit zählt auch ein abgebrochener oder fehlgeschlagener Versuch. Danach bleiben lokale Befehle verfügbar. Das Limit gilt für die aktuelle Sitzung und legt keinen Geldbetrag fest.
-6. Über **OpenAI → Disconnect** entfernst du den Schlüssel. Auch nach einem Neuladen musst du ihn neu eingeben.
-
-Der lokale Dienst hält den Schlüssel im Arbeitsspeicher. Jeder Tab erhält eine eigene zufällige Sitzungskennung. Nach 30 Minuten ohne Anfrage löscht der Dienst die Sitzung automatisch. AGC merkt sich die Einführung und lokale Projektentwürfe pro Browseradresse. Bei belegtem Standardport startet AGC Local an einer anderen Adresse mit getrennten Einstellungen. Speichere den Schlüssel auch im Passwortmanager nur, wenn du das ausdrücklich möchtest.
-
-Nur der lokale Dienst spricht mit der OpenAI Responses API. Er sendet den Prompt mit festen Anweisungen und einem Antwortformat, ohne Scan, Projektdatei oder bisherigen Chatverlauf. AGC setzt `store: false`. Für die Verarbeitung bei OpenAI gelten die [Hinweise zur API-Datennutzung](https://developers.openai.com/api/docs/guides/your-data). AGC prüft die fünf erlaubten Felder des Vorschlags und berechnet Positionen und Wege auf deinem Gerät. Bei einem Fehler erfolgt kein automatischer weiterer API-Aufruf. Projekt und spielbares ZIP enthalten weder Schlüssel noch Prompt.
-
-### Selbst gestalten
-
-1. Importiere und richte einen Scan aus. Prüfe die Bewegung mit **Walk Test**.
-2. Füge in **Gameplay** einen **Trigger**, ein **Collectible** und ein **Goal** hinzu.
-3. Platziere die Objekte über Position und XYZ-Grösse. Trigger und Ziele sind nicht solide.
-4. Ergänze am Trigger eine Regel: **Player enters zone → Show message**.
-5. Aktiviere beim Ziel **Require all collectibles**, wenn zuerst alle Sammelobjekte nötig sind.
-6. Starte **Game Test**, sammle das Objekt und erreiche das Ziel.
-
-Der HUD zeigt Sammelfortschritt, erfüllte Aufgaben, Zeit und Regelmeldungen. **Restart game** setzt den Lauf zurück. Die Regeln benötigen keinen JavaScript-Code.
-
-<details>
-<summary>Verfügbare Ereignisse und Aktionen</summary>
-
-| Ereignis | Verfügbare Aktionen |
-| --- | --- |
-| Player enters zone | Show message, Activate object, Deactivate object, Mark objective complete, Finish game |
-| Player leaves zone | Dieselben Aktionen |
-| Collectible collected | Dieselben Aktionen |
-
-Eine **Finish game**-Regel ist ein eigener Gewinnpfad. Sie kann die Sammelbedingung eines Ziels umgehen. Das Aktivieren eines Triggers erzeugt keine rekursive Ereigniskette.
-
-Exakte Kontaktregeln, Reihenfolge und Validierung: [Gameplay-Referenz](docs/TECHNICAL_GUIDE.md#make-a-small-game-without-code).
-
-</details>
-
-<a id="controls"></a>
-
-## Steuerung
-
-| Modus | Eingabe oder Werkzeug | Wirkung |
-| --- | --- | --- |
-| Editor | Move / Rotate / Scale | Gewähltes Objekt bearbeiten |
-| Editor | Focus / Ground / Reset | Kamera fokussieren, Objekt absetzen oder Import-Transform wiederherstellen |
-| Walk / Game Test | WASD oder Pfeiltasten | Auf der X/Z-Ebene bewegen |
-| Walk / Game Test | Pfeile und Jump auf dem Touchscreen | Bewegen und springen |
-| Walk / Game Test | Leertaste | Vom Boden abspringen |
-| Game Test / Export | P / Pause | Spiel und Uhr anhalten oder fortsetzen |
-| Walk / Game Test | R / Respawn | Zum Start zurückkehren; im Game Test auch den Lauf zurücksetzen |
-| Walk / Game Test | Esc / Back to Editor | Zur Bearbeitung zurückkehren |
-| Physics Test | Objekt anklicken und ziehen | Dynamisches Objekt bewegen und loslassen |
-
-Gameplay-Bearbeitung ist während eines Tests gesperrt.
-
-## Projekte speichern
-
-**Save Project** lädt `scene.agc` herunter. Das Projekt enthält Einstellungen und Rezepte; die GLB-Geometrie ist **nicht eingebettet**. Bewahre `.agc` und die ursprüngliche `.glb` gemeinsam auf.
-
-**Open Project** prüft zuerst die Einstellungen und verlangt bei Scans die ursprüngliche GLB-Datei. Dateiname und Grösse müssen passen; auf HTTPS oder localhost wird zusätzlich ein gespeicherter SHA-256-Wert geprüft, sofern vorhanden.
-
-- Projekte mit Mondlicht, Münzen, Sternen oder Schatztruhen verwenden **v7**. Ohne diese Formen speichert AGC Projekte mit Routen oder Gegnern als **v6**, alle anderen als **v5**. Versionen 1–4 werden beim Öffnen migriert.
-- **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Scan, Prompt und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und der Original-GLB kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
-- Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
-- Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.
-- Ein anderer Tab kann einen Entwurf als eigene Kopie wiederherstellen. Ändert sich die Vorlage während der Dateiauswahl, bricht AGC die Wiederherstellung ab. Öffne **Drafts** erneut und wähle die aktuelle Version.
-- Laufzeitfortschritt, gesammelte Objekte und Gewinnzustand werden nicht exportiert.
-- Eine fehlgeschlagene Validierung ersetzt die bestehende Szene nicht.
-
-Details: [AGC_PROJECT_FORMAT.md](AGC_PROJECT_FORMAT.md).
+Open [the local editor](http://localhost:5173/agc/) or use the URL Vite prints, including the `/agc/` path. For a packaged editor, follow the first two steps under [Connect your own OpenAI key](#connect-your-own-openai-key). You can skip the key setup.
 
 <a id="checks"></a>
+<a id="entwicklung"></a>
 
-## Entwicklung
+## Development
 
-| Baustein | Aufgabe | Version im Projekt |
+| Dependency | Role | Pinned version |
 | --- | --- | --- |
-| Three.js | Darstellung, GLB-Import und Editor-Werkzeuge | `0.180.0` |
-| cannon-es | Separater Physiktest | `0.20.0` |
-| meshoptimizer | Fehlerbegrenzte Geometrievereinfachung | `1.3.0` |
-| Vite | Entwicklung und statischer Build | `8.4.0` |
-| Playwright | Browser-Regressionstests | `1.63.0` |
+| Three.js | Rendering, GLB import and editing | `0.180.0` |
+| cannon-es | Rigid body tests | `0.20.0` |
+| meshoptimizer | Mesh simplification with an error limit | `1.3.0` |
+| Vite | Development server and production build | `8.4.0` |
+| Playwright | Browser regression tests | `1.63.0` |
 
-Die Versionen stehen in [package.json](package.json).
+See [package.json](package.json) for dependencies and scripts. From the repository root, run the tests and preview a production build.
 
 ```sh
-# Chromium einmalig für die Browser-Tests installieren.
 npx playwright install chromium
-
 npm test
 npm run build
+node scripts/verify-portable.js
 npm run preview
 ```
 
-Die Vorschau liegt normalerweise unter **http://localhost:4173/agc/**. Der [Pages-Workflow](.github/workflows/pages.yml) baut `main` und veröffentlicht `dist/`. Sein Badge zeigt den Deployment-Workflow, nicht die vollständige Testabdeckung.
+The preview normally runs at [localhost:4173/agc/](http://localhost:4173/agc/). The portable check uses a simulated provider and unpacks the editor from `dist/agc-local.zip`. The [Pages workflow](.github/workflows/pages.yml) builds and tests the app and publishes `dist/` from `main`.
 
 <details>
-<summary>Quellcode und weitere Prüfungen</summary>
+<summary>Source map and additional verification</summary>
 
-| Pfad | Aufgabe |
+| Path | Responsibility |
 | --- | --- |
-| `src/main.js` | Szene, Import und Editor-Ablauf |
-| `src/scan-cleanup.js`, `src/scan-editor.js` | Analyse, Cleanup, Crops und Varianten |
-| `src/scan-optimize.js`, `src/scan-intelligence.js` | Optimierung, Proxy-Abstimmung und HUD |
-| `src/walk.js`, `src/walk-regions.js` | Bewegung, Kollisionsprüfung und Regionen |
-| `src/gameplay.js`, `src/gameplay-editor.js` | Spielregeln und Bearbeitung |
-| `src/starter-game.js`, `src/player-model.js` | Wegprüfung, automatisches Minispiel und Spielfigur |
-| `src/game-prompt.js`, `src/prompt-editor.js`, `src/pickup-rule.js` | Spielvorschläge, lokale Sammelregeln, Vorschau und Verlauf |
-| `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optionales Sprachmodell auf dem Mac |
-| `src/openai-settings.js`, `scripts/openai-prompt.mjs` | Optionale OpenAI-Sitzung im lokalen Editor |
-| `scripts/portable-editor.js`, `scripts/portable-server.mjs` | Download für den lokalen Editor |
-| `src/enemies.js`, `src/enemy-model.js` | Platzierung, Verhalten und Darstellung der Gegner |
-| `src/project.js` | Projektformat und Validierung |
-| `tests/`, `scripts/` | Regressionstests, Produktionsprüfungen und Benchmarks |
+| `src/main.js` | Scene, imports and editor state |
+| `src/scan-cleanup.js`, `src/scan-editor.js` | Analysis, cleanup, crops and mesh variants |
+| `src/scan-optimize.js`, `src/scan-intelligence.js` | Optimization, proxy tuning and performance display |
+| `src/walk.js`, `src/walk-regions.js` | Movement, collision queries and walkable regions |
+| `src/gameplay.js`, `src/gameplay-editor.js`, `src/game-readiness.js` | Authoring, game rules and win conditions |
+| `src/starter-game.js`, `src/player-model.js` | Route checks, starter games and player model |
+| `src/prompt-language.js`, `src/prompt-intent.js`, `src/english-edits.js` | Command parsing and English phrasing |
+| `src/game-prompt.js`, `src/prompt-editor.js`, `src/pickup-rule.js` | Proposals, pickup rules, preview and history |
+| `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optional on-device model on macOS |
+| `src/openai-settings.js`, `scripts/openai-prompt.mjs` | Optional OpenAI sessions on localhost |
+| `scripts/portable-editor.js`, `scripts/portable-server.mjs` | Packaged local editor |
+| `src/enemies.js`, `src/enemy-model.js` | Enemy placement, movement and visuals |
+| `src/project.js`, `src/drafts.js`, `src/playable-export.js` | Project validation, recovery and game exports |
+| `tests/`, `scripts/` | Regression tests, production checks and benchmarks |
 
-Synthetischer Walk-Benchmark:
+Run the synthetic walk benchmark locally or check the published app with generated geometry.
 
 ```sh
 node scripts/benchmark-walk.js
-```
-
-Produktionsprüfung der veröffentlichten App mit generierter Testgeometrie:
-
-```sh
 node scripts/verify-production.js https://linobr.github.io/agc/
 node scripts/verify-gameplay.js https://linobr.github.io/agc/
 ```
 
-Ein erfolgreicher Test ersetzt keine Abnahme beliebiger Scans oder eine Messung auf echten Mobilgeräten.
+Check your own scan and devices separately. Generated fixtures cover a limited set of surfaces and situations.
 
 </details>
 
-## Status und Grenzen
+<a id="status-und-grenzen"></a>
 
-AGC ist ein **MVP für die Szenenbearbeitung**. Im aktuellen Stand gelten unter anderem:
+## Limits
 
-| Grenze | Bedeutung |
+AGC is a prototype for collection games and interactive scans. Prompts edit supported objects and rules. Custom scripts and generated 3D models are outside its scope.
+
+| Resource | Limit |
 | --- | --- |
-| Ein Scan pro Projekt | Import einer GLB-Datei; maximal 250 MiB |
-| Cleanup bis 600’000 Dreiecke | Für unterstützte statische Meshes; dichtere Scans sind eingeschränkt |
-| Walk-Eingabe bis 100’000 Dreiecke | Weitere Dichte-, Regions- und Spawn-Grenzen gelten zusätzlich |
-| `.agc` bis 2 MiB | Einstellungen und Rezepte, kein eingebetteter Scan |
-| Spielbares ZIP | Bis 16 MiB eine eigenständige `index.html`. Bei grösseren Scans bis 250 MiB beide Dateien entpacken, `index.html` öffnen und die mitgelieferte `scan.glb` wählen. |
-| Keine vollständige Scan-Reparatur | Löcher, Texturen und fehlerhafte Geometrie benötigen eigene Prüfung |
+| Source scan | One self-contained GLB per project, up to 250 MiB |
+| Scan cleanup | Up to 600,000 triangles for supported static meshes |
+| Walk input | Up to 100,000 triangles, with additional density, region and spawn checks |
+| Generated route | 1–5 pickups and a return goal |
+| Enemies | Up to four additions per prompt and eight total |
+| Project settings | Up to 2 MiB in the `.agc` file |
+| Standalone game | Scans up to 16 MiB fit in one HTML file. Larger scans ship alongside it. |
 
-Animierte oder instanzierte Meshes, dünne Flächen, falsche Skalierung und dichte Vegetation können Analyse oder Begehbarkeit begrenzen. Die Zielzahlen der Optimierung sind keine garantierten Ergebnisse. Die tatsächliche Bildrate hängt von Gerät, Browser und Szene ab.
+Animated or instanced meshes, thin floors, incorrect scale and dense vegetation can affect walkability. Optimization targets are approximate. Check holes, damaged textures and missing surfaces in the source model.
 
-**Game readiness** prüft den Startpunkt und die Siegbedingungen. Deaktiviert ein Pflichtobjekt das einzige Ziel dauerhaft, blockiert AGC den Export. Bei möglichen Hindernissen auf dem direkten Weg erscheint ein Hinweis. Wähle ihn aus und prüfe im **Game Test**, ob es einen Umweg gibt. Die Wandprüfung arbeitet mit Stichproben.
+**Game readiness** checks the spawn and possible ways to win. A mandatory pickup that permanently disables the only goal blocks export. Warnings about walls and support use samples and can miss alternate paths. Select a warning to inspect the object, then verify the route and rule order in **Game Test**.
 
-Während des Spiels bleiben eigene Meldungen und Richtungshinweise getrennt sichtbar. Bei niedriger Decke oder einem Ziel ausserhalb des Blickfelds zeigt der Pfeil die nächste Laufrichtung. Die Meterangabe ist der horizontale Abstand zum Ziel.
+<a id="dokumentation"></a>
 
-**Export playable ZIP** enthält den vollständigen Originalscan. Bei separat enthaltener GLB prüft der Spieler die Datei mit SHA-256, bevor das Spiel startet. Die [Beispielszene ist direkt spielbar](https://linobr.github.io/agc/play/example/).
+## Documentation
 
-Auch ausgeblendete und zugeschnittene Bereiche bleiben im Originalscan enthalten. Entferne private Bereiche vor dem Import dauerhaft aus der GLB, bevor du das Spiel teilst. Übernimm oder verwirf offene Vorschauen vor dem Export. **Cancel export** stoppt die Vorbereitung. Wenn du währenddessen die Szene wechselst oder Spielregeln bearbeitest, verwirft AGC die veraltete Ausgabe.
+- [Technical guide](docs/TECHNICAL_GUIDE.md) covers behavior, algorithms and limits.
+- [Project format](AGC_PROJECT_FORMAT.md) explains JSON fields, validation and migration.
+- [Development log](AGC_PROGRESS.md) records earlier work and checks.
+- [Geometry sample](docs/assets/geometry-sample.json) contains the measurements used in the diagrams.
 
-Beim Scanimport und Projektöffnen zeigt AGC den Fortschritt der Analyse. **Cancel analysis** bricht die Analyse ab und behält die aktuelle Szene. Die [technische Referenz](docs/TECHNICAL_GUIDE.md#share-a-playable-zip) beschreibt den Export.
-
-## Dokumentation
-
-| Du suchst … | Einstieg |
-| --- | --- |
-| Exaktes Verhalten, Algorithmen und Grenzwerte | [Technische Referenz](docs/TECHNICAL_GUIDE.md) |
-| JSON-Felder, Validierung und Migration | [Projektformat](AGC_PROJECT_FORMAT.md) |
-| Bisherige Prüfungen und Entwicklungsstand | [Arbeitsprotokoll](AGC_PROGRESS.md) |
-| Konkrete Daten hinter dem Diagramm | [Geometrie-Beispiel](docs/assets/geometry-sample.json) |
-
-Die private Scan-Quelldatei, Zugangsdaten und lokale Prüfartefakte gehören nicht ins Repository. AGC steht unter der [ISC-Lizenz](LICENSE). Abhängigkeiten behalten ihre jeweiligen Lizenzen.
+Keep private source scans, credentials and local verification files outside the repository. AGC uses the [ISC license](LICENSE). Dependencies retain their respective licenses.

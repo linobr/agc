@@ -9,7 +9,7 @@ globalThis.fetch = async (url, options) => {
   assert.equal(options.headers.Authorization, 'Bearer sk-' + 'portable-test-only-'.repeat(2));
   const payload = JSON.parse(options.body);
   assert.equal(payload.store, false);
-  assert.equal(payload.input, 'Baue eine Schatzsuche mit zwei Kristallen.');
+  assert.equal(payload.input, 'Turn this scan into a treasure hunt with two gems.');
   assert.equal(payload.text.format.strict, true);
   const plan = { action: 'create', gems: 2, enemies: 0, behavior: 'patrol', pace: 'normal' };
   return Response.json({ status: 'completed', output: [

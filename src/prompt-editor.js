@@ -1,18 +1,21 @@
 import { initOpenAiSettings } from './openai-settings.js';
 import { containsKey } from './prompt-plan.mjs';
+import { normalizeRequest } from './prompt-language.js';
+import { interpret, verifyIntent } from './prompt-intent.js';
 import { isRuleRequest, pickupRule, canUseStarSwitch } from './pickup-rule.js';
-import { commandPlan, localEditPlan, proposeGame } from './game-prompt.js';
+import { checkPlan, commandPlan, localEditPlan, proposeGame } from './game-prompt.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/game-prompt';
 
 // Only explicit lighting requests bypass the game planner.
 function lightingPreview(text, settings) {
-  const command = text.toLowerCase().trim().replace(/[.!?]+$/, '');
-  if (/^(?:moonlight|night(?: mode)?|(?:switch to |make it |set lighting to )(?:night|moonlight)|nacht(?:modus)?|mach(?:e)? (?:es )?nacht|verwandle die umgebung in eine nachtlandschaft)$/.test(command)) {
+  const command = normalizeRequest(text)
+    .replace(/^(?:(?:set|switch|change) (?:the )?(?:lighting|time of day|scene|map) to|(?:switch|change|go)(?: back)? to|make it|turn on|use) /, '');
+  if (/^(?:moonlight|night(?:time| time| mode)?|nacht(?:modus)?|mach(?:e)? (?:es )?nacht|verwandle die umgebung in eine nachtlandschaft)$/.test(command)) {
     return { presentation: { ...settings, lighting: 'moonlight', background: 'dark' }, summary: 'Preview moonlight and a deep blue sky.' };
   }
-  if (/^(?:daylight|day(?: mode)?|(?:switch to |make it |set lighting to )(?:day|daylight)|tag(?:eslicht)?|mach(?:e)? (?:es )?tag)$/.test(command)) {
+  if (/^(?:daylight|day(?:time| time| mode)?|tag(?:eslicht)?|mach(?:e)? (?:es )?tag)$/.test(command)) {
     return { presentation: { ...settings, lighting: 'studio', background: 'light' }, summary: 'Preview daylight and a light background.' };
   }
 }
@@ -34,7 +37,19 @@ async function readPlan(prompt, useModel, signal) {
         method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error', signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }),
       });
-      if (response.ok) return { plan: await response.json(), source: 'On-device AI' };
+      if (response.ok) {
+        const plan = await response.json();
+        const intent = interpret(prompt);
+        // A clear command can still be previewed when the Mac model guesses
+        // the wrong count, role or speed. Never substitute for an open brief.
+        if (!intent.brief) {
+          try { verifyIntent(checkPlan(plan), intent); }
+          catch {
+            return { plan: intent.plan, source: 'On-device AI differed. Showing the local command' };
+          }
+        }
+        return { plan, source: 'On-device AI' };
+      }
     } catch (error) {
       if (signal.aborted) throw error;
     }
@@ -66,7 +81,7 @@ export function initPromptEditor({ read, write, busy, display }) {
     $('promptMode').textContent = openAi.active ? 'OpenAI' : apple ? 'On-device AI' : 'Commands';
     help.textContent = openAi.active
       ? 'Only “Preview with OpenAI” sends your text and can use API credits. Your scan stays here.'
-      : apple ? 'German or English. Only your text goes to the local model on this Mac.' : defaultHelp;
+      : apple ? 'Use English or German. Only your text goes to the local model on this Mac.' : defaultHelp;
   }
   const snapshot = () => {
     const { walk, definitions, route, presentation } = read();

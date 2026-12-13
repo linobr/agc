@@ -1,22 +1,25 @@
 import { GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { matchesEnemyNumber, ordinal } from './prompt-intent.js';
+import { normalizeRequest } from './prompt-language.js';
 
 const shapes = new Map([
   ['star', 'star'], ['stern', 'star'], ['sterns', 'star'], ['coin', 'coin'], ['münze', 'coin'],
   ['chest', 'chest'], ['treasure chest', 'chest'], ['schatztruhe', 'chest'],
-  ['gem', 'gem'], ['crystal', 'gem'], ['kristall', 'gem'], ['kristalls', 'gem'],
+  ['gem', 'gem'], ['gold gem', 'gem'], ['crystal', 'gem'], ['diamond', 'gem'], ['kristall', 'gem'], ['kristalls', 'gem'],
 ]);
 const roles = new Map([
   ['guard', 'guard'], ['wache', 'guard'], ['patrol', 'patrol'], ['patrouille', 'patrol'],
   ['chaser', 'chase'], ['verfolger', 'chase'], ['enemy', 'any'], ['gegner', 'any'],
+  ['stationary enemy', 'guard'], ['sentry', 'guard'], ['patrolling enemy', 'patrol'],
+  ['chasing enemy', 'chase'], ['pursuer', 'chase'],
 ]);
 const help = 'Try “When I collect the star, disable the guard”. Use Gameplay for other rules.';
 
 // Resolve references against the current game, never against model-generated IDs.
 function resolve(reference, names, objects, kind) {
-  const name = reference.replace(/^(?:the|den|die|das|des|der)\s+/, '');
+  const name = reference.replace(/^(?:the|a|an|den|die|das|des|der)\s+/, '');
   const [word, ...rest] = name.split(' ');
-  const number = kind === 'enemy' && name.match(/^(?:enemy|gegner) ([1-9]\d*)$/)?.[1];
+  const number = kind === 'enemy' && name.match(/^(?:enemy|gegner) #?([1-9]\d*)$/)?.[1];
   const index = ordinal(word);
   const label = number ? 'any' : names.get(index ? rest.join(' ') : name);
   if (!label) throw new Error(help);
@@ -31,7 +34,36 @@ function resolve(reference, names, objects, kind) {
 
 // Catch conditions in either order before an object noun can trigger creation.
 // Unsupported rules stay local and receive help rather than a replacement plan.
-export const isRuleRequest = text => /\b(?:when|if|after|on collecting|wenn|sobald|beim (?:einsammeln|aufheben)|disable|enable|(?:de)?activate|(?:de)?aktivier\w*)\b/i.test(text);
+export const isRuleRequest = text => /\b(?:when|whenever|once|as soon as|if|after|on (?:collecting|picking up|grabbing)|wenn|sobald|beim (?:einsammeln|aufheben)|disable|enable|(?:de)?activate|(?:de)?aktivier\w*)\b/.test(normalizeRequest(text));
+
+function parseRule(text) {
+  let input = normalizeRequest(text);
+  const reversed = input.match(/^([^,]+?),? ((?:if|when|whenever|once|as soon as|after|on collecting|on picking up|on grabbing|wenn|sobald|beim) .+)$/);
+  if (reversed) input = reversed[2] + ', ' + reversed[1];
+  const german = input.match(/^(?:wenn|sobald) ich ([^,]+?) (?:einsammle|einsammele|sammle|aufhebe),? (deaktiviere|aktiviere) (.+)$/)
+    ?? input.match(/^beim (?:einsammeln|aufheben) ([^,]+?),? (deaktiviere|aktiviere) (.+)$/);
+  if (german) return { pickup: german[1], target: german[3], activate: german[2] === 'aktiviere' };
+
+  // Match the entire condition and action. Resolve both references exactly so
+  // that a qualifier, negation or extra action cannot silently change scope.
+  const event = input.match(/^(?:when|whenever|once|as soon as|if|after) (.+)$/)?.[1];
+  const active = event?.match(/^(?:(?:i|you) (?:collect|pick up|grab)|the player (?:collects|picks up|grabs)) (.+)$/)
+    ?? input.match(/^(?:on|after) (?:collecting|picking up|grabbing) (.+)$/);
+  const parts = active
+    ? active[1].match(/^([^,]+?)(?:, | (?=(?:then|please|disable|enable|deactivate|activate|turn|make) ))(.+)$/)
+    : event?.match(/^([^,]+?) is (?:collected|picked up|grabbed),? (.+)$/);
+  if (!parts) throw new Error(help);
+  const [, pickup, action] = parts;
+  const command = action.replace(/^(?:then )?(?:please )?/, '');
+  const direct = command.match(/^(disable|deactivate|turn off|enable|activate|turn on) (.+)$/);
+  if (direct) return { pickup, target: direct[2], activate: ['enable', 'activate', 'turn on'].includes(direct[1]) };
+  const change = command.match(/^turn (.+) (on|off)$/)
+    ?? command.match(/^make (.+) (appear|disappear)$/)
+    ?? command.match(/^(.+) should (appear|disappear)$/)
+    ?? command.match(/^(.+) (appear|disappear)s$/);
+  if (!change) throw new Error(help);
+  return { pickup, target: change[1], activate: ['on', 'appear'].includes(change[2]) };
+}
 
 function ruleProblem(item, enemy, activate) {
   if (!item.enabled) return 'Enable the collectible in Gameplay first.';
@@ -49,18 +81,10 @@ export function canUseStarSwitch(definitions) {
 }
 
 export function pickupRule(text, { definitions, route }) {
-  let input = text.trim().toLowerCase().normalize('NFC').replace(/[.!?]+$/, '').replace(/\s+/g, ' ')
-    .replace(/^(?:please|bitte) /, '').replace(/ (?:please|bitte)$/, '');
-  const reversed = input.match(/^((?:disable|deactivate|enable|activate|deaktiviere|aktiviere) [^,]+?),? ((?:if|when|after|on collecting|wenn|sobald|beim) .+)$/);
-  if (reversed) input = reversed[2] + ', ' + reversed[1];
-  const parts = input.match(/^(?:(?:when|if|after) i (?:collect|pick up)|on collecting|after (?:collecting|picking up)) ([^,]+?),? (disable|deactivate|enable|activate) (.+)$/)
-    ?? input.match(/^(?:wenn|sobald) ich ([^,]+?) (?:einsammle|einsammele|sammle|aufhebe),? (deaktiviere|aktiviere) (.+)$/)
-    ?? input.match(/^beim (?:einsammeln|aufheben) ([^,]+?),? (deaktiviere|aktiviere) (.+)$/);
-  if (!parts) throw new Error(help);
+  const { pickup, target, activate } = parseRule(text);
   const objects = structuredClone(definitions);
-  const item = resolve(parts[1], shapes, objects, 'collectible');
-  const enemy = resolve(parts[3], roles, objects, 'enemy');
-  const activate = /^(?:enable|activate|aktiviere)$/.test(parts[2]);
+  const item = resolve(pickup, shapes, objects, 'collectible');
+  const enemy = resolve(target, roles, objects, 'enemy');
   const problem = ruleProblem(item, enemy, activate);
   if (problem) throw new Error(problem);
   item.rules.push({ event: 'collected', action: { type: activate ? 'activate' : 'deactivate', targetId: enemy.id } });

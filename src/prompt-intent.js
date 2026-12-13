@@ -1,4 +1,6 @@
 import { checkPlan, unsupported } from './prompt-plan.mjs';
+import { normalizeRequest, normalizeGameRequest, collectionObjective } from './prompt-language.js';
+import { normalizeEnemyEdit } from './english-edits.js';
 
 const numbers = new Map(Object.entries({
   a: 1, an: 1, ein: 1, eine: 1, einen: 1, einer: 1, einem: 1, eins: 1, one: 1,
@@ -38,7 +40,7 @@ function openBrief(text) {
 // number belongs to the visible name, a leading ordinal is a list position.
 export function matchesEnemyNumber(object, number) {
   if (object.type !== 'enemy') return false;
-  const name = object.name.trim().toLowerCase();
+  const name = object.name.trim().toLowerCase().replace(/ #(?=\d)/, ' ');
   return name === 'enemy ' + number || name === 'gegner ' + number;
 }
 
@@ -126,6 +128,12 @@ function creationIntent(text) {
   const additional = /\b(?:more|another|additional|extra|noch|weitere[nrs]?|zusatzliche[nrs]?|hinzu)\b/.test(text);
   let adds = add.test(text) || additional;
   let list = text.replace(add.test(text) ? add : create, '').replace(/ hinzu$/, '');
+  const objective = collectionObjective(list);
+  if (objective) {
+    if (adds || !(openBrief(objective.title) ||
+        /^(?:a )?(?:new )?(?:game|treasure hunt)$/.test(objective.title))) throw new Error(listHelp);
+    list = 'game with ' + objective.pickups;
+  }
   // Keep explicitly counted groups binding even after a descriptive title.
   const title = list.match(/^(.+?) (?:with|mit) (.+)$/);
   if (title && openBrief(title[1])) list = 'game with ' + title[2];
@@ -133,20 +141,23 @@ function creationIntent(text) {
   if (adds && newGame) throw new Error(listHelp);
   // German relative clauses require a comma, which would otherwise split a group.
   list = list.replace(game, '').replace(/(?: hinzu)?,\s*(?=(?:der|die) mich verfolg(?:t|en)\b)/g, ' ');
-  const parts = list ? list.split(/\s*,\s*(?:(?:und|and)\s+)?|\s+(?:and|und|plus|with|mit)\s+|\s*\+\s*/) : [];
+  const groups = value => value.split(/\s*,\s*(?:(?:und|and)\s+)?|\s+(?:and|und|plus|with|mit)\s+|\s*\+\s*/);
+  const parts = list ? groups(list) : [];
+  const pickupEnd = parts.length;
+  if (objective?.enemies !== undefined) parts.push(...groups(objective.enemies));
   const pickups = [], opponents = [];
   let gems = 0, enemies = 0;
   for (const [index, part] of parts.entries()) {
-    if (/^(?:a goal|ein ziel)$/.test(part) && gems && index === parts.length - 1) {
-      // This built-in example asks for a new game with a return goal.
+    if (!objective && /^(?:a (?:return )?goal|ein ziel)$/.test(part) && gems && index === parts.length - 1) {
+      // Requesting an extra goal must never replace the existing game.
       if (additional || adds && !/^setze? /.test(text))
         throw new Error('To extend the route, add just the collectibles. Keep the existing return goal.');
       adds = false;
       continue;
     }
-    const clause = part.replace(/^another /, 'one ').replace(/^noch /, '');
-    const follow = / (?:that|who) (?:chase|chases|follow|follows) me$| (?:der|die) mich verfolg(?:t|en)$/;
-    const tokens = clause.replace(follow, '').split(' ');
+    const clause = part.replace(/^another /, 'one ').replace(/^noch /, '').replace(/^a couple of /, 'two ');
+    const relative = clause.match(/ (?:that|who) ((?:chase|follow|pursue)s? (?:me|you|the player)|patrols?|stands? guard)(?: (slowly|quickly|fast))?$| (der|die) mich verfolg(?:t|en)$/);
+    const tokens = (relative ? clause.slice(0, relative.index) : clause).split(' ');
     const noun = tokens.pop();
     const quantity = numbers.get(tokens[0]) ?? (/^\d+$/.test(tokens[0]) ? Number(tokens[0]) : null);
     if (quantity !== null) tokens.shift();
@@ -154,21 +165,25 @@ function creationIntent(text) {
     const count = quantity ?? 1;
     if (/^(?:more|additional|extra|weitere[nrs]?|zusatzliche[nrs]?)$/.test(tokens[0])) tokens.shift();
     if (gem.test(noun)) {
-      if (follow.test(part) || tokens.length && !(tokens.join(' ') === 'treasure' && /^chests?$/.test(noun))) throw new Error(listHelp);
+      if (relative || objective && index >= pickupEnd ||
+          tokens.length && !(tokens.join(' ') === 'treasure' && /^chests?$/.test(noun))) throw new Error(listHelp);
       gems += count;
       pickups.push({ shape: shapeOf(noun), count });
       continue;
     }
-    if (!enemy.test(noun)) throw new Error(listHelp);
+    if (!enemy.test(noun) || objective && index < pickupEnd) throw new Error(listHelp);
     let pace = 'normal', behavior = roleOf(noun);
-    if (speed.test(tokens[0])) pace = paceOf(tokens.shift());
+    if (speed.test(tokens[0])) {
+      if (relative?.[2]) throw new Error(listHelp);
+      pace = paceOf(tokens.shift());
+    } else if (relative?.[2]) pace = paceOf(relative[2]);
     if (!behavior && /^(?:patrolling|chasing|stationary|(?:patrouillierend|verfolgend|stehend)e[nrms]?)$/.test(tokens[0])) {
       const word = tokens.shift();
       behavior = /^patro/.test(word) ? 'patrol' : /^(?:steh|stationary)/.test(word) ? 'guard' : 'chase';
     }
-    if (follow.test(part)) {
+    if (relative) {
       if (behavior) throw new Error(listHelp);
-      behavior = 'chase';
+      behavior = relative[1]?.startsWith('patrol') ? 'patrol' : relative[1]?.startsWith('stand') ? 'guard' : 'chase';
     }
     if (tokens.length || behavior === 'guard' && pace !== 'normal') throw new Error(listHelp);
     enemies += count;
@@ -181,11 +196,9 @@ function creationIntent(text) {
 }
 
 export function interpret(text) {
-  const normalized = text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/['’]/g, '').replace(/ß/g, 'ss')
-    .trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
-    .replace(/^(?:can you |could you |kannst du )?(?:please |bitte )?/, '').replace(/ (?:please|bitte)$/, '')
-    .replace(/^(?:i want|id like|ich mochte|ich hatte gern) /, '');
-  if (/\b(?:nicht|nie|not|dont|doesnt|kein\w*|no|never|without|ohne|except|excluding|ausser|weder|avoid|keinesfalls|stop|aufhor\w*|unless|or|oder|instead|statt)\b/.test(normalized))
+  const normalized = normalizeGameRequest(normalizeRequest(text).normalize('NFD')
+    .replace(/\p{M}/gu, '').replace(/['’]/g, '').replace(/ß/g, 'ss'));
+  if (/\b(?:nicht|nie|not|dont|doesnt|kein\w*|no|never|without|ohne|except|excluding|ausser|weder|keinesfalls|stop|aufhor\w*|unless|or|oder|instead|statt)\b/.test(normalized))
     throw new Error(unsupported);
   if (/\b(?:near|beside|next|behind|above|below|neben|hinter|vor|unter|uber|bei|beim|eingang|entrance)\b/.test(normalized))
     throw new Error('Use Gameplay to position objects manually. Prompts place them on the route.');
@@ -193,7 +206,7 @@ export function interpret(text) {
   if (/^(?:move|resize|verschiebe|andere die farbe|mach(?:e)? (?:die|den|das) (?:munze|stern|kristall|schatztruhe))\b/.test(normalized))
     throw new Error('Select the object in Gameplay to edit its position, size or appearance.');
   if (/^lass(?:e)? einen gegner patrouillieren$/.test(normalized)) return creationIntent('add a patrol');
-  return editIntent(normalized) ?? creationIntent(normalized);
+  return editIntent(normalizeEnemyEdit(normalized)) ?? creationIntent(normalized);
 }
 
 // Provider schemas enforce ranges, not meaning. Match the requested action,

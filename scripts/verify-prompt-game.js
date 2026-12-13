@@ -28,7 +28,7 @@ try {
   await editor.goto(url);
   await editor.locator('#tryIslandBtn').click();
   await editor.locator('#gamePrompt').waitFor();
-  const prompt = 'Erstelle ein Spiel mit drei Kristallen und einem patrouillierenden Gegner.';
+  const prompt = 'Make a game where I collect three gems and avoid a patrolling enemy.';
   await editor.locator('#gamePrompt').fill(prompt);
   await editor.locator('#previewPrompt').click();
   await editor.locator('#applyPrompt').waitFor({ timeout:46000 });
