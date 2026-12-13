@@ -44,8 +44,12 @@ jobs:
       - run: npm ci
       - run: npm run build:mac
       - run: ./node_modules/.bin/playwright install webkit
+      - name: Prepare software rendering for Intel VMs without WebGL2
+        if: matrix.runner == 'macos-15-intel'
+        run: ./node_modules/.bin/playwright install chromium --only-shell
       - name: Test app startup, port collision, shutdown and restart
         run: npm run verify:mac
         env:
+          AGC_INTEL_VM: ${{ matrix.runner == 'macos-15-intel' && '1' || '0' }}
           AGC_REQUIRE_DEFAULT_PORT: '1'
           AGC_TEST_WEBKIT: '1'

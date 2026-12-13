@@ -49,13 +49,19 @@ async function start() {
 
 // Run the real packaged editor against the app's socket in a clean browser.
 // Forbid all network traffic outside this launch, including API POSTs.
-async function verifyEditor(url) {
-  const { webkit } = await import('playwright');
-  const browser = await webkit.launch();
+async function verifyEditor(url, software = false) {
+  const { webkit, chromium } = await import('playwright');
+  const engine = software ? 'Chromium (SwiftShader)' : 'WebKit';
+  const browser = software ? await chromium.launch({
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
+  }) : await webkit.launch();
   try {
     const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => {
+      errors.push(error.message);
+      console.error(engine, error.message);
+    });
     await page.route('**/*', route => {
       const req = route.request();
       if (req.method() === 'GET' && req.url().startsWith(url)) return route.continue();
@@ -63,9 +69,28 @@ async function verifyEditor(url) {
       return route.abort();
     });
     await page.goto(url);
+    // A page can still display its static controls when the renderer failed
+    // before binding the click handlers. Never treat a timeout as a GPU issue.
+    const bound = await page.evaluate(() => typeof document.getElementById('promptExample').onclick === 'function');
+    if (!bound) {
+      const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+      console.log(engine + ' · WebGL2 available: ' + webgl);
+      if (!software && process.env.AGC_INTEL_VM === '1' && arch === 'x86_64' && !webgl &&
+          errors.length === 1 && errors[0] === 'Error creating WebGL context.') {
+        console.warn('::warning::Intel VM has no WebGL2 in WebKit. Testing the entire editor with Chromium software rendering.');
+        return verifyEditor(url, true);
+      }
+      throw Error(engine + ' failed to initialize the editor: ' + errors.join(' / '));
+    }
+    assert.deepEqual(errors, []);
     await page.fill('#firstIdea', 'Make a game with two gems.');
     await page.click('#promptExample');
-    await page.waitForSelector('#gamePrompt');
+    try {
+      await page.waitForSelector('#gamePrompt', { timeout: 60000 });
+    } catch (error) {
+      console.error(engine, await page.innerText('#projectStatus'), errors);
+      throw error;
+    }
     assert.equal(await page.inputValue('#gamePrompt'), 'Make a game with two gems.');
     await page.click('#previewPrompt');
     await page.click('#applyPrompt');
@@ -79,7 +104,7 @@ async function verifyEditor(url) {
     await page.click('#aiLater');
     await page.waitForSelector('#gamePrompt:focus');
     assert.deepEqual(errors, []);
-    console.log('Packaged WebKit editor passed · fresh profile · prompt, example, game and AI setup · no external requests');
+    console.log('Packaged ' + engine + ' editor passed · fresh profile · prompt, example, game and AI setup · no external requests');
   } finally {
     await browser.close();
   }
