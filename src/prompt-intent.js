@@ -51,6 +51,13 @@ export function nextEnemyName(definitions) {
   return 'Enemy ' + number;
 }
 
+// Keep existing labels stable after deletion, extension or manual renaming.
+export function availableName(definitions, label, number, except) {
+  const used = new Set(definitions.filter(o => o !== except).map(o => o.name.trim().toLowerCase()));
+  while (used.has(label.toLowerCase() + ' ' + number)) number++;
+  return label + ' ' + number;
+}
+
 export function ordinal(word = '') {
   word = word.replace(/ü/g, 'u');
   if (ordinals.includes(word)) return ordinals.indexOf(word) + 1;
@@ -102,10 +109,12 @@ function editIntent(text) {
   if (motion && tokens.some(word => /^(?:to|zu|auf|me|mir|mich)$/.test(word)))
     throw new Error('Use Gameplay to position objects manually. For pursuit, try “Make all enemies chase me”.');
   let pace = speedChange || 'keep', behavior = 'keep';
+  let relative = !!speedChange;
   for (const word of tokens) {
     if (speed.test(word)) {
       if (pace !== 'keep') throw new Error(scopeError);
       pace = paceOf(word);
+      relative = /^(?:faster|quicker|slower|schneller|langsamer)$/.test(word);
       continue;
     }
     if (/^(?:to|be|a|move|me|should|the|speed|auf|zu|einer?|einem|mich|mir|soll(?:en)?|machen|geschwindigkeit|bewegen|sich)$/.test(word)) continue;
@@ -117,7 +126,7 @@ function editIntent(text) {
   }
   if ((motion || changingSpeed) && behavior !== 'keep') throw new Error(scopeError);
   if (behavior === 'guard' && pace !== 'keep') throw new Error(unsupported);
-  return { target, plan: checkPlan({ action: 'tune', gems: 0, enemies: 0, behavior, pace }) };
+  return { target: { ...target, relative }, plan: checkPlan({ action: 'tune', gems: 0, enemies: 0, behavior, pace }) };
 }
 
 // Consume the entire request, including single groups. A recognized noun in
@@ -203,6 +212,8 @@ export function interpret(text) {
   if (/\b(?:near|beside|next|behind|above|below|neben|hinter|vor|unter|uber|bei|beim|eingang|entrance)\b/.test(normalized))
     throw new Error('Use Gameplay to position objects manually. Prompts place them on the route.');
   if (openBrief(normalized)) return { brief: true };
+  if (/\b(?:mazes?|labyrinth|platformer|platforming|parkour)\b/.test(normalized))
+    throw new Error('AGC keeps your scan geometry. Try “Create a treasure hunt with two stars” or “Turn this into a timed race”.');
   if (/^(?:move|resize|verschiebe|andere die farbe|mach(?:e)? (?:die|den|das) (?:munze|stern|kristall|schatztruhe))\b/.test(normalized))
     throw new Error('Select the object in Gameplay to edit its position, size or appearance.');
   if (/^lass(?:e)? einen gegner patrouillieren$/.test(normalized)) return creationIntent('add a patrol');

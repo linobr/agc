@@ -21,7 +21,7 @@ Import a 3D scan in GLB format and build a game in your browser. AGC finds walka
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
-  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v7-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 7" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v8-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 8" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
@@ -62,7 +62,7 @@ Download [production-game.agc](https://linobr.github.io/agc/examples/production-
 4. With a valid start and an empty gameplay list, select 1–5 **Gems on route** and choose **Create starter game**. AGC searches for a route, turns corners where needed and simulates the round trip.
 5. Follow the directions to each gem and back to the goal. Press **Esc** to edit. **Undo starter game** removes the generated objects before your first gameplay edit or reload.
 
-If AGC cannot verify a route, move the start or [place objects manually](#build-without-prompts). When switching scans, **Start fresh** removes existing gameplay, **Keep objects and rules** carries it over and **Cancel** keeps your current scene.
+If AGC cannot verify a route, move the start or [place objects manually](#build-without-prompts). When replacing a scan with test boxes or gameplay, **Start fresh** resets the scene. **Keep objects and rules** retains their positions, lighting and walk settings. **Cancel** keeps your current scene.
 
 <a id="ein-spiel-beschreiben"></a>
 
@@ -86,12 +86,14 @@ Start with **Try example → Prompt**. Review and apply each change before enter
 | --- | --- |
 | “Turn this scan into a treasure hunt with two stars and a guard.” | Two stars, a return goal and a stationary guard replace the example game. |
 | “Add a chaser.” | The original guard and both stars stay in place. |
-| “Make only the second enemy faster.” | Only the chaser speeds up. |
+| “Make only the second enemy faster.” | Only the chaser speeds up. “Faster” and “slower” adjust its current speed within 0.1–4 m/s. |
 | “Add a treasure chest.” | AGC extends the route if it can place another pickup safely. |
 | “Once I pick up the first star, turn off the guard.” | The star gains a rule. Collecting it disables the guard for that run. |
+| “Add a checkpoint at Star 2.” | Look for a blue flag at the named star. Try “Add a checkpoint” for automatic placement. |
+| “Turn this into a timed race.” | The default is 60 seconds. “Make it a 45-second race” changes the limit. “Remove the timer” restores Classic. |
 | “Make it nighttime.” | Preview moonlight, then try “Switch to daylight” to change it back. |
 
-**Names and order matter.** “Enemy 2” refers to an enemy named “Enemy 2” or “Gegner 2”. “The second enemy” means the second one in the current list. After a deletion these can point to different enemies. The same distinction applies to pickup rules. If a reference matches more than one object, use **Gameplay** to select the right one.
+**Names and order matter.** “Star 2” uses the visible name. “The second star” uses the current list order. These can differ after a deletion. The same applies to “Enemy 2” and “the second enemy”. Use **Gameplay** to resolve ambiguous names.
 
 For groups, give each a count or article, as in “Add a guard and two chasers.” Use **Gameplay** for precise positions such as the middle of a bridge. Separate unrelated requests like adding a coin and changing a patrol’s speed. If any part of a group fails, the current scene stays intact.
 
@@ -103,7 +105,7 @@ For groups, give each a count or article, as in “Add a guard and two chasers.�
 2. Choose **Star switch** or type “When I collect the star, disable the guard.” Apply the change. You can inspect the rule by selecting the star in **Gameplay**.
 3. Optionally select **Night** and apply the lighting change. Start **Game Test**. Cross the bridge, collect all three items and return to the start. The guard disappears when you pick up the star.
 
-If an enemy catches you, you return to the start and keep your collected items. If you land inside the goal, step outside and back in to finish. Restarting resets the entire run.
+Walk onto a blue checkpoint flag to save a safe return point. If you fall or get caught, you return there with your progress and the clock keeps running. Before the first checkpoint, a catch sends you back to the start with your items. If you land inside the goal, step outside and back in to finish. Restarting clears all progress.
 
 <a id="selbst-gestalten"></a>
 
@@ -133,7 +135,7 @@ Triggers also support **Player leaves zone**. Collectibles use **Collectible col
 | Walk or Game Test | Esc or Back to Editor | Return to editing |
 | Physics Test | Click and drag a dynamic object | Move the body and release it to let it fall |
 
-Choose **Classic** or a 30, 60 or 120 second time trial under **Play mode**. You can switch modes in an exported game with **Change mode** from the pause or results screen. The timer pauses when you switch tabs or open a dialog. Select **Sound off** to enable sound effects for the current session.
+**Play mode** sets the default for the project and exported game. Choose **Classic** or a 30, 60 or 120 second time trial. Local prompts also accept whole seconds from 10 to 600. In an exported game, **Change mode** on the pause or results screen affects only the current session. The timer pauses when you switch tabs or open a dialog. Select **Sound off** to enable sound effects for this session.
 
 During play, the direction arrow points toward the next waypoint even when the camera cannot see it. The distance is horizontal. Rule messages and directions appear separately. Return to the editor before making gameplay changes.
 
@@ -151,7 +153,7 @@ During play, the direction arrow points toward the next waypoint even when the c
 
 Choose **Open Project**, select the `.agc` file and use **Choose original GLB** when prompted. Keep the original filename and byte size. On HTTPS or localhost, AGC also checks a saved SHA-256 digest when one is present. A failed validation leaves your current scene intact.
 
-Projects store applied changes only. Runtime progress, collected items and wins reset when you start a game. AGC saves moonlight and special collectible shapes in **v7**, routes and enemies in **v6**, and other projects in **v5**. It migrates versions 1–4 on open. See the [project format](AGC_PROJECT_FORMAT.md).
+AGC opens [project versions 1–8](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
 
 <details>
 <summary>Recover an edit or a download</summary>
@@ -194,9 +196,11 @@ AGC’s built-in **Commands** mode understands short English and German requests
 3. In the local editor, choose **Set up OpenAI** or **AI**. Paste your [OpenAI project key](https://platform.openai.com/api-keys) or choose **Import .txt** and select a small text file containing only the key. Store the key file outside your project folder.
 4. For a first test, check **Limit this session to one OpenAI request** and select **Use OpenAI**. Importing a key does not send a paid test. The first successful OpenAI preview verifies the connection.
 5. Choose **Try example → Prompt** or reopen your saved project. **Preview locally** keeps the prompt on this device. Only **Preview with OpenAI** sends the prompt to [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Some precise edits always run locally.
-6. Choose **OpenAI → Disconnect** to end the session. Reloading requires entering the key again.
+6. Choose **OpenAI → Disconnect** to end the session. You can still apply or discard a completed preview. Reloading requires entering the key again.
 
 #### Costs and limits
+
+AGC checks concrete commands locally before sending a request, including placement and object limits. If this check fails, it uses no API credits or request allowance. Timer and checkpoint commands run locally.
 
 OpenAI previews can consume [API credits](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) even if you discard the result. API usage is billed separately from ChatGPT subscriptions. The counter shows how many requests you started in this tab. A failed or canceled attempt uses the one-request allowance, and AGC does not retry automatically. Local commands stay available.
 

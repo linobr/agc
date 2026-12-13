@@ -1,9 +1,17 @@
-# AGC project format, versions 5–7
+# AGC project format, versions 5–8
 
 `.agc` files are UTF-8 JSON with `format: "agc-project"` and an integer `version`.
-The editor reads versions 1–7. Version 7 requires at least one non-default collectible shape or the
-`moonlight` lighting setting. Otherwise scenes with enemies or routes use version 6.
-All other scenes save as version 5. Older editors need a compatible project version.
+The editor reads versions 1–8. It saves the first matching version in this table.
+
+| Version | Required feature |
+| --- | --- |
+| 8 | At least one checkpoint or a top-level `timeLimit` |
+| 7 | A non-default collectible shape or `moonlight` lighting |
+| 6 | An enemy or a route |
+| 5 | All other projects |
+
+Later versions support earlier features. Files declaring v6, v7 or v8 must use
+at least one feature introduced in that version.
 
 Versions 1–4 migrate to v5 in memory. Version 1 receives
 the walk defaults below. Versions 1 and 2 receive an empty gameplay array. Versions 1–3
@@ -18,7 +26,8 @@ and one model/scan.
 | Field | Meaning |
 | --- | --- |
 | `gameplay[]` | Up to 100 declarative gameplay objects, separate from physical scene objects |
-| `route[]` | Optional in v6 and v7. An ordered list of 2–128 player foot positions in world coordinates |
+| `route[]` | Optional in v6–v8. An ordered list of 2–128 player foot positions in world coordinates |
+| `timeLimit` | Optional in v8. Integer seconds from 10 through 600. Omit for Classic. |
 | `objects[]` | Ordered scene objects, including the scan and test primitives |
 | `objects[].id`, `name`, `kind` | Unique string ID, display name, `model` or `primitive` |
 | `objects[].transform` | Edited position, rotation and scale |
@@ -71,7 +80,7 @@ A minimal empty project:
 
 ## Walk state, validation and migration
 
-Versions 2–6 require the complete `walk` object. Invalid numeric types, missing
+Versions 2–8 require the complete `walk` object. Invalid numeric types, missing
 fields, out-of-range values or malformed spawn vectors are rejected before the
 current scene is replaced. Coordinates must be finite and each component within
 ±1,000,000. Manual mode requires a non-null position. Extra walk fields are ignored
@@ -85,8 +94,8 @@ world coordinates exactly and revalidates them against the current scan. A
 geometrically invalid manual spawn does not reject the whole project: the editor
 opens, shows the reason and prevents Walk Test until the position is corrected
 or **Auto Spawn / Reset** is used. Transforming the scan does not move a manual
-world-space spawn with it. Importing a different scan resets the spawn to auto
-while retaining the current thresholds.
+world-space spawn with it. Replacing a scan resets the spawn to auto.
+**Keep objects and rules** retains walk thresholds. A fresh scene uses the defaults.
 
 Version 1 had no persistent walk settings. Migration adds slope 40°, step height
 0.2 m, minimum region area 0.1 m², auto spawn and null coordinates before analysis.
@@ -99,10 +108,10 @@ performance measurements and debug visibility are derived/session data and are
 not stored. Opening a project recalculates these, so no large mesh payloads or
 private scan data are introduced into `.agc`.
 
-## Gameplay definitions (v3–v7)
+## Gameplay definitions (v3–v8)
 
-`gameplay` is required in v3–v7 and is an array of at most 100 objects. Versions 1 and 2
-receive `gameplay: []`. The editor checks for v6 features before that migration.
+`gameplay` is required in v3–v8 and is an array of at most 100 objects. Versions 1 and 2
+receive `gameplay: []`. The editor checks feature versions before that migration.
 IDs must be non-empty strings of at most 100 characters and unique across both
 scene `objects` and `gameplay`. All gameplay object, rule and action field sets
 are strict: unknown fields such as `code`, `script`, `collected`, `elapsed` or
@@ -111,12 +120,12 @@ are strict: unknown fields such as `code`, `script`, `collected`, `elapsed` or
 | Field | Definition |
 | --- | --- |
 | `id`, `name` | ID as above; non-blank display name, at most 100 characters |
-| `type` | `trigger`, `goal`, `collectible` or (v6 or v7) `enemy` |
+| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v8) or `checkpoint` (v8) |
 | `position` | Center in world coordinates `[x,y,z]`, finite numbers within ±1,000,000 |
 | `size` | Full axis-aligned extents `[x,y,z]`, each finite and within 0.1–100 |
 | `enabled` | Boolean authored initial activation, restored on every restart |
-| `rules` | Required array of at most eight ordered rules. Empty for goals and enemies |
-| `shape` | Optional on collectibles in v7 only. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
+| `rules` | Required array of at most eight ordered rules. Empty for goals, enemies and checkpoints |
+| `shape` | Optional on collectibles in v7–v8. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
 | `requireAll` | Required boolean for goals only; other object types must omit it |
 
 Each rule contains exactly `event` and `action`. Trigger events are `enter` and
@@ -155,8 +164,8 @@ Example entry:
 Runtime contact state, collected IDs, enabled overrides, completed objectives,
 elapsed time and win state never enter the file. Saving during a test serializes
 the original definitions. Opening always enters the editor with authored initial
-visibility. Restart, manual respawn and automatic fall respawn reset the whole
-run. Initially disabled items still count toward an all-collectibles goal.
+visibility. Restart and manual respawn reset the entire run.
+Initially disabled items still count toward an all-collectibles goal.
 
 Contact events are gathered once per fixed step before actions are applied.
 Actions never dispatch another event. Thus even cyclic ID references cannot
@@ -166,7 +175,36 @@ so the last collectible may unlock an already occupied goal. A finish action
 stops further actions and freezes the run. Strings are rendered with text APIs,
 never HTML interpretation.
 
-## Enemies and routes in versions 6 and 7
+## Checkpoints and time limits in version 8
+
+A checkpoint has the same fields as a trigger, with `type: "checkpoint"` and
+`rules: []`. Triggers and collectibles can activate or deactivate it by ID.
+
+```json
+{
+  "id": "checkpoint-1",
+  "name": "Bridge",
+  "type": "checkpoint",
+  "position": [2, 1, 0],
+  "size": [1, 2, 1],
+  "enabled": true,
+  "rules": []
+}
+```
+
+On grounded contact with an enabled blue flag, AGC validates and remembers
+the player's foot position for this run. A fall or catch returns the player to
+the last safe checkpoint. Progress is preserved and the clock keeps running.
+Before the first checkpoint, a fall resets the run and a catch returns the
+player to the start with progress intact. Restart clears the saved position.
+The project stores the flag definition only.
+
+The editor's **Play mode** sets the default for the project and exported game.
+For a 45-second race, set `"timeLimit": 45` at the project root. Classic omits
+the field. Zero, `null`, fractions and numeric strings are invalid.
+**Change mode** in the exported player affects only that session.
+
+## Enemies and routes in versions 6–8
 
 A v6 file must contain at least one enemy or a route. Versions 1–5 reject both
 features to prevent loading a different game by dropping data during migration.
@@ -238,8 +276,8 @@ file to reopen a project. For scans up to 16 MiB the editor keeps the original
 bytes in memory for embedding in the playable HTML. For larger scans it retains
 the original File for a ZIP containing index.html and scan.glb. The exported
 player requires the user to select scan.glb and checks its size and SHA-256.
-The editable project retains its original filename. The player chooses Classic
-or a timed game at launch. Sound preference and time limits are runtime state.
+The editable project retains its original filename. The exported player starts
+with the project’s default play mode. Sound preference stays local to the session.
 
 SHA-256 uses browser Web Crypto when available (HTTPS/localhost). Without it,
 `sha256` is null and only filename/size can be checked; the opening UI discloses
@@ -286,7 +324,7 @@ The v4 baseline recipe (migrated to the expanded v5 schema below):
 - `offset` is a finite three-number translation in scan-root coordinates, applied after filtering.
   Auto Clean derives it from the active root pose to center world X/Z and place the lower bound on world Y=0.
   The root's editable transform and transform-reset baseline remain independent.
-- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7), `exposure`
+- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v8), `exposure`
   (finite number 0.2–3), and `background` (`light`, `dark`). Original lighting means the previous editor rig.
 
 No triangle lists, textures, geometry buffers or local paths are saved. Opening verifies the
@@ -300,7 +338,7 @@ budget is separate from the unchanged 100,000-triangle walk budget.
 
 ## Version 5: optimization, sequential crops and collision proxies
 
-Every v5, v6 and v7 model requires the following complete `cleanup` object (algorithm 1 continues to
+Every v5–v8 model requires the following complete `cleanup` object (algorithm 1 continues to
 identify the existing Auto Clean/filter semantics; new fields extend that recipe):
 
 ```json

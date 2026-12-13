@@ -72,3 +72,33 @@ test('self-disabling triggers cannot unlock a dormant loop on leave', () => {
   expect(play([normal, loop], [1, 0, 2]).won).toBe(true);
   expect(readiness(normal, loop).blockers).toEqual([]);
 });
+
+test('mutually exclusive required pickups block export unless both can be collected or bypassed', () => {
+  const red = object('Red', 2, [write('Blue', 'deactivate')]);
+  const blue = object('Blue', 5, [write('Red', 'deactivate')]);
+  for (const steps of [[2, 5, 0], [5, 2, 0]]) {
+    const attempt = play([red, blue, goal], steps);
+    expect(attempt.collected.size).toBe(1);
+    expect(attempt.won).toBe(false);
+  }
+  expect(readiness(red, blue, goal).blockers).toEqual([expect.stringMatching(/Red.*Blue.*cannot be collected together/)]);
+  const restore = object('Reset', 3, [write('Blue', 'activate', 'enter')], 'trigger');
+  expect(readiness(red, blue, goal, { ...restore, enabled: false }).blockers).toHaveLength(1);
+  expect(readiness(red, blue, goal, restore).blockers).toEqual([]);
+  expect(play([red, blue, goal, restore], [2, 3, 5, 0]).won).toBe(true);
+  expect(readiness(red, blue, goal, { ...goal, id: 'Other', requireAll: false }).blockers).toEqual([]);
+  expect(readiness(red, blue, goal, object('Finish', 4, [finish('enter')], 'trigger')).blockers).toEqual([]);
+  const overlap = { ...blue, position: [3, 1, 0] };
+  expect(readiness(red, overlap, goal).blockers).toEqual([]);
+  expect(play([red, overlap, goal], [2.5, 0]).won).toBe(true);
+});
+
+test('a permanent pickup cycle differs from an achievable collection order', () => {
+  const a = object('A', 2, [write('B', 'deactivate')]);
+  const b = object('B', 4, [write('C', 'deactivate')]);
+  const c = object('C', 6, [write('A', 'deactivate')]);
+  expect(readiness(a, b, c, goal).blockers).toHaveLength(1);
+  c.rules.push(write('A'));
+  expect(readiness(a, b, c, goal).blockers).toEqual([]);
+  expect(play([a, b, c, goal], [6, 4, 2, 0]).won).toBe(true);
+});

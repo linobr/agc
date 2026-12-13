@@ -22,7 +22,7 @@
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="Status des GitHub-Pages-Workflows" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Entwicklungsstand: MVP" />
-  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v7-56e4cf?labelColor=101827" alt="GLB und AGC-Projekt bis v7" />
+  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v8-56e4cf?labelColor=101827" alt="GLB und AGC-Projekt bis v8" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Lokale Entwicklung mit Node.js ab Version 22" />
 </p>
 
@@ -136,7 +136,7 @@ Datenbasis: [Messprotokoll](AGC_PROGRESS.md) · [Werte und Parameter als JSON](d
 3. Wähle unter **Gems on route** die Anzahl der Kristalle und klicke auf **Create starter game**. AGC sucht einen Weg, der bei Bedarf abbiegt, und simuliert Hin- und Rückweg mit der Spielfigur.
 4. Folge den Richtungshinweisen zu den Kristallen und zurück zum grünen Ziel. **Esc** öffnet den Editor. Dort kannst du die Objekte bearbeiten oder sie vor der ersten Änderung mit **Undo starter game** entfernen.
 
-Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste voraus. Findet AGC keinen geeigneten Weg, kannst du den Startpunkt verschieben oder die Objekte selbst setzen. Beim Wechsel eines Scans mit Spielobjekten entscheidest du zwischen **Start fresh** und **Keep objects and rules**. **Cancel** behält die bisherige Szene.
+Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste voraus. Findet AGC keinen geeigneten Weg, kannst du den Startpunkt verschieben oder die Objekte selbst setzen. Wechselst du den Scan mit Testboxen oder Spielobjekten, setzt **Start fresh** die Szene zurück. **Keep objects and rules** übernimmt auch Positionen, Beleuchtung und die Einstellungen unter **Walk**. **Cancel** behält die bisherige Szene.
 
 ### Ein Spiel beschreiben
 
@@ -151,12 +151,21 @@ Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste vora
 
 1. «Erstelle ein Spiel mit zwei Sternen und einer Wache.» Prüfe die neue Route, bevor du das bisherige Spiel ersetzt.
 2. «Füge einen Verfolger hinzu.»
-3. «Mach nur den zweiten Gegner schneller.» Die Wache und die Sterne bleiben erhalten.
+3. «Mach nur den zweiten Gegner schneller.» Nur der Verfolger beschleunigt. «Faster» und «slower» ändern das aktuelle Tempo im Bereich von 0,1 bis 4 m/s.
 4. «Füge eine Schatztruhe hinzu.» AGC erweitert eine passende Route, sofern ein weiterer sicherer Weg möglich ist. Wähle für andere Positionen die manuelle Bearbeitung.
 
 Mit «Verwandle die Umgebung in eine Nachtlandschaft» oder **Night** kannst du die Beleuchtung vor der Übernahme testen. «Mach es Tag» setzt sie auf Tageslicht zurück. Alle vier Schritte sowie Beleuchtungsänderungen sind auch ohne OpenAI möglich.
 
-«Gegner 2» bezeichnet das Objekt mit dem sichtbaren Namen «Enemy 2» oder «Gegner 2». «Der zweite Gegner» meint die zweite Figur in der aktuellen Liste. Nach einer Löschung können das unterschiedliche Figuren sein. Wenn die Zuordnung fehlt oder mehrdeutig ist, wähle das Objekt unter **Gameplay**. Dort legst du auch Positionen wie «auf der Brücke» von Hand fest.
+«Star 2» bezeichnet den sichtbaren Namen, «the second star» den zweiten Stern in der aktuellen Liste. Nach einer Löschung können das unterschiedliche Sterne sein. Dasselbe gilt für «Gegner 2» und «der zweite Gegner». Bei mehrdeutigen Namen wähle das Objekt unter **Gameplay**.
+
+Auch diese englischen Befehle funktionieren lokal.
+
+| Befehl | Ergebnis |
+| --- | --- |
+| «Add a checkpoint» oder «Add a checkpoint at Star 2» | AGC platziert eine blaue Flagge automatisch oder beim Stern mit dem Namen «Star 2». |
+| «Turn this into a timed race» | Das Spiel erhält ein Zeitlimit von 60 Sekunden. |
+| «Make it a 45-second race» | Das Limit wechselt auf 45 Sekunden. Möglich sind 10–600 ganze Sekunden. |
+| «Remove the timer» | Das Spiel wechselt zurück zu **Classic**. |
 
 Das gilt auch für Sammelregeln. «Wenn ich die 1. Münze einsammle, deaktiviere den 2. Gegner» verwendet die Reihenfolge. «Deaktiviere Gegner 2, wenn ich die Münze einsammle» verwendet den Namen des Gegners.
 
@@ -172,7 +181,9 @@ Bei einer offenen Spielidee wie «Eine spannende Schatzsuche für meine Freunde�
 2. Wähle **Star switch** oder schreibe «Wenn ich den Stern einsammle, deaktiviere die Wache.» Nach der Übernahme steht die neue Regel beim Stern unter **Gameplay**. Bei mehreren Sternen oder Wachen nenne ihre Reihenfolge, etwa «den zweiten Stern» oder «die erste Wache».
 3. Mit **Night** kannst du eine Nachtvariante übernehmen. Starte **Game Test**, gehe mit **W** über die Brücke und kehre nach allen drei Fundstücken mit **S** zurück. Beim Einsammeln des Sterns verschwindet die Wache bis zum Neustart.
 
-Über **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 120 Sekunden. Der Spieler kann diesen Modus auch im exportierten Spiel auswählen. **Sound off** schaltet auf Wunsch lokale Klangeffekte ein. Nach dem Verlassen des Spiels ist der Ton wieder aus. **Pause** oder **P** unterbricht das Spiel. Bei einem Tabwechsel oder einem offenen Dialog hält auch die Uhr an. Im exportierten Spiel führt **Change mode** im Pausenmenü oder nach dem Lauf zur Moduswahl.
+Gehe zur blauen Flagge. Bei Bodenkontakt merkt sich AGC dort deine sichere Position. Wenn du abstürzt oder gefangen wirst, kehrst du mit deinem Fortschritt dorthin zurück. Die Uhr läuft weiter. Ein Neustart löscht den Fortschritt.
+
+Unter **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 120 Sekunden als Vorgabe für Projekt und Export. **Change mode** im exportierten Spiel gilt nur für die laufende Sitzung. **Sound off** aktiviert Klangeffekte. **Pause** oder **P** unterbricht das Spiel. Bei einem Tabwechsel oder geöffneten Dialog hält auch die Uhr an.
 
 ![KI-Vorschau mit drei Kristallen und einer Patrouille auf Pine Island](artifacts/agc-prompt.png)
 
@@ -185,7 +196,9 @@ Bei einer offenen Spielidee wie «Eine spannende Schatzsuche für meine Freunde�
 3. Klicke im lokalen Editor auf **Set up OpenAI**. Füge deinen [eigenen OpenAI-Projektschlüssel](https://platform.openai.com/api-keys) ein oder wähle über **Import .txt** eine kleine Datei, die nur den Schlüssel enthält. Für einen ersten Versuch kannst du **Limit this session to one OpenAI request** einschalten. Bestätige mit **Use OpenAI**. Halte Schlüsseldateien ausserhalb des Projektordners.
 4. Wähle **Try example → Prompt** und beschreibe dein Spiel. Mit **Preview locally** bleibt die Eingabe auf dem Gerät. Ausschliesslich **Preview with OpenAI** sendet den Prompt an [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Nach dem Import ist dein Schlüssel ungeprüft. Die erste erfolgreiche OpenAI-Vorschau bestätigt die Verbindung. Vorschauen mit OpenAI können [API-Guthaben](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) kosten, auch wenn du den Vorschlag verwirfst. Die Abrechnung ist vom ChatGPT-Abo getrennt.
 5. AGC zeigt an, wie viele Anfragen du in diesem Tab gestartet hast. Bei aktivem Limit zählt auch ein abgebrochener oder fehlgeschlagener Versuch. Danach bleiben lokale Befehle verfügbar. Das Limit gilt für die aktuelle Sitzung und legt keinen Geldbetrag fest.
-6. Über **OpenAI → Disconnect** entfernst du den Schlüssel. Auch nach einem Neuladen musst du ihn neu eingeben.
+6. Über **OpenAI → Disconnect** entfernst du den Schlüssel. Eine fertige Vorschau kannst du weiterhin übernehmen oder verwerfen. Nach einem Neuladen musst du den Schlüssel neu eingeben.
+
+AGC prüft konkrete Befehle vor dem Senden kostenlos auf dem Gerät, unter anderem die Platzierung und die Objektgrenzen. Scheitert die Prüfung, bleibt dein Anfragelimit unberührt. Befehle für Zeitlimits und Kontrollpunkte bleiben lokal.
 
 Der lokale Dienst hält den Schlüssel im Arbeitsspeicher. Jeder Tab erhält eine eigene zufällige Sitzungskennung. Nach 30 Minuten ohne Anfrage löscht der Dienst die Sitzung automatisch. AGC merkt sich die Einführung und lokale Projektentwürfe pro Browseradresse. Bei belegtem Standardport startet AGC Local an einer anderen Adresse mit getrennten Einstellungen. Speichere den Schlüssel auch im Passwortmanager nur, wenn du das ausdrücklich möchtest.
 
@@ -241,7 +254,7 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 **Open Project** prüft zuerst die Einstellungen und verlangt bei Scans die ursprüngliche GLB-Datei. Dateiname und Grösse müssen passen; auf HTTPS oder localhost wird zusätzlich ein gespeicherter SHA-256-Wert geprüft, sofern vorhanden.
 
-- Projekte mit Mondlicht, Münzen, Sternen oder Schatztruhen verwenden **v7**. Ohne diese Formen speichert AGC Projekte mit Routen oder Gegnern als **v6**, alle anderen als **v5**. Versionen 1–4 werden beim Öffnen migriert.
+- AGC öffnet [Projektversionen 1–8](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Ein Kontrollpunkt oder Zeitlimit erfordert **v8**, Mondlicht oder besondere Sammelformen **v7**, eine Route oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
 - **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Scan, Prompt und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und der Original-GLB kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
 - Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
 - Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.

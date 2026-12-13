@@ -22,7 +22,16 @@ function resolve(reference, names, objects, kind) {
   const number = kind === 'enemy' && name.match(/^(?:enemy|gegner) #?([1-9]\d*)$/)?.[1];
   const index = ordinal(word);
   const label = number ? 'any' : names.get(index ? rest.join(' ') : name);
-  if (!label) throw new Error(help);
+  // "Star 2" is a displayed label, "the second star" is a position within
+  // the matching shape. Never fall back to another object after a rename.
+  if (!label) {
+    const literal = name.replace(/^["“](.+)["”]$/, '$1').replace(/ #(?=\d)/, ' ');
+    const named = objects.filter(o => o.type === kind &&
+      o.name.trim().toLowerCase().replace(/\s+/g, ' ').replace(/ #(?=\d)/, ' ') === literal);
+    if (named.length > 1) throw new Error('Several matches. Give each object a unique name in Gameplay.');
+    if (named.length === 1) return named[0];
+    throw new Error(help);
+  }
   const matches = number ? objects.filter(o => matchesEnemyNumber(o, number)) : objects.filter(o => o.type === kind &&
     (label === 'any' || label === (kind === 'enemy' ? o.behavior : o.shape ?? 'gem')));
   if (!index && matches.length > 1)
@@ -31,6 +40,8 @@ function resolve(reference, names, objects, kind) {
   if (!object) throw new Error('No matching ' + kind + '. Check the items in Gameplay.');
   return object;
 }
+
+export const resolvePickup = (reference, objects) => resolve(reference, shapes, objects, 'collectible');
 
 // Catch conditions in either order before an object noun can trigger creation.
 // Unsupported rules stay local and receive help rather than a replacement plan.
@@ -83,7 +94,7 @@ export function canUseStarSwitch(definitions) {
 export function pickupRule(text, { definitions, route }) {
   const { pickup, target, activate } = parseRule(text);
   const objects = structuredClone(definitions);
-  const item = resolve(pickup, shapes, objects, 'collectible');
+  const item = resolvePickup(pickup, objects);
   const enemy = resolve(target, roles, objects, 'enemy');
   const problem = ruleProblem(item, enemy, activate);
   if (problem) throw new Error(problem);

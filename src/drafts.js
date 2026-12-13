@@ -108,6 +108,15 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
       ? restored.key : newDownloadKey();
     markSaved(restored);
   }
+  function beginEditedScene() {
+    // A new scan with retained objects needs its own download backup.
+    // Keep those objects recoverable as unsaved work, even before the next edit.
+    downloadKey = newDownloadKey();
+    backup = null;
+    baseline = last = null;
+    check();
+    render();
+  }
   function markSaved(restored = null, download = null) {
     clearTimeout(timer);
     backup = download;
@@ -298,5 +307,5 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
   });
   status();
   render();
-  return { schedule, beginScene, exported, check, isCurrent, confirmReplacement, fingerprint: () => signature(read()) };
+  return { schedule, beginScene, beginEditedScene, exported, check, isCurrent, confirmReplacement, fingerprint: () => signature(read()) };
 }

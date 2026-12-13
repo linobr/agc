@@ -104,6 +104,32 @@ test('capture keeps progress, gives grace, avoids a free win at spawn and then a
   expect(game.tick(point(2, -2), 1 / 120, walk)).toBe('caught');
 });
 
+test('a finish trigger at respawn requires a genuine return while ordinary triggers still work', () => {
+  const walk = room();
+  const enemy = createEnemy([2, 0.6, -2], 'guard');
+  const exit = { ...gem, type: 'trigger', id: 'exit', position: goal.position, enabled: false, rules: [
+    { event: 'enter', action: { type: 'deactivate', targetId: 'exit' } },
+    { event: 'enter', action: { type: 'finishGame' } },
+  ] };
+  const key = { ...gem, rules: [{ event: 'collected', action: { type: 'activate', targetId: 'exit' } }] };
+  const hint = { ...exit, enabled: true, id: 'hint', rules: [
+    { event: 'enter', action: { type: 'showMessage', text: 'Welcome' } },
+  ] };
+  const game = new GameSession([key, exit, hint, enemy]);
+  game.tick(walk.spawn);
+  game.tick(point(0, -2));
+  expect(game.tick(point(2, -2), 1 / 120, walk)).toBe('caught');
+  game.tick(walk.spawn, 1, walk);
+  expect(game.won).toBe(false);
+  expect(game.ruleMessage).toBe('Welcome');
+  game.tick(walk.spawn, 1.1, walk);
+  expect(game.message).toContain('step back in');
+  expect(game.won).toBe(false);
+  game.tick(point(0, -1.5));
+  game.tick(walk.spawn);
+  expect(game.finishedBy).toBe('exit');
+});
+
 test('an enemy at spawn cannot cause a respawn loop, and activation rules still work', () => {
   const enemy = { ...createEnemy([0, 0.6, 0], 'guard'), enabled: false };
   const activate = { ...gem, rules: [{ event: 'collected', action: { type: 'activate', targetId: enemy.id } }] };

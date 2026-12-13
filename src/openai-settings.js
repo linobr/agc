@@ -21,6 +21,10 @@ export function initOpenAiSettings(onChange) {
   const limit = $('aiSingle');
   let token = null, generation = 0, verified = false, expiry, single = false, attempts = 0;
   const limited = () => single && attempts > 0;
+  // A failed request still counts. Never suggest a second attempt in a
+  // session that can now only preview commands locally.
+  const retry = (cause, advice) => cause + ' ' + (limited() ? 'Reconnect in AI settings for another OpenAI request.' : advice);
+  const timeoutMessage = () => retry('OpenAI timed out.', 'Try a shorter prompt.');
   function usage() {
     if (limited()) return 'One-request limit reached. Use local previews or reconnect in AI settings.';
     if (single) return 'One OpenAI request available in this session.';
@@ -184,7 +188,7 @@ export function initOpenAiSettings(onChange) {
       renewExpiry();
       res = await post({ token: id, prompt }, signal);
       data = await res.json();
-    } catch { throw new Error('Local AI service unavailable. Check your connection and try again.'); }
+    } catch { throw new Error(retry('Local AI service unavailable.', 'Check your connection and try again.')); }
     if (signal.aborted || token !== id) throw new Error('Preview cancelled.');
     if (res.ok && data?.plan) {
       verified = true;
@@ -210,9 +214,9 @@ export function initOpenAiSettings(onChange) {
     if (res.status === 422) throw new Error(unsupported);
     if (res.status === 403) throw new Error('Check API key permissions and GPT-6 Luna access in your OpenAI project.');
     if (res.status === 429) throw new Error(data?.error === 'quota'
-      ? 'Check your OpenAI API credits and spending limit.' : 'OpenAI is busy. Wait and try again.');
-    if (res.status === 504) throw new Error('OpenAI timed out. Try a shorter prompt.');
-    throw new Error('OpenAI is unavailable. Retry or disconnect in AI settings to use local commands.');
+      ? 'Check your OpenAI API credits and spending limit.' : retry('OpenAI is busy.', 'Wait and try again.'));
+    if (res.status === 504) throw new Error(timeoutMessage());
+    throw new Error(retry('OpenAI is unavailable.', 'Try again later or preview locally.'));
   }
-  return { get active() { return !!token; }, get limited() { return !!token && limited(); }, usage, plan };
+  return { get active() { return !!token; }, get limited() { return !!token && limited(); }, usage, plan, timeoutMessage };
 }

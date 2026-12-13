@@ -1,7 +1,7 @@
 import { advanceEnemy, enemyState, enemyTouches, ENEMY_SIZE } from './enemies.js';
 
 // Deliberately finite vocabulary. Actions change state but never emit events.
-export const GAME_TYPES = ['trigger', 'goal', 'collectible', 'enemy'];
+export const GAME_TYPES = ['trigger', 'goal', 'collectible', 'enemy', 'checkpoint'];
 export const COLLECTIBLE_SHAPES = Object.freeze({ coin: 'Coin', star: 'Star', chest: 'Treasure chest' });
 export const ACTION_TYPES = ['showMessage', 'activate', 'deactivate', 'completeObjective', 'finishGame'];
 export const GAME_LIMITS = { objects: 100, enemies: 8, rules: 8, name: 100, message: 500, objective: 100 };
@@ -28,6 +28,7 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
     if (o.type === 'collectible' && Object.hasOwn(o, 'shape'))
       check(typeof o.shape === 'string' && Object.hasOwn(COLLECTIBLE_SHAPES, o.shape), 'collectible shape');
     if (o.type === 'goal') { check(typeof o.requireAll === 'boolean', 'goal requireAll flag'); check(o.rules.length === 0, 'goals use the built-in win condition'); }
+    if (o.type === 'checkpoint') check(!o.rules.length, 'checkpoints use built-in respawn behavior');
     if (o.type === 'enemy') {
       check(o.rules.length === 0, 'enemies cannot have rules');
       check(ENEMY_SIZE.every((n, i) => o.size[i] === n), 'enemy size must be 0.7 × 1.2 × 0.7 m');
@@ -65,6 +66,8 @@ export class GameSession {
     this.total = this.definitions.filter(o => o.type === 'collectible').length;
     this.enemies = new Map(this.definitions.filter(o => o.type === 'enemy').map(o => [o.id, enemyState(o)]));
     this.grace = 0; this.respawnPoint = null;
+    this.checkpoint = null; this.checkpointId = null; this.fell = false;
+    this.unsafeFoot = null;
     this.spawnGoals = new Set(); this.mustReenter = false;
     this.ruleMessage = ''; this.goalLocked = false;
     this.won = false; this.finishedBy = null; this.elapsed = 0; this.started = this.clock();
@@ -82,6 +85,8 @@ export class GameSession {
   }
   get showingGoalHint() { return this.goalLocked && !this.grace && !this.won && !this.mustReenter; }
   get message() {
+    if (this.grace && !this.won && this.checkpoint)
+      return (this.fell ? 'You fell!' : 'Caught!') + ' Back at the checkpoint. Progress kept.';
     if (this.grace && !this.won) return 'Caught! Back at the start. Progress kept.';
     if (this.mustReenter && !this.won) return 'Leave the goal and step back in to finish.';
     if (this.showingGoalHint) return `Collect all items first (${this.collected.size}/${this.total}).`;
@@ -97,13 +102,27 @@ export class GameSession {
       case 'finishGame': this.finish(sourceId); break;
     }
   }
-  tick(position, dt = 1 / 120, walkData = null) {
+  returnToSpawn(spawn, fell = false) {
+    this.fell = fell;
+    this.respawnPoint = { x: spawn.x, z: spawn.z };
+    this.grace = 2;
+    this.ruleMessage = '';
+    this.inside.clear();
+    // A return goal can also be a trigger with a Finish game rule.
+    this.spawnGoals.clear();
+    for (const o of this.definitions) {
+      const finishOnEnter = o.type === 'trigger' && o.rules.some(rule =>
+        rule.event === 'enter' && rule.action.type === 'finishGame');
+      if ((o.type === 'goal' || finishOnEnter) && touching(o, spawn)) this.spawnGoals.add(o.id);
+    }
+  }
+  tick(position, dt = 1 / 120, walkData = null, grounded = true) {
     if (this.won || this.paused) return;
     this.goalLocked = false; this.mustReenter = false;
     this.elapsed = this.time();
+    dt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 10)) : 0;
+    this.grace = Math.max(0, this.grace - dt);
     if (this.enemies.size) {
-      dt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 10)) : 0;
-      this.grace = Math.max(0, this.grace - dt);
       let contact = false;
       for (const o of this.definitions) if (o.type === 'enemy' && this.enabled.get(o.id)) {
         const state = this.enemies.get(o.id);
@@ -115,14 +134,7 @@ export class GameSession {
       if (this.respawnPoint && !contact && Math.hypot(position.x - this.respawnPoint.x, position.z - this.respawnPoint.z) > 0.65)
         this.respawnPoint = null;
       if (contact && !this.grace && !this.respawnPoint) {
-        const spawn = walkData?.spawn || position;
-        this.respawnPoint = { x: spawn.x, z: spawn.z };
-        this.grace = 2;
-        this.ruleMessage = '';
-        this.inside.clear();
-        // Respawning at a return goal must not award a win for being caught.
-        this.spawnGoals.clear();
-        for (const o of this.definitions) if (o.type === 'goal' && touching(o, spawn)) this.spawnGoals.add(o.id);
+        this.returnToSpawn(this.checkpoint || walkData?.spawn || position);
         return 'caught';
       }
     }
@@ -131,13 +143,32 @@ export class GameSession {
     for (const o of this.definitions) {
       if (o.type === 'enemy') continue;
       const inside = touching(o,position), wasInside = this.inside.get(o.id) || false;
+      if (o.type === 'checkpoint') {
+        // Store the player's actual supported foot position. Never teleport
+        // to an authored marker that might be in a wall or over a void.
+        const touchingGround = inside && grounded && active.get(o.id);
+        if (touchingGround && !wasInside && this.checkpointId !== o.id) {
+          // Recheck when moving from an unsafe edge onto solid ground.
+          if (this.unsafeFoot?.equals(position)) continue;
+          if (!walkData?.validateSpawn?.(position).valid) {
+            this.unsafeFoot = position.clone();
+            continue;
+          }
+          this.checkpoint = position.clone();
+          this.checkpointId = o.id;
+        }
+        this.inside.set(o.id, touchingGround);
+        continue;
+      }
       this.inside.set(o.id,inside);
       if (!inside) this.spawnGoals.delete(o.id);
       if (!active.get(o.id)) continue;
       if (o.type === 'collectible' && inside && !this.collected.has(o.id)) {
         this.collected.add(o.id); this.enabled.set(o.id,false); events.push([o,'collected']);
       } else if (o.type === 'trigger') {
-        if (inside && !wasInside) events.push([o,'enter']);
+        // Defer the whole entry event, including any one-shot activation rules.
+        if (inside && this.spawnGoals.has(o.id)) this.mustReenter = true;
+        else if (inside && !wasInside) events.push([o,'enter']);
         if (!inside && wasInside) events.push([o,'leave']);
       }
     }
@@ -165,7 +196,8 @@ export function pickupHint(object, count = 0, total = 1) {
 // A compass for a single pickup and its return goal. Derive the direction from
 // live coordinates so moving the player or reopening an export cannot stale it.
 export function simpleGameHint(session, player) {
-  if (session.won || session.definitions.length - session.enemies.size !== 2 || session.total !== 1) return '';
+  if (session.won || session.total !== 1 ||
+      session.definitions.filter(o => o.type !== 'enemy' && o.type !== 'checkpoint').length !== 2) return '';
   const goal = session.definitions.find(o => o.type === 'goal');
   if (!goal?.requireAll || !session.enabled.get(goal.id)) return '';
   const returning = session.collected.size > 0;

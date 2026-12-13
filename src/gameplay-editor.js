@@ -1,21 +1,22 @@
 import * as THREE from 'three';
 import { ACTION_TYPES, COLLECTIBLE_SHAPES, GAME_TYPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy } from './enemies.js';
-import { nextEnemyName } from './prompt-intent.js';
+import { availableName, nextEnemyName } from './prompt-intent.js';
 import { makeEnemyModel } from './enemy-model.js';
 import { makeCollectibleModel } from './collectible-model.js';
 import { createStarterGame } from './starter-game.js';
+import { createCheckpoint } from './challenges.js';
 const $ = id => document.getElementById(id);
-const colors = { trigger:0x3485dd, goal:0x23a965 };
+const colors = { trigger:0x3485dd, goal:0x23a965, checkpoint:0x1872ee };
 const labels = { showMessage:'Show message', activate:'Activate object', deactivate:'Deactivate object', completeObjective:'Mark objective complete', finishGame:'Finish game' };
 const option = (value,text) => { const o=document.createElement('option'); o.value=value; o.textContent=text; return o; };
 
 export class GameplayEditor {
-  constructor(scene, { busy, select, position, walk, enemyPosition, notify, change }) {
+  constructor(scene, { busy, select, position, walk, route, enemyPosition, notify, change }) {
     this.previewGroup = new THREE.Group(); scene.add(this.previewGroup);
     this.group=new THREE.Group(); scene.add(this.group); this.definitions=[]; this.nodes=new Map(); this.selectedId=null;
     this.busy=busy; this.onSelect=select; this.position=position; this.notify=notify; this.onChange=change;
-    this.enemyPosition=enemyPosition; this.walk=walk;
+    this.enemyPosition=enemyPosition; this.walk=walk; this.route=route;
     for (const type of GAME_TYPES) $(`add${type[0].toUpperCase()+type.slice(1)}`).onclick=()=>this.add(type);
     const appearance = $('collectibleShape');
     appearance.replaceChildren(option('gem', 'Gold gem'),
@@ -58,14 +59,17 @@ export class GameplayEditor {
       if (route) base = new THREE.Vector3().fromArray(route[(route.length - 1) / 2]);
     }
     let o;
-    if (type === 'enemy') {
+    if (type === 'checkpoint') {
+      try { o = createCheckpoint({ walk: this.walk(), definitions: this.definitions, route: this.route?.() }).object; }
+      catch (error) { return this.notify(error.message); }
+    } else if (type === 'enemy') {
       const count = this.definitions.filter(o => o.type === 'enemy').length;
       if (count >= GAME_LIMITS.enemies) return this.notify('Maximum 8 enemies. Remove one before adding another.');
       const center = this.enemyPosition ? this.enemyPosition() : [base.x + 2, base.y + 0.6, base.z];
       if (!center) return this.notify('No clear position for an enemy. Check the walkable floor and move the spawn to an open area.');
       o = createEnemy(center);
       o.name = nextEnemyName(this.definitions);
-    } else o={id:THREE.MathUtils.generateUUID(),name:`${type[0].toUpperCase()+type.slice(1)} ${this.definitions.length+1}`,type,
+    } else o={id:THREE.MathUtils.generateUUID(),name:availableName(this.definitions,type[0].toUpperCase()+type.slice(1),this.definitions.length+1),type,
       position:[base.x,base.y+(type==='collectible'?.7:1),base.z],size:type==='collectible'?[.5,.5,.5]:[2,2,2],enabled:true,rules:[],
       ...(type==='goal'?{requireAll:hasCollectibles}:{})};
     this.definitions.push(o); this.createNode(o); this.select(o.id); this.onChange();
@@ -85,6 +89,16 @@ export class GameplayEditor {
     const geometry=new THREE.BoxGeometry(1,1,1);
     const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:colors[o.type],transparent:true,opacity:.18,depthWrite:false}));
     root.add(mesh,new THREE.LineSegments(new THREE.EdgesGeometry(geometry),new THREE.LineBasicMaterial({color:colors[o.type]})));
+    if (o.type === 'checkpoint') {
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(.46,.21,.045), new THREE.MeshBasicMaterial({color:colors.checkpoint}));
+      flag.position.set(.05,.33,0);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.023,.032,.95,10), new THREE.MeshStandardMaterial({ color:0xf2faff }));
+      pole.position.set(-.19,-.025,0);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(.36,.47,32), new THREE.MeshBasicMaterial({color:colors.checkpoint, side:THREE.DoubleSide}));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = -.48;
+      root.add(flag, pole, ring);
+    }
     if (o.type==='goal') {
       // Keep the walking area visible in play mode. Only the editor shows the full volume.
       const pad=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),
@@ -190,7 +204,8 @@ export class GameplayEditor {
       $('enemyAxis').disabled = o.behavior !== 'patrol';
       $('enemySpeed').disabled = $('enemyRadius').disabled = o.behavior === 'guard';
     }
-    $('gameRuleSection').hidden=o.type==='goal'||enemy; $('gameRules').replaceChildren();
+    $('checkpointHelp').hidden = o.type !== 'checkpoint';
+    $('gameRuleSection').hidden=o.type==='goal'||enemy||o.type==='checkpoint'; $('gameRules').replaceChildren();
     $('gameAddRule').disabled=o.rules.length>=8;
     o.rules.forEach((rule,i)=>{
       const row=document.createElement('div'); row.className='game-rule';
@@ -242,6 +257,13 @@ export class GameplayEditor {
         // visible in the editor and keeps its full height for collision.
         outline.scale.y=session ? pad.scale.y : 1;
         outline.position.y=session ? pad.position.y : 0;
+      }
+      if (o.type === 'checkpoint') {
+        const [volume, outline, flag, , ring] = root.children;
+        volume.visible = outline.visible = !session;
+        const color = session?.checkpointId === o.id ? 0x1fe6ad : colors.checkpoint;
+        flag.material.color.set(color);
+        ring.material.color.set(color);
       }
       root.children[0].material.opacity=!session && !o.enabled ? .06 : .18;
       const color=!session && this.selectedId===o.id ? 0xff4400 : session && o.type==='goal' && o.requireAll && session.collected.size<session.total ? 0xee9933 : colors[o.type];

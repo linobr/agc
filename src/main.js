@@ -138,6 +138,20 @@ let walkSettings = { ...DEFAULT_WALK }, spawnMode = false;
 let walkData = null, walkPlayer = null, walkSignature = '', walkView = null, walkAccumulator = 0;
 let gameSession = null, gameRespawnVersion = 0, starter = null;
 let trialSeconds = 0, trialLost = false;
+// The editor's selection is the authored default. Players may override it
+// in the offline launch menu without changing the project.
+function setTimeLimit(seconds = 0) {
+  for (const menu of [$('gameMode'), $('offlineMode')]) {
+    menu.querySelector('[data-custom]')?.remove();
+    if (seconds && ![...menu.options].some(option => Number(option.value) === seconds)) {
+      const option = new Option('Time trial · ' + seconds + ' s', String(seconds));
+      option.dataset.custom = '';
+      menu.add(option);
+    }
+    menu.value = String(seconds);
+  }
+}
+$('gameMode').onchange = () => { drafts?.schedule(); prompts?.refresh(); };
 let gameRoute = null, routeKey = '', mapFit = null;
 const preview = offlineGame ? null : islandPreview(renderer, $('islandPreview'), async () => {
   const response = await fetch(`${import.meta.env.BASE_URL}examples/pine-island.glb`, { mode: 'same-origin', redirect: 'error' });
@@ -148,6 +162,7 @@ const gameplayEditor = new GameplayEditor(scene, {
   busy: () => !!walkPlayer || testMode || !$("loadingOverlay").hidden,
   select: () => select(null, true),
   walk: () => walkData,
+  route: () => gameRoute,
   position: () => walkData?.spawn || new THREE.Vector3(0,0,0),
   enemyPosition: () => findEnemyPosition(walkData, gameplayEditor.definitions, gameRoute),
   notify,
@@ -159,7 +174,8 @@ const prompts = offlineGame ? null : initPromptEditor({
     gameplayEditor.showPreview(proposal?.presentation ? null : proposal);
   },
   busy: () => gameplayEditor.busy() || !!pendingProject,
-  read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, route: gameRoute, starter, presentation }),
+  read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, route: gameRoute, starter, presentation,
+    timeLimit: Number($('gameMode').value) }),
   write: state => {
     if (state.presentation) {
       applyPresentation(state.presentation);
@@ -167,6 +183,7 @@ const prompts = offlineGame ? null : initPromptEditor({
       return;
     }
     setSpawnMode(false);
+    if (state.timeLimit !== undefined) setTimeLimit(state.timeLimit);
     starter = state.starter || null;
     gameplayEditor.load(state.definitions);
     setGameRoute(state.route);
@@ -182,7 +199,7 @@ const scanEditor = new ScanEditor(scene, {
   busy: () => testMode || !!walkPlayer || !$("loadingOverlay").hidden || !!pendingProject,
   loading: showLoading,
   progress: message => { $("loadProgress").textContent=message; },
-  loaded: () => { $("loadingOverlay").hidden=true; },
+  loaded: finishLoading,
   changed: entry => {
     disposeWalk();
     entry.triangleCount=entry.scan.cleanup.mode==='original' ? entry.scan.analysis.triangles : entry.scan.cleanup.mode==='optimized' ? entry.scan.optimized.triangles : (entry.scan.derived?.triangles ?? entry.scan.analysis.triangles);
@@ -418,9 +435,16 @@ function readScan(file, token) {
 }
 function showLoading(message) {
   cancelExport();
+  // A replacement can reset every inspector field after the GLB finishes
+  // loading. Prevent edits to the old scene during that handover.
+  document.querySelector('.inspector').inert = true;
   $("loadingOverlay").hidden = false;
   $("loadProgress").textContent = message;
   $("progressBar").style.width = "50%";
+}
+function finishLoading() {
+  $("loadingOverlay").hidden = true;
+  document.querySelector('.inspector').inert = false;
 }
 async function prepareImportedScan(root, cleanup) {
   const analysis = new AbortController();
@@ -515,8 +539,9 @@ async function importFile(file) {
   try { checkScanName(fileName(file.name)); }
   catch (error) { projectMessage(error.message); notify(error.message); return; }
   const replacing = objects.some(o => o.kind === 'model');
-  const hasGame = gameplayEditor.definitions.length && replacing;
-  const choice = hasGame && !offlineGame ? await chooseReplacement() : 'keep';
+  const canKeep = replacing && !offlineGame &&
+    (gameplayEditor.definitions.length > 0 || objects.some(o => o.kind === 'primitive'));
+  const choice = canKeep ? await chooseReplacement() : replacing ? 'fresh' : 'keep';
   if (choice !== 'fresh' && choice !== 'keep') return;
   scanEditor.cancelPreview();
   const token = ++loadToken;
@@ -534,18 +559,21 @@ async function importFile(file) {
     checkImportPose(root, position);
     const scan = await prepareImportedScan(root);
     if (token !== loadToken) { disposeScan(scan); cleanNode(root); return; }
-    if (replacing && !hasGame && drafts && !await drafts.confirmReplacement()) {
+    if (replacing && !canKeep && drafts && !await drafts.confirmReplacement()) {
       disposeScan(scan);
       cleanNode(root);
       projectMessage('Scan change cancelled. Your current scene is unchanged.');
       return;
     }
-    resetTest();
-    starter = null;
-    mapFit = null;
-    prompts?.reset();
-    if (choice === 'fresh') await resetScene();
-    else for (const old of [...objects].filter(o => o.kind === 'model')) removeEntry(old);
+    if (choice === 'fresh') {
+      await resetScene();
+    } else {
+      resetTest();
+      starter = null;
+      mapFit = null;
+      prompts?.reset();
+      for (const old of [...objects].filter(o => o.kind === 'model')) removeEntry(old);
+    }
     const entry = addEntry(root, source.fileName.replace(/\.glb$/i, ""), 'model', position);
     entry.source = source;
     entry.scan = scan;
@@ -557,7 +585,7 @@ async function importFile(file) {
     if(scan.cleanup.autoTune && scan.analysis.triangles>scan.cleanup.proxy.target) await scanEditor.autoTune(true);
     document.querySelector('.inspector-scroll').scrollTop = 0;
     if (objects.length === 1 && !gameplayEditor.definitions.length) drafts?.beginScene();
-    else drafts?.schedule();
+    else drafts?.beginEditedScene();
     projectMessage(entry.exportScanFile
       ? "Scan imported. Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
       : "Scan imported. Save Project downloads settings only. Keep the original GLB to reopen.");
@@ -570,7 +598,7 @@ async function importFile(file) {
       notify(message);
     }
   } finally {
-    if (token === loadToken) $("loadingOverlay").hidden = true;
+    if (token === loadToken) finishLoading();
   }
 }
 function primitiveRoot(color = new THREE.Color().setHSL(Math.random() * 0.12 + 0.34, 0.27, 0.63)) {
@@ -589,8 +617,10 @@ function addPrimitive() {
   notify("Test box added. Select Physics to try it.");
 }
 function projectData() {
+  const timeLimit = Number($('gameMode').value);
   return {
-    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute, presentation),
+    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute, presentation, timeLimit),
+    ...(timeLimit ? { timeLimit } : {}),
     ...(gameRoute ? { route: gameRoute } : {}),
     presentation: { ...presentation },
     gameplay: structuredClone(gameplayEditor.definitions),
@@ -756,7 +786,7 @@ async function openProject(file, recovered = null, approval = null) {
   } catch (error) {
     if (token === loadToken) projectMessage(`Could not open project: ${error.message}`);
   } finally {
-    if (token === loadToken) $("loadingOverlay").hidden = true;
+    if (token === loadToken) finishLoading();
   }
 }
 async function openExample() {
@@ -783,7 +813,7 @@ async function openExample() {
     if (token === loadToken) projectMessage(`Could not download the example: ${error.message} The current scene is unchanged.`);
     return;
   } finally {
-    if (token === loadToken) $("loadingOverlay").hidden = true;
+    if (token === loadToken) finishLoading();
   }
   if (token === loadToken && await openProject(sceneFile, null, approval) && pendingProject) {
     await openProjectScan(scanFile);
@@ -837,7 +867,7 @@ async function openProjectScan(file) {
       ? "Scan analysis cancelled. Choose the original GLB to retry, or cancel opening."
       : `Could not open project: ${error.message} The current scene is unchanged; retry or cancel.`);
   } finally {
-    if (token === loadToken) $("loadingOverlay").hidden = true;
+    if (token === loadToken) finishLoading();
   }
 }
 async function applyProject(project, {
@@ -882,6 +912,7 @@ async function applyProject(project, {
   mapFit = null;
   prompts?.reset();
   for (const entry of [...objects]) removeEntry(entry);
+  setTimeLimit(project.timeLimit);
   gameplayEditor.load(project.gameplay);
   collidersVisible = !offlineGame && project.editor.collidersVisible;
   $("colliderToggle").classList.toggle("on", collidersVisible);
@@ -1376,7 +1407,7 @@ function updateGuide(blockers, notes) {
   title.dataset.ready = String(ready || (!hasRules && !!walkData?.spawn));
   $('gameBtn').disabled = playing || !hasScan || !hasRules;
   $('testBtn').disabled = !!walkPlayer || !objects.length;
-  $('gameModeRow').hidden = !hasScan || !hasRules || playing;
+  $('gameModeRow').hidden = !hasScan || (!hasRules && $('gameMode').value === '0') || playing;
   $('exportPlayableBtn').hidden = !!activeExport || !hasScan || !hasRules;
   $('cancelExport').hidden = !activeExport;
   $('welcomeGuide').hidden = !empty;
@@ -1726,9 +1757,18 @@ function updateWalk(dt) {
     if (jump && walkPlayer.grounded && gameSession) gameAudio.jump();
     walkPlayer.step(1/120,x,z,jump); walkAccumulator -= 1/120;
     if (gameSession) {
-      if (gameRespawnVersion !== walkPlayer.respawnVersion) { gameSession.restart(); gameRespawnVersion = walkPlayer.respawnVersion; }
-      if (gameSession.tick(walkPlayer.position, 1/120, walkData) === 'caught') {
-        walkPlayer.respawn();
+      if (gameRespawnVersion !== walkPlayer.respawnVersion) {
+        if (gameSession.checkpoint) {
+          gameSession.returnToSpawn(gameSession.checkpoint, true);
+          walkPlayer.respawn(gameSession.checkpoint);
+          clearWalkInput();
+          walkAccumulator = 0;
+        } else gameSession.restart();
+        gameRespawnVersion = walkPlayer.respawnVersion;
+        if (gameSession.checkpoint) break;
+      }
+      if (gameSession.tick(walkPlayer.position, 1/120, walkData, walkPlayer.grounded) === 'caught') {
+        walkPlayer.respawn(gameSession.checkpoint || walkData.spawn);
         gameRespawnVersion = walkPlayer.respawnVersion;
         clearWalkInput();
         walkAccumulator = 0;
@@ -1773,6 +1813,9 @@ function updateGameHud(avatarInView = true) {
   $('gameHudTime').classList.toggle('hurry', trialSeconds > 0 && remaining <= 10);
   setHudText('gameHudObjectives', `Objectives complete: ${[...gameSession.objectives].join(' · ')}`);
   $('gameHudObjectives').hidden = !gameSession.objectives.size;
+  const checkpoint = gameSession.checkpointId && gameSession.definitions.find(o => o.id === gameSession.checkpointId);
+  $('gameCheckpoint').hidden = !checkpoint;
+  if (checkpoint) setHudText('gameCheckpoint', '⚑ Saved · ' + checkpoint.name);
   const guide = trialLost ? null : gameGuidance(gameRoute, gameSession, walkPlayer.position);
   const hint = guide?.text || '';
   const direction = touchInput.matches ? hint.replace(/^Press [WASD] ([↑↓←→]) /, 'Hold $1 ') : hint;
@@ -1994,7 +2037,7 @@ $("cancelProject").addEventListener("click", () => {
   cancelScanAnalysis();
   ++loadToken;
   clearPendingProject();
-  $("loadingOverlay").hidden = true;
+  finishLoading();
   projectMessage("Opening cancelled. Current scene kept.");
 });
 if (offlineGame) {

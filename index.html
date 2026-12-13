@@ -150,7 +150,7 @@
             <output id="performanceHud" hidden aria-label="Performance HUD"></output>
             <div id="gameHud" class="game-hud" hidden>
               <strong>GAME TEST</strong><div class="game-stats"><span id="gameHudCount"></span><span id="gameHudTime"></span></div>
-              <span id="gameHudObjectives"></span><p id="gameMessage" role="status"></p>
+              <span id="gameHudObjectives"></span><span id="gameCheckpoint" role="status" hidden></span><p id="gameMessage" role="status"></p>
               <p id="gameRuleMessage" role="status" hidden></p>
               <button id="gamePause" class="quiet-button" aria-haspopup="dialog" aria-keyshortcuts="P" title="Pause game (P)">Pause</button>
               <button id="gameSound" class="quiet-button" aria-pressed="false">Sound off</button>
@@ -250,6 +250,8 @@
                 <button data-prompt="Remove all enemies">No enemies</button>
                 <button data-prompt="Add a treasure chest">+ Chest</button>
                 <button data-prompt="Switch to moonlight">Night</button>
+                <button data-prompt="Add a checkpoint">+ Checkpoint</button>
+                <button data-prompt="Turn this into a 60-second race">Time trial</button>
               </div>
               <p class="fine-print" id="promptHelp">Describe one change in English or German. Your scan stays on this device.</p>
               <p id="promptUsage" hidden></p>
@@ -460,9 +462,11 @@
                 <button id="addGoal" class="quiet-button">Add Goal</button>
                 <button id="addCollectible" class="quiet-button">Add Collectible</button>
                 <button id="addEnemy" class="quiet-button">Add Enemy</button>
+                <button id="addCheckpoint" class="quiet-button" title="Save progress here after a fall or a catch">Add Checkpoint</button>
                 <select id="gameObjectSelect" aria-label="Gameplay objects"></select>
                 <div id="gameProperties" hidden>
                   <label class="field-label">Name<input id="gameName" maxlength="100" /></label>
+                  <p class="fine-print" id="checkpointHelp" hidden>Step onto the blue flag to save a return point. A fall or a catch brings you back with your progress. Restart clears it.</p>
                   <div class="vector-field"><label>Position (world axes)</label><div><span>X</span><input id="game-position-x" type="number" step="0.1" aria-label="Gameplay position x" /><span>Y</span><input id="game-position-y" type="number" step="0.1" aria-label="Gameplay position y" /><span>Z</span><input id="game-position-z" type="number" step="0.1" aria-label="Gameplay position z" /></div></div>
                   <div class="vector-field"><label>Size (world axes)</label><div><span>X</span><input id="game-size-x" type="number" step="0.1" aria-label="Gameplay size x" /><span>Y</span><input id="game-size-y" type="number" step="0.1" aria-label="Gameplay size y" /><span>Z</span><input id="game-size-z" type="number" step="0.1" aria-label="Gameplay size z" /></div></div>
                   <label class="field-label" id="collectibleOptions" hidden>Appearance<select id="collectibleShape"></select></label>
@@ -617,7 +621,7 @@
       <dialog id="replaceDialog" class="help-dialog" aria-labelledby="replaceTitle">
         <div class="dialog">
           <h2 id="replaceTitle">Replace the scan?</h2>
-          <p>Start fresh to remove existing objects and rules, or keep them in their current positions. The old scene stays intact if the new scan cannot be opened.</p>
+          <p>Start fresh to reset the scene, or keep your objects, rules, lighting and walk settings. The new scan gets a new spawn point. If it cannot open, your current scene stays intact.</p>
           <div class="replace-actions">
             <button id="saveBeforeScan" type="button" class="quiet-button">Save current project</button>
             <p id="scanSaveError" role="alert" hidden>Could not save. Cancel and check the current project.</p>

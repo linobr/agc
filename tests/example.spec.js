@@ -74,9 +74,11 @@ test('cancelling background analysis preserves the current scene and permits a r
   });
   try {
     await Promise.all([page.locator('#fileInput').setInputFiles(roomFile()), workerRequested]);
+    await expect(page.locator('.inspector')).toHaveJSProperty('inert', true);
     await page.getByRole('button', { name: 'Cancel analysis' }).click();
     await expect(page.locator('#toast')).toContainText('Scan analysis cancelled');
     await expect(page.locator('#loadingOverlay')).toBeHidden();
+    await expect(page.locator('.inspector')).toHaveJSProperty('inert', false);
     await expect(page.locator('#selectionLabel')).toHaveText('Test box 1');
   } finally {
     finish();

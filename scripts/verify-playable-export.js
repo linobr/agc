@@ -32,7 +32,7 @@ async function verifyDrop(page, selector) {
   assert.equal(page.url(), before);
 }
 
-async function verifyGame(gameURL, offline, changeModeAfterWin = false) {
+async function verifyGame(gameURL, offline, { changeModeAfterWin = false, challenge = false } = {}) {
   const player = await browser.newContext({ offline, viewport: { width: 1200, height: 800 } });
   const page = await player.newPage();
   const networking = [];
@@ -49,8 +49,10 @@ async function verifyGame(gameURL, offline, changeModeAfterWin = false) {
   const play = page.getByRole('button', { name: 'Play', exact: true });
   const focus = id => page.waitForFunction(expected => document.activeElement?.id === expected, id);
   await page.waitForFunction(() => !document.querySelector('#offlineGamePlay').disabled, null, { timeout: 15_000 });
+  assert.equal(await page.inputValue('#offlineMode'), challenge ? '45' : '0');
   await verifyDrop(page, '#offlineGameIntro');
   await play.click();
+  if (challenge) assert.match(await page.innerText('#gameHudTime'), /s left/);
   assert.equal(await page.getByRole('button', { name: 'Back to Editor' }).count(), 0);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1');
@@ -81,6 +83,7 @@ async function verifyGame(gameURL, offline, changeModeAfterWin = false) {
   await page.keyboard.down('w');
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 1 / 1');
   await page.keyboard.up('w');
+  if (challenge) assert.match(await page.innerText('#gameCheckpoint'), /Checkpoint 1/);
   assert.match(await page.locator('#gameMessage').textContent(), /Press S/);
   await page.keyboard.down('s');
   await page.getByRole('dialog', { name: 'Game complete' }).waitFor();
@@ -103,6 +106,7 @@ async function verifyGame(gameURL, offline, changeModeAfterWin = false) {
   }
   await focus('sceneCanvas');
   await page.waitForFunction(() => document.querySelector('#gameHudCount').textContent === 'Collectibles: 0 / 1');
+  assert.equal(await page.isVisible('#gameCheckpoint'), false);
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(networking, offline ? [] : [gameURL]);
   assert.deepEqual(await page.evaluate(() => window.cspViolations), []);
@@ -112,9 +116,15 @@ async function verifyGame(gameURL, offline, changeModeAfterWin = false) {
 let host;
 try {
   const editor = await browser.newPage();
+  await editor.route('**/api/game-prompt', route => route.fulfill({ json: { available: false } }));
   assert.equal((await editor.goto(url)).status(), 200);
   await editor.getByRole('button', { name: 'Try example' }).click();
   await editor.waitForFunction(() => document.querySelector('#projectStatus').textContent.includes('Project opened'));
+  for (const text of ['Add a checkpoint', 'Make it a 45-second race']) {
+    await editor.fill('#gamePrompt', text);
+    await editor.click('#previewPrompt');
+    await editor.click('#applyPrompt');
+  }
   const download = editor.waitForEvent('download');
   await editor.getByRole('button', { name: 'Export playable ZIP' }).click();
   const artifact = await download;
@@ -131,8 +141,8 @@ try {
   assert.doesNotMatch(html, /<link\b[^>]*\bhref=/i);
   const artifactPath = resolve('test-results/playable/index.html');
   await writeFile(artifactPath, html);
-  await verifyGame(pathToFileURL(artifactPath).toString(), true);
-  await verifyGame(new URL('play/example/', url).toString(), false, true);
+  await verifyGame(pathToFileURL(artifactPath).toString(), true, { challenge: true });
+  await verifyGame(new URL('play/example/', url).toString(), false, { changeModeAfterWin: true });
 
   host = createServer((request, response) => {
     if (request.url === '/index.html') {
@@ -140,8 +150,8 @@ try {
     } else response.writeHead(404).end();
   });
   await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
-  await verifyGame(`http://127.0.0.1:${host.address().port}/index.html`, false);
-  console.log('ZIP integrity, drop handling, pause, mode switching, jump, finish and restart verified across disk, hosted ZIP and production example.');
+  await verifyGame(`http://127.0.0.1:${host.address().port}/index.html`, false, { challenge: true });
+  console.log('ZIP integrity, timed defaults, checkpoints, drop handling, pause, mode switching, jump, finish and restart verified across disk, hosted ZIP and production example.');
 } finally {
   await browser.close();
   host?.close();

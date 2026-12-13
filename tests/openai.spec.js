@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { roomFile } from './fixture.js';
+import { roomFile, scanFile } from './fixture.js';
 import { commandPlan } from '../src/game-prompt.js';
 
 const fake = 'sk-' + 'synthetic-test-only-'.repeat(2);
@@ -22,12 +22,13 @@ async function mock(page, reply) {
   await page.goto('./');
   return posts;
 }
-async function start(page) {
+async function start(page, { single = false, scan = roomFile() } = {}) {
   await page.locator('#aiSetup').click();
   await page.locator('#aiKey').fill(fake);
+  if (single) await page.locator('#aiSingle').check();
   await page.locator('#aiEnable').click();
   await expect(page.locator('#aiSettings')).toHaveText('OpenAI');
-  await page.locator('#fileInput').setInputFiles(roomFile());
+  await page.locator('#fileInput').setInputFiles(scan);
   await expect(page.locator('#promptMode')).toHaveText('OpenAI');
   await page.locator('#gamePrompt').fill(prompt);
 }
@@ -148,6 +149,124 @@ test('disconnect invalidates a pending OpenAI preview', async ({ page }) => {
   await expect(page.locator('#previewPrompt')).toBeEnabled();
   await expect(page.locator('#applyPrompt')).toBeHidden();
   await expect(page.locator('#gameCount')).toHaveText('0/100');
+});
+
+for (const reason of ['disconnect', 'expiry']) {
+  test(`a completed OpenAI preview survives session ${reason} and can be applied offline`, async ({ page }) => {
+    await page.clock.install();
+    const posts = await mock(page, route => route.fulfill({ json: { plan: commandPlan('2 gems') } }));
+    await start(page, { single: true });
+    const idea = 'Build a treasure hunt for my friends.';
+    await page.fill('#gamePrompt', idea);
+    await page.click('#previewPrompt');
+    const status = page.locator('#promptStatus');
+    await expect(status).toContainText('OpenAI · Create 2 gems');
+    const summary = await status.textContent();
+    if (reason === 'expiry') {
+      await page.clock.fastForward(30 * 60 * 1000 + 1);
+      await expect(page.locator('#promptUsage')).toContainText('session expired');
+    } else {
+      await page.click('#aiSettings');
+      await page.click('#aiDisconnect');
+    }
+    await expect(page.locator('#promptMode')).toHaveText('Commands');
+    await expect(status).toHaveText(summary);
+    await expect(page.locator('#previewBadge')).toBeVisible();
+    await expect(page.locator('#gameCount')).toHaveText('0/100');
+    await page.click('#applyPrompt');
+    await expect(page.locator('#promptUsage')).toBeHidden();
+    await expect(page.locator('#gameCount')).toHaveText('3/100');
+    await page.click('#undoPrompt');
+    await expect(page.locator('#gameCount')).toHaveText('0/100');
+    await expect.poll(() => posts).toEqual([{ key: fake, single: true }, { token, prompt: idea }, { token, disconnect: true }]);
+  });
+}
+
+test('a full scene blocks paid additions but still permits a replacement game', async ({ page }) => {
+  const posts = await mock(page, route => route.fulfill({ json: { plan: commandPlan('2 gems and a guard') } }));
+  await start(page, { single: true });
+  const preview = page.locator('#previewPrompt');
+  for (let i = 0; i < 2; i++) {
+    await page.fill('#gamePrompt', 'Add 4 guards');
+    await page.click('#localPreview');
+    await expect(page.locator('#applyPrompt')).toBeVisible();
+    await page.click('#applyPrompt');
+  }
+  await page.fill('#gamePrompt', 'Add a guard.');
+  await expect(preview).toHaveText('Preview locally');
+  await preview.click();
+  await expect(page.locator('#promptStatus')).toContainText('up to 8 enemies');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await expect(page.locator('#promptUsage')).toContainText('One OpenAI request available');
+  expect(posts).toEqual([{ key: fake, single: true }]);
+  const replacement = 'Create a game with two gems and a guard.';
+  await page.fill('#gamePrompt', replacement);
+  await expect(preview).toHaveText('Preview with OpenAI');
+  await preview.click();
+  await expect(page.locator('#applyPrompt')).toHaveText('Replace gameplay');
+  expect(posts).toEqual([{ key: fake, single: true }, { token, prompt: replacement }]);
+});
+
+test('the total object limit counts all requested enemies and allows the last free slot', async ({ page }) => {
+  const posts = await mock(page, route => route.fulfill({ json: { plan: commandPlan('Add a guard') } }));
+  await start(page, { single: true });
+  await page.evaluate(() => {
+    const add = document.getElementById('addTrigger');
+    for (let i = 0; i < 99; i++) add.click();
+  });
+  await expect(page.locator('#gameCount')).toHaveText('99/100');
+  await page.fill('#gamePrompt', 'Add two guards.');
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('up to 100 objects');
+  expect(posts).toEqual([{ key: fake, single: true }]);
+  await page.fill('#gamePrompt', 'Add a guard.');
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview with OpenAI');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#applyPrompt')).toBeVisible();
+  await page.click('#applyPrompt');
+  await expect(page.locator('#gameCount')).toHaveText('100/100');
+  expect(posts).toEqual([{ key: fake, single: true }, { token, prompt: 'Add a guard.' }]);
+});
+
+test('a route that cannot fit on the scan costs no request', async ({ page }) => {
+  const posts = await mock(page, route => route.fulfill({ json: { plan: commandPlan('5 gems') } }));
+  const scan = scanFile([-1,0,-1, -1,0,1, 1,0,1, 1,0,-1], [0,1,2,0,2,3]);
+  await start(page, { single: true, scan });
+  await page.fill('#gamePrompt', 'Create a game with five gems.');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('No verified round trip');
+  await expect(page.locator('#promptUsage')).toContainText('One OpenAI request available');
+  expect(posts).toEqual([{ key: fake, single: true }]);
+});
+
+test('a checkpoint and race on a fresh scan keep the one OpenAI attempt available', async ({ page }) => {
+  const posts = await mock(page, route => route.abort());
+  await start(page, { single: true });
+  for (const text of ['Make this game a time trial', 'Add a checkpoint', 'Disable the timer']) {
+    await page.fill('#gamePrompt', text);
+    await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');
+    await page.click('#previewPrompt');
+    await expect(page.locator('#promptStatus')).toContainText('Local edit');
+    await page.click('#applyPrompt');
+  }
+  await expect(page.locator('#gameMode')).toHaveValue('0');
+  await expect(page.locator('#gameCount')).toHaveText('3/100');
+  await expect(page.locator('#promptUsage')).toContainText('One OpenAI request available');
+  expect(posts).toEqual([{ key: fake, single: true }]);
+});
+
+test('a single-request timeout explains how to reconnect without retrying or falling back', async ({ page }) => {
+  const posts = await mock(page, route => route.fulfill({ status: 504, json: {} }));
+  await start(page, { single: true });
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('OpenAI timed out. Reconnect in AI settings');
+  await expect(page.locator('#promptUsage')).toContainText('limit reached');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('Command · Create 2 gems');
+  expect(posts).toEqual([{ key: fake, single: true }, { token, prompt }]);
 });
 
 test('single-request session clearly labels paid previews and keeps local edits available', async ({page}) => {

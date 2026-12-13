@@ -78,6 +78,8 @@ test('no support or headroom refuses walk without breaking editor; thresholds in
   await page.locator('#walkBtn').click();
   await expect(page.locator('#sceneStatus')).toHaveText('EDITOR MODE');
   await page.locator('#fileInput').setInputFiles(roomFile());
+  await expect(page.locator('#walkStatus')).toContainText('Spawn found.');
+  await expect(page.locator('.inspector')).toHaveJSProperty('inert', false);
   await page.locator('#walkSlope').fill('80'); await page.locator('#walkSlope').press('Tab');
   await page.locator('#walkRebuild').click();
   await expect(page.locator('#walkStatus')).toContainText('Use slope 0–50');

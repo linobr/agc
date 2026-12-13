@@ -207,7 +207,7 @@ export function chaseCamera(walk) {
 
 export class WalkPlayer {
   constructor(data) { this.data=data; this.position=data.spawn.clone(); this.velocity=new THREE.Vector3(); this.grounded=false; this.respawn(); }
-  respawn() { this.respawnVersion = (this.respawnVersion || 0) + 1; this.position.copy(this.data.spawn).y += 0.35; this.velocity.set(0,0,0); this.grounded=false; this.climb=null; }
+  respawn(point = this.data.spawn) { this.respawnVersion = (this.respawnVersion || 0) + 1; this.position.copy(point).y += 0.35; this.velocity.set(0,0,0); this.grounded=false; this.climb=null; }
   step(dt, x=0, z=0, jump=false) {
     if (jump && this.grounded) {
       this.climb = null;

@@ -2,7 +2,7 @@ import { createStarterGame, matchesRoute } from './starter-game.js';
 import { COLLECTIBLE_SHAPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { createEnemy, findEnemyPosition } from './enemies.js';
 import { speeds, behaviors, checkPlan } from './prompt-plan.mjs';
-import { interpret, matchesEnemyNumber, nextEnemyName, verifyIntent } from './prompt-intent.js';
+import { availableName, interpret, matchesEnemyNumber, nextEnemyName, verifyIntent } from './prompt-intent.js';
 export { checkPlan };
 
 export function commandPlan(text) {
@@ -31,11 +31,23 @@ function extendRoute(state, definitions, count) {
   if (!game) throw new Error(help);
   const added = game.definitions.filter(o => o.type === 'collectible').slice(first);
   if (!matchesRoute(game.route, state.walk.spawn, [...definitions, ...added])) throw new Error(help);
-  definitions.push(...added);
+  for (const pickup of added) {
+    pickup.name = availableName(definitions, 'Gold gem', definitions.filter(o => o.type === 'collectible').length + 1);
+    definitions.push(pickup);
+  }
   return game.route;
 }
 
-function editEnemies(plan, definitions, { role, index, number, all }) {
+// Use the usual presets where they move in the requested direction. Beyond
+// a preset, continue in the same direction within the editor's speed limits.
+function newSpeed(current, pace, relative) {
+  const preset = speeds[pace];
+  if (!relative || (pace === 'fast' ? current < preset : current > preset)) return preset;
+  const scaled = Math.round(current * (pace === 'fast' ? 1.25 : .75) * 100) / 100;
+  return Math.max(.1, Math.min(4, scaled));
+}
+
+function editEnemies(plan, definitions, { role, index, number, all, relative }) {
   const existing = definitions.filter(o => o.type === 'enemy');
   const candidates = existing.filter(o => !role || o.behavior === role);
   // “Enemy 2” is a visible label. “The second enemy” is a list position.
@@ -52,16 +64,23 @@ function editEnemies(plan, definitions, { role, index, number, all }) {
     return { definitions: definitions.filter(o => !targets.includes(o)), summary: 'Remove ' + label + '. Keep the rest of the game.' };
   }
   const { behavior, pace } = plan;
+  const initial = targets.map(o => [o.behavior, o.speed]);
   for (const target of targets) {
     if (behavior !== 'keep' && target.behavior !== behavior)
       Object.assign(target, { behavior, radius: behavior === 'chase' ? 5 : 1.5 });
-    if (pace !== 'keep' && target.behavior !== 'guard') target.speed = speeds[pace];
+    if (pace !== 'keep' && target.behavior !== 'guard') target.speed = newSpeed(target.speed, pace, relative);
   }
   if (behavior === 'keep' && targets.every(o => o.behavior === 'guard'))
     throw new Error('Guards stay still. Change their behavior to patrol or chase first.');
+  if (relative && targets.every((o, i) => o.behavior === initial[i][0] && o.speed === initial[i][1]))
+    throw new Error('Already at the ' + (pace === 'fast' ? 'maximum speed of 4' : 'minimum speed of 0.1') + ' m/s.');
   const edits = [];
   if (behavior !== 'keep') edits.push(behaviors[behavior]);
-  if (pace !== 'keep' && behavior !== 'guard') edits.push('move at ' + speeds[pace] + ' m/s');
+  if (pace !== 'keep' && behavior !== 'guard') {
+    const values = targets.filter(o => o.behavior !== 'guard').map(o => o.speed);
+    const range = Math.min(...values) === Math.max(...values) ? values[0] : Math.min(...values) + '–' + Math.max(...values);
+    edits.push('move at ' + range + ' m/s');
+  }
   const note = pace !== 'keep' && targets.some(o => o.behavior === 'guard') ? ' Guards stay still.' : '';
   return { definitions, summary: 'Set ' + label + ' to ' + edits.join(' and ') + '.' + note };
 }
@@ -105,7 +124,7 @@ export function proposeGame(plan, state, prompt = '') {
     let i = pickups.length - gems;
     for (const { shape, count } of items) {
       for (let j = 0; j < count; j++, i++) {
-        if (shape) Object.assign(pickups[i], { shape, name: COLLECTIBLE_SHAPES[shape] + ' ' + (i + 1) });
+        if (shape) Object.assign(pickups[i], { shape, name: availableName(definitions, COLLECTIBLE_SHAPES[shape], i + 1, pickups[i]) });
       }
     }
   }

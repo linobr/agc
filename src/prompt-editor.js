@@ -4,6 +4,8 @@ import { normalizeRequest } from './prompt-language.js';
 import { interpret, verifyIntent } from './prompt-intent.js';
 import { isRuleRequest, pickupRule, canUseStarSwitch } from './pickup-rule.js';
 import { checkPlan, commandPlan, localEditPlan, proposeGame } from './game-prompt.js';
+import { GAME_LIMITS } from './gameplay.js';
+import { challengeRequest, challengePreview } from './challenges.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/game-prompt';
@@ -18,6 +20,24 @@ function lightingPreview(text, settings) {
   if (/^(?:daylight|day(?:time| time| mode)?|tag(?:eslicht)?|mach(?:e)? (?:es )?tag)$/.test(command)) {
     return { presentation: { ...settings, lighting: 'studio', background: 'light' }, summary: 'Preview daylight and a light background.' };
   }
+}
+
+// Keep typing cheap. Reject impossible additions before showing a paid action,
+// but don't count the existing objects against a replacement game.
+function previewPlan(text, state) {
+  const local = localEditPlan(text, state);
+  if (local) return { local };
+  const intent = interpret(text);
+  if (!state.walk?.spawn) throw new Error('Recalculate the floor and check the start position first.');
+  if (intent.plan?.action === 'add') {
+    const { definitions } = state;
+    const enemies = definitions.filter(o => o.type === 'enemy').length;
+    if (enemies + intent.plan.enemies > GAME_LIMITS.enemies)
+      throw new Error(`A game supports up to ${GAME_LIMITS.enemies} enemies. Remove an enemy first.`);
+    if (definitions.length + intent.plan.enemies > GAME_LIMITS.objects)
+      throw new Error(`A game supports up to ${GAME_LIMITS.objects} objects. Remove an object first.`);
+  }
+  return { intent };
 }
 
 async function localModelAvailable() {
@@ -70,12 +90,14 @@ export function initPromptEditor({ read, write, busy, display }) {
     anchor = null;
   }
   const help = $('promptHelp'), defaultHelp = help.textContent;
-  let apple = false;
+  let apple = false, previewNotice = '';
   const openAi = initOpenAiSettings(reason => {
-    discard();
+    // A finished preview is local. Only a pending request needs cancellation.
+    if (!proposal) discard();
+    previewNotice = reason || '';
     updateMode();
     refresh();
-    if (reason) message(reason, true);
+    if (reason && !proposal) message(reason, true);
   });
   function updateMode() {
     $('promptMode').textContent = openAi.active ? 'OpenAI' : apple ? 'On-device AI' : 'Commands';
@@ -84,8 +106,8 @@ export function initPromptEditor({ read, write, busy, display }) {
       : apple ? 'Use English or German. Only your text goes to the local model on this Mac.' : defaultHelp;
   }
   const snapshot = () => {
-    const { walk, definitions, route, presentation } = read();
-    return { walk, key: JSON.stringify([walk?.spawn, definitions, route, presentation]) };
+    const { walk, definitions, route, presentation, timeLimit } = read();
+    return { walk, key: JSON.stringify([walk?.spawn, definitions, route, presentation, timeLimit]) };
   };
   const current = saved => {
     const now = snapshot();
@@ -129,15 +151,17 @@ export function initPromptEditor({ read, write, busy, display }) {
     if (openAi.active && !openAi.limited && text && !preview.hidden) {
       try {
         const state = read();
-        cloud = !isRuleRequest(text) && !lightingPreview(text, state.presentation) && !localEditPlan(text, state);
+        cloud = !isRuleRequest(text) && !lightingPreview(text, state.presentation) &&
+          !challengeRequest(text) && !previewPlan(text, state).local;
       } catch { /* Local command errors are shown on preview, with no provider call. */ }
     }
     $('starSwitch').hidden = !canUseStarSwitch(read().definitions);
     preview.toggleAttribute('data-cloud', cloud);
     preview.textContent = cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
     localPreview.hidden = !cloud;
-    meter.hidden = !openAi.active;
-    meter.textContent = openAi.active ? openAi.usage() : '';
+    if (!proposal) previewNotice = '';
+    meter.hidden = !openAi.active && !previewNotice;
+    meter.textContent = openAi.active ? openAi.usage() : previewNotice;
     apply.hidden = !proposal;
     apply.textContent = proposal?.replace ? 'Replace gameplay' : 'Apply changes';
     cancel.hidden = !proposal && !pending;
@@ -190,25 +214,38 @@ export function initPromptEditor({ read, write, busy, display }) {
         message('Local edit · ' + lighting.summary);
         return;
       }
+      const challenge = challengeRequest(text);
+      if (challenge) {
+        proposal = { ...snapshot(), ...challengePreview(challenge, read()) };
+        message('Local edit · ' + proposal.summary);
+        return;
+      }
       if (isRuleRequest(text)) {
         proposal = { ...snapshot(), ...pickupRule(text, read()) };
         message('Local rule · ' + proposal.summary);
         return;
       }
-      const local = localEditPlan(text, read());
+      const { local, intent } = previewPlan(text, read());
       const useCloud = !local && allowCloud && openAi.active && !openAi.limited;
-      if (useCloud) message('Asking OpenAI for a game edit…');
       const useModel = !local && !openAi.active && await availability;
       if (pending !== request) return;
+      // A concrete command has one valid interpretation. Simulate placement
+      // once before dispatch, then reuse it only for a matching model reply.
+      const checked = (useCloud || useModel) && !intent.brief ? proposeGame(intent.plan, read(), text) : null;
+      if (useCloud) message('Asking OpenAI for a game edit…');
       const { plan, source } = local ? { plan: local, source: 'Local edit' }
         : useCloud ? await openAi.plan(text, request.controller.signal)
           : await readPlan(text, useModel, request.controller.signal);
       if (pending !== request) return;
       if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
-      proposal = { ...snapshot(), ...proposeGame(plan, read(), text) };
+      if (checked) verifyIntent(checkPlan(plan), intent);
+      proposal = { ...snapshot(), ...(checked || proposeGame(plan, read(), text)) };
       message(source + ' · ' + proposal.summary, proposal.replace);
     } catch (error) {
-      if (pending === request) message(request.controller.signal.aborted ? 'Timed out. Try a shorter prompt.' : error.message, true);
+      if (pending === request) {
+        const timeout = openAi.active ? openAi.timeoutMessage() : 'Timed out. Try a shorter prompt.';
+        message(request.controller.signal.aborted ? timeout : error.message, true);
+      }
     } finally {
       clearTimeout(timer);
       if (pending === request) {
@@ -220,8 +257,8 @@ export function initPromptEditor({ read, write, busy, display }) {
     }
   }
   function capture(lighting) {
-    const { definitions, route, starter, presentation } = read();
-    return lighting ? { presentation: { ...presentation } } : { ...structuredClone({ definitions, route }), starter };
+    const { definitions, route, starter, presentation, timeLimit } = read();
+    return lighting ? { presentation: { ...presentation } } : { ...structuredClone({ definitions, route, timeLimit }), starter };
   }
   function commit(state) {
     // Loading gameplay triggers a synchronous refresh before its route is set.

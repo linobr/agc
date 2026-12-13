@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { roomFile } from './fixture.js';
+import { roomFile, stepFile } from './fixture.js';
 
 async function save(page, selector = '#exportBtn') {
   const dl = page.waitForEvent('download');
@@ -31,6 +31,34 @@ test('project change protects unsaved work and offers a downloadable copy', asyn
   await page.locator('#finishChange').click();
   await expect(page.locator('#objectCount')).toHaveText('0');
   await expect(page.locator('#recoverDraft')).toBeHidden();
+});
+
+test('discarding changes during scan replacement resets walk settings in the saved project', async ({ page }) => {
+  await openRoom(page);
+  await page.fill('#walkSlope', '10');
+  await page.press('#walkSlope', 'Tab');
+  await page.setInputFiles('#fileInput', { ...stepFile(), name: 'steps.glb' });
+  await page.click('#discardChange');
+  await expect(page.locator('#projectName')).toHaveText('steps');
+  await expect(page.locator('#walkSlope')).toHaveValue('40');
+  await expect(page.locator('#saveState')).toHaveText('LOCAL');
+  expect(JSON.parse(await save(page)).walk.slope).toBe(40);
+});
+
+test('a scan with a test box offers a fresh start even without gameplay', async ({ page }) => {
+  await openRoom(page);
+  await page.click('#addBoxBtn');
+  const replacement = { ...stepFile(), name: 'steps.glb' };
+  await page.setInputFiles('#fileInput', replacement);
+  await page.click('#replaceDialog [value=cancel]');
+  await expect(page.locator('#fileInput')).toHaveValue('');
+  await expect(page.locator('#objectCount')).toHaveText('2');
+  await page.setInputFiles('#fileInput', replacement);
+  await page.click('#replaceDialog [value=fresh]');
+  await expect(page.locator('#projectName')).toHaveText('steps');
+  await expect(page.locator('#objectCount')).toHaveText('1');
+  await expect(page.locator('#saveState')).toHaveText('LOCAL');
+  expect(JSON.parse(await save(page)).objects.map(o => o.kind)).toEqual(['model']);
 });
 
 test('draft restores a changed game after reload, requiring the correct GLB', async ({page}) => {
@@ -259,6 +287,32 @@ test.describe('download safeguards', () => {
     await page.click('#draftsBtn');
     await expect(page.getByRole('button', { name:'Recover copy' })).toHaveCount(2);
   });
+
+  for (const [object, button] of [['a test box', '#addBoxBtn'], ['gameplay', '#addCollectible']]) {
+    test(`keeping ${object} on a new scan preserves the prior backup and drafts the new scene`, async ({ page }) => {
+      await openRoom(page);
+      await page.click(button);
+      await blocked(page, '#exportBtn');
+      await page.setInputFiles('#fileInput', { ...stepFile(), name: 'steps.glb' });
+      await page.click('#replaceDialog [value=keep]');
+      await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+      const draft = await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(k => k.startsWith('agc.draft.'));
+        return JSON.parse(localStorage[key]).project;
+      });
+      expect(draft.objects.find(o => o.kind === 'model').source.fileName).toBe('steps.glb');
+      if (button === '#addBoxBtn') expect(draft.objects.some(o => o.kind === 'primitive')).toBe(true);
+      else expect(draft.gameplay.map(o => o.type)).toEqual(['collectible']);
+      await blocked(page, '#exportBtn');
+      await blocked(page, '#exportBtn');
+      await page.click('#draftsBtn');
+      await expect(page.getByRole('button', { name: 'Recover copy' })).toHaveCount(2);
+      await page.locator('#draftList > div').filter({ hasText: 'generated-scan' }).getByRole('button', { name: 'Recover copy' }).click();
+      await expect(page.locator('#projectStatus')).toContainText('Choose original GLB: generated-scan.glb');
+      await page.setInputFiles('#projectScanInput', roomFile());
+      await expect(page.locator('#projectStatus')).toContainText('Draft restored');
+    });
+  }
 
   test('another tab cannot replace my only download backup', async ({ page, context }) => {
     await page.goto('./');

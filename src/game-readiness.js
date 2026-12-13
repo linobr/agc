@@ -117,6 +117,32 @@ function reachable({ definitions, byId, writes, excluded }, omit = null) {
 const finishes = (object, noLeave) => object.rules.some(rule => rule.action.type === 'finishGame' &&
   !(rule.event === 'leave' && noLeave.has(object)));
 
+// If A permanently disables B, B must be collected before or at the same
+// time as A. A cycle requires all its pickups in one tick, which is impossible
+// when two of their player contact volumes are disjoint.
+function pickupConflict(pickups, disabled, activators) {
+  const after = new Map();
+  for (const pickup of pickups) {
+    if (!disabled.has(pickup.id) || activators.get(pickup.id)?.some(source => source !== pickup)) continue;
+    after.set(pickup, disabled.get(pickup.id));
+  }
+  const paths = new Map();
+  for (const pickup of after.keys()) {
+    const chain = new Set([pickup]);
+    for (const current of chain) {
+      for (const next of after.get(current) ?? []) chain.add(next);
+      if (!paths.get(current)?.has(pickup)) continue;
+      const separate = pickup.position.some((value, axis) => {
+        const reach = axis === 1 ? playerHeight : 2 * contactRadius;
+        return Math.abs(value - current.position[axis]) > (pickup.size[axis] + current.size[axis]) / 2 + reach + 1e-8;
+      });
+      if (separate) return [current, pickup];
+    }
+    paths.set(pickup, chain);
+  }
+  return null;
+}
+
 // A mandatory pickup can disable the goal. Another pickup can restore it
 // only if that pickup need not have fired first. Remove one possible key at a
 // time to check for forced ordering, without enumerating pickup permutations.
@@ -139,13 +165,15 @@ function finishPaths(graph) {
     if (!before.has(source)) before.set(source, reachable(graph, source).active);
     return switches.every(pickup => before.get(source).has(pickup));
   };
-  const canCollectAll = pickups.every(o => active.has(o));
+  const allActive = pickups.every(o => active.has(o));
+  const conflict = allActive && [...active].some(o => o.type === 'goal' && o.requireAll)
+    ? pickupConflict(pickups, disabled, activators) : null;
   const locked = new Map();
   let possible = false;
   for (const object of active) {
     if (finishes(object, noLeave)) possible = true;
     if (object.type !== 'goal') continue;
-    if (object.requireAll && !canCollectAll) continue;
+    if (object.requireAll && (!allActive || conflict)) continue;
     const switches = disabled.get(object.id);
     if (object.requireAll && switches) {
       const restores = (activators.get(object.id) ?? []).filter(source => canRestore(source, switches));
@@ -157,7 +185,7 @@ function finishPaths(graph) {
     }
     possible = true;
   }
-  return { active, noLeave, possible, locked, disabled, activators };
+  return { active, noLeave, possible, locked, disabled, activators, conflict };
 }
 
 // Treat rules as possible, even if a wall or another action may prevent them
@@ -168,7 +196,7 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
   const writes = new Map(definitions.map(o => [o, finalWrites(o)]));
   const pickups = definitions.filter(o => o.type === 'collectible');
   const graph = { definitions, byId, writes, pickups, excluded: new Set() };
-  const { active: pending, noLeave, possible: hasWinCondition, locked, disabled, activators } = finishPaths(graph);
+  const { active: pending, noLeave, possible: hasWinCondition, locked, disabled, activators, conflict } = finishPaths(graph);
   const inactiveCollectibles = pickups.filter(o => !pending.has(o));
 
   const blockers = [];
@@ -176,7 +204,10 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
   else if (!hasWalkData) blockers.push('Recalculate walk surfaces to validate the spawn.');
   else if (!hasSpawn) blockers.push('Place a valid spawn or try Auto Spawn / Reset.');
   if (!hasWinCondition) {
-    if (locked.size) {
+    if (conflict) {
+      const [a, b] = conflict;
+      blockers.push(`“${a.name}” and “${b.name}” cannot be collected together. Remove a deactivation rule or add a way to reactivate a collectible.`);
+    } else if (locked.size) {
       for (const [goal, pickup] of locked)
         blockers.push(`Required collectible “${pickup.name}” disables “${goal.name}”. Remove the rule or add a way to reactivate the goal.`);
     } else {

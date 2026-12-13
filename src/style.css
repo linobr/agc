@@ -447,6 +447,7 @@ button {
 .loading-overlay[hidden] {
   display: none;
 }
+.inspector[inert] { opacity: .64; cursor: wait; }
 .loader-ring {
   height: 30px;
   width: 30px;
@@ -1643,6 +1644,7 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 .game-mode { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #365b48; gap: 6px; margin-top: 10px; }
 .game-mode select { border: 1px solid #c4d7ca; border-radius: 7px; background: white; padding: 6px 9px; color: #205b45; font: inherit; }
 #gameHudTime.hurry { color: #ffca7c; font-weight: 700; }
+#gameCheckpoint { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8ee8ff; }
 .offline-game-intro .game-mode { margin: 8px 0 16px; font-size: 14px; }
 
 /* Distinguish a paid preview before the user clicks it. */
