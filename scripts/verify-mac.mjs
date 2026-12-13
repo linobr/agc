@@ -73,11 +73,24 @@ async function verifyEditor(url, software = false) {
     // before binding the click handlers. Never treat a timeout as a GPU issue.
     const bound = await page.evaluate(() => typeof document.getElementById('promptExample').onclick === 'function');
     if (!bound) {
-      const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
-      console.log(engine + ' · WebGL2 available: ' + webgl);
-      if (!software && process.env.AGC_INTEL_VM === '1' && arch === 'x86_64' && !webgl &&
-          errors.length === 1 && errors[0] === 'Error creating WebGL context.') {
-        console.warn('::warning::Intel VM has no WebGL2 in WebKit. Testing the entire editor with Chromium software rendering.');
+      // A virtual GPU can advertise WebGL2 while returning a null shader
+      // precision format. Confirm the precise failure on an independent canvas.
+      const status = await page.evaluate(() => {
+        const gl = document.createElement('canvas').getContext('webgl2', {
+          antialias: true, alpha: true, powerPreference: 'high-performance',
+        });
+        if (!gl) return 'no-context';
+        if (!gl.getShaderPrecisionFormat(gl.VERTEX_SHADER, gl.HIGH_FLOAT)) return 'no-vertex-precision';
+        return 'ready';
+      });
+      console.log(engine + ' · WebGL2 probe: ' + status);
+      const confirmed = errors.length === 1 && (
+        (status === 'no-context' && errors[0] === 'Error creating WebGL context.') ||
+        (status === 'no-vertex-precision' && errors[0].includes('getShaderPrecisionFormat') &&
+          errors[0].includes('VERTEX_SHADER') && errors[0].includes('HIGH_FLOAT'))
+      );
+      if (!software && process.env.AGC_INTEL_VM === '1' && arch === 'x86_64' && confirmed) {
+        console.warn('::warning::Intel VM WebKit renderer unavailable (' + status + '). Testing the entire editor with Chromium software rendering.');
         return verifyEditor(url, true);
       }
       throw Error(engine + ' failed to initialize the editor: ' + errors.join(' / '));

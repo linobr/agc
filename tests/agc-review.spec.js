@@ -169,7 +169,9 @@ test('a pickup message cannot hide the direction back to the goal', async ({page
   await page.selectOption('#gameObjectSelect', {index:1});
   await page.click('#gameAddRule');
   await page.click('#gameBtn');
-  await holdUntil(page, 'w', () => expect(page.locator('#gameHudCount')).toContainText('3 / 3'));
+  // The game caps each simulation step at 50 ms. Software WebGL can
+  // take more than ten real seconds to render the walk to the last star.
+  await holdUntil(page, 'w', () => expect(page.locator('#gameHudCount')).toContainText('3 / 3', { timeout: 35000 }));
   await expect(page.locator('#gameRuleMessage')).toHaveText('You found something!');
   await expect(page.locator('#gameMessage')).toContainText('Press S');
   await holdUntil(page, 's', () => page.waitForSelector('#gameWin'));
