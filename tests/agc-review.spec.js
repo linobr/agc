@@ -55,7 +55,12 @@ test('A2 ordinary desk file can be saved as a draft', async ({ page }) => {
   await page.waitForSelector('#starterBtn');
   await advanced(page, 'gamePanel');
   await page.click('#addCollectible');
-  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved', { timeout: 2600 });
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
+  // Check the persisted edit too. The status can refer to an earlier save.
+  await expect.poll(() => page.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.startsWith('agc.draft.'));
+    return key && JSON.parse(localStorage.getItem(key)).project.gameplay.map(o => o.type);
+  })).toEqual(['collectible']);
   const done = page.waitForEvent('download');
   await page.click('#exportBtn');
   expect(await (await done).failure()).toBeNull();

@@ -82,7 +82,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # Keep the eight browser workers on separate machines. Concurrent
+        # software WebGL renderers can stall each other's physics frames.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -98,7 +100,7 @@ jobs:
       - name: Install Playwright Chromium
         run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Run Playwright tests
-        run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: npm test -- --workers=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   deploy:
     needs: [build, test]

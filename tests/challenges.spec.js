@@ -127,9 +127,14 @@ test('a timed island round supports checkpoint recovery, pauses, restart and reo
   await page.click('#gameBtn');
   await expect(page.locator('#gameHudTime')).toContainText('s left');
   await page.keyboard.down('w');
-  await expect(page.locator('#gameCheckpoint')).toContainText('Checkpoint 1');
-  await expect(page.locator('#gameHudCount')).toContainText('1 / 1');
-  await page.keyboard.up('w');
+  try {
+    // Software rendering can take longer than ten seconds to reach the flag.
+    // Keep the actual 45-second deadline and checkpoint assertions intact.
+    await expect(page.locator('#gameCheckpoint')).toContainText('Checkpoint 1', { timeout: 30000 });
+    await expect(page.locator('#gameHudCount')).toContainText('1 / 1');
+  } finally {
+    await page.keyboard.up('w');
+  }
   const before = await page.evaluate(() => {
     const { gameplay, walk } = window.agcDebug;
     walk.player.position.y = walk.data.spawn.y - 21;
