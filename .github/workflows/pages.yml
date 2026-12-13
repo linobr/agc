@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -36,8 +36,6 @@ jobs:
         run: npm run build
       - name: Install Playwright Chromium
         run: ./node_modules/.bin/playwright install --with-deps chromium
-      - name: Run Playwright tests
-        run: npm test
       - name: Verify the portable editor with a simulated OpenAI response
         run: node scripts/verify-portable.js
       - name: Verify the published example against the production build
@@ -58,8 +56,32 @@ jobs:
         with:
           path: dist
 
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright Chromium
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run Playwright tests
+        run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
   deploy:
-    needs: build
+    needs: [build, test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
