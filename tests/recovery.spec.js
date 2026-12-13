@@ -64,10 +64,14 @@ test('a scan with a test box offers a fresh start even without gameplay', async 
 test('draft restores a changed game after reload, requiring the correct GLB', async ({page}) => {
   await openRoom(page);
   await page.locator('#addCollectible').click();
+  // The label may still refer to this first save while the goal is pending.
+  await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
   await page.locator('#addGoal').click();
   await page.locator('#gamePrompt').fill('private words only, no preview');
+  const readDraft = () => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith('agc.draft.')))));
+  await expect.poll(async () => (await readDraft())?.project.gameplay.map(o => o.type)).toEqual(['collectible', 'goal']);
   await expect(page.locator('#draftsBtn')).toHaveText('Draft saved');
-  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith('agc.draft.')))));
+  const draft = await readDraft();
   expect(draft.project.gameplay).toHaveLength(2);
   expect(Object.keys(draft.project.objects[0].source).sort()).toEqual(['byteLength', 'fileName', 'sha256']);
   expect(JSON.stringify(draft)).not.toContain('private words');
