@@ -259,14 +259,21 @@ base remains independent. No extra field or new file version is required.
 ```
 
 `assetId` must match a versioned entry in the [combined catalog](src/asset-catalog.mjs).
-The same v11 record works for the [original Grab3D selection](docs/asset-import.md),
-[Grab3D Cozy](docs/cozy-sources.md) and [Kenney](docs/kenney-sources.md).
+The same v11 record works for all 826 bundled [Grab3D and Kenney models](docs/asset-import.md)
+and 1,408 [approved online Kenney models](docs/kenney-sources.md#optional-online-models).
+For example, `online-car-kit-ambulance-v1` identifies the pinned ambulance GLB.
 Only applied placements are saved. Search terms and missing models are excluded.
 Every placement has its own unique `id`. Multiple placements can share an
 `assetId`. The color is an optional tint and scale is relative to the normalized
 model. The `parts` array must be empty. Paths, URLs, scripts and model bytes
 are forbidden in these records. The editor verifies each model against the
 catalog byte length and SHA-256 digest before replacing the scene.
+
+When opening a project, the editor asks for confirmation before downloading
+any uncached online models from GitHub. Their IDs resolve directly to the
+[approved files at a fixed revision](src/online-catalog.mjs). Reopening
+does not need the live search catalog. If you decline or a file fails
+verification, the current scene stays intact.
 
 The playable export stores one [ID, base64 GLB] pair per referenced model
 inside the embedded game data. This is separate from the 2 MiB project limit

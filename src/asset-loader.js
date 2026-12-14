@@ -19,10 +19,20 @@ function entries(items) {
   return unique.values();
 }
 
-async function download(entry, signal) {
+export function onlineDownloadsNeeded(items) {
+  return [...entries(items)].filter(entry => entry.online && !cache.has(entry.id)).length;
+}
+
+async function download(entry, signal, allowOnline) {
   // Paths come exclusively from the shipped catalog, never from a project.
-  const response = await fetch(import.meta.env.BASE_URL + entry.file, {
-    signal, mode: 'same-origin', credentials: 'omit', redirect: 'error',
+  if (entry.online) {
+    if (allowOnline !== true) throw new Error('Allow online models to download ' + entry.name + ' from GitHub.');
+    const timeout = AbortSignal.timeout(15000);
+    signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  }
+  const response = await fetch(entry.online ? entry.source : import.meta.env.BASE_URL + entry.file, {
+    method: 'GET', signal, mode: entry.online ? 'cors' : 'same-origin',
+    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
   });
   if (!response.ok || !response.body) throw new Error('Could not load ' + entry.name + ' from the AGC library.');
   const bytes = new Uint8Array(entry.bytes);
@@ -68,13 +78,13 @@ async function decode(entry, bytes) {
   return model;
 }
 
-export async function prepareAssets(items, { signal, embedded } = {}) {
+export async function prepareAssets(items, { signal, embedded, allowOnline = false } = {}) {
   signal?.throwIfAborted();
   for (const entry of entries(items)) {
     // Validate offline bytes even on a cache hit. A missing or corrupted
     // embedded model must never be silently replaced by a web request.
     if (embedded !== undefined || !cache.has(entry.id)) {
-      const bytes = embedded === undefined ? await download(entry, signal) : new Uint8Array(embedded.get(entry.id));
+      const bytes = embedded === undefined ? await download(entry, signal, allowOnline) : new Uint8Array(embedded.get(entry.id));
       await verify(entry, bytes);
       signal?.throwIfAborted();
       if (!cache.has(entry.id)) {

@@ -356,6 +356,10 @@
                   <div id="modelSuggestions" hidden></div>
                   <button id="tryChat" class="quiet-button" hidden>Try free-form chat with OpenAI</button>
                   <label id="libraryOption" hidden><input type="checkbox" id="libraryFirst" checked /> Search 3D libraries first</label>
+                  <div id="onlineOption" hidden>
+                    <label><input type="checkbox" id="searchOnline" aria-describedby="onlineInfo" /> Check online for missing models</label>
+                    <p id="onlineInfo">Library search sends only catalog and model file requests to GitHub.</p>
+                  </div>
                   <div id="contextOption" hidden>
                     <label><input type="checkbox" id="includeContext" /> Include previous exchange</label>
                     <p id="contextPreview" hidden></p>
@@ -680,8 +684,17 @@
         <header>
           <button id="closeLibrary" class="dialog-close" aria-label="Close library">×</button>
           <h2 id="libraryTitle">3D library</h2>
-          <p id="libraryHint">Choose up to eight models. You can edit the prompt before previewing.</p>
-          <input type="search" id="librarySearch" placeholder="Search in English or German" aria-label="Search 3D models" autocomplete="off" autofocus />
+          <p id="libraryHint">Choose up to eight models. Review them in your scene before applying.</p>
+          <div class="library-filters">
+            <input type="search" id="librarySearch" placeholder="Search in English or German" aria-label="Search 3D models" aria-controls="modelCards" autocomplete="off" autofocus />
+            <select id="libraryCollection" aria-label="Filter by collection" aria-controls="modelCards">
+              <option value="">All collections</option>
+            </select>
+          </div>
+          <div class="library-online">
+            <label><input type="checkbox" id="libraryOnline" aria-controls="libraryCollection modelCards" aria-describedby="libraryOnlineHint" /> Include online models</label>
+            <span id="libraryOnlineHint">Browse locally. Confirm downloads at preview.</span>
+          </div>
         </header>
         <div id="modelPages">
           <span id="libraryCount" role="status"></span>
@@ -689,7 +702,15 @@
           <button id="libraryNext" aria-label="More models">→</button>
         </div>
         <div id="modelCards" role="group" aria-label="Available models"></div>
-        <p id="libraryEmpty" role="status" hidden>No matching models. Try a shorter name or describe a custom design in the chat.</p>
+        <div id="libraryEmpty" hidden>
+          <span role="status">No models match these filters.</span>
+          <button id="libraryReset" class="quiet-button">Reset filters</button>
+        </div>
+        <div id="libraryTray" hidden>
+          <span id="libraryTotal" role="status" aria-atomic="true"></span>
+          <div id="libraryPicks" role="group" aria-label="Selected models"></div>
+          <button id="libraryClear" class="quiet-button" aria-label="Clear selected models">Clear</button>
+        </div>
         <footer>
           <span id="libraryCredit">Grab3D + Kenney · CC0</span>
           <span id="libraryNote" role="status" hidden></span>
@@ -827,6 +848,8 @@
           <button id="closeHelp" class="dialog-close" aria-label="Close help" autofocus>×</button
           ><span class="panel-eyebrow">QUICK GUIDE</span>
           <h2 id="helpTitle">From scan to test</h2>
+          <p>Use <b>Try example</b> to explore Pine Island without a scan or an API key.
+            <a href="./windows.html" target="_blank" rel="noopener noreferrer">Windows quick start (Deutsch) ↗</a></p>
           <ol>
             <li>
               <b>Import</b> a local GLB. It is parsed in your browser and never
@@ -844,6 +867,7 @@
               <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. Small scans without a player start are automatically fitted to 40 m when possible. Undo map scale restores the original size before gameplay edits.
               <br><b>AI Prompt</b> accepts English and German. Start with “Make a game where I collect two stars and avoid a guard”. After applying the preview, try “Once I pick up the first star, turn off the guard”. Use “Add a coin” to extend the route. Enter previews a free command. Shift + Enter starts a new line. Only the button labelled Preview with OpenAI can request a paid preview. Recent chat messages stay in this tab until you clear them, change scenes or reload.
               <br>Use <b>+</b> for presets. <b>Objects</b> adds decorative 3D objects. You can also enter a game command here. AGC recognises what you want to edit. Try “Add two trees and a bench” for free. Connect OpenAI to sketch a new object from simple shapes. Preview it, then apply, move, resize or remove it. Players can walk through decorations. Select a placed object and use either Move button to choose a spot. To transform the scan, select the scan first.
+              <br><b>+ → 3D library</b> lets you filter by collection and choose up to eight models. In <b>+ → AI chat</b>, use <b>Check online for missing models</b> to look for extra matches on GitHub. This search uses no OpenAI credits.
               <br><b>+ → Mission</b> offers three local games. Try <b>Moonlight escape</b> to wake a pursuer with a star. For a custom mission, connect OpenAI and describe the items, guards, timer or lighting. Review the full replacement before applying it.
               <br><b>+ → Edit game → Place at a landmark</b> appears when AGC finds a reachable landmark. Choose a place and an object, then select <b>Use in prompt</b>. Check suggested locations in Game Test.
               <br><b>Advanced</b> opens Object, Scan, Gameplay, Walk and View settings. Choose AI Prompt to return to your text.

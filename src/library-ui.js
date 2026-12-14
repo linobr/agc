@@ -1,15 +1,67 @@
+import './library.css';
 import { queryLibrary, searchLibrary } from './library-query.js';
-import { LIBRARY, ASSETS } from './asset-catalog.mjs';
+import { ALL_MODELS, LIBRARY, ASSETS } from './asset-catalog.mjs';
 import { normalizeRequest } from './prompt-language.js';
 
 const $ = id => document.getElementById(id);
+
+// Filter whole collections before paging. These labels describe the
+// approved catalog, and never decide which model a free-form prompt uses.
+const packs = new Map(), labels = new Map();
+const titleCase = slug => slug.split('-').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
+for (const entry of ALL_MODELS) {
+  const folder = entry.online ? 'kenney' : entry.file.split('/')[0];
+  const kenney = folder === 'kenney';
+  const key = kenney ? entry.page.split('/').at(-1) : folder;
+  const provider = kenney ? 'Kenney' : 'Grab3D';
+  const name = kenney ? titleCase(key) : folder === 'library' ? 'Original' : titleCase(folder);
+  if (!packs.has(key)) packs.set(key, { provider, name, online: !!entry.online, models: [] });
+  packs.get(key).models.push(entry);
+}
+for (const { provider, name, models } of packs.values()) {
+  const occurrences = new Map();
+  for (const entry of models) {
+    const variant = (occurrences.get(entry.name) || 0) + 1;
+    occurrences.set(entry.name, variant);
+    labels.set(entry, provider + ' · ' + name + (variant > 1 ? ' #' + variant : ''));
+  }
+}
+
+function collectionOptions(select, includeOnline) {
+  const previous = select.value;
+  const source = includeOnline ? ALL_MODELS : LIBRARY;
+  const collections = new Map([['', source]]);
+  select.replaceChildren(new Option('All collections', ''));
+  if (includeOnline) {
+    collections.set('online', source.filter(entry => entry.online));
+    select.append(new Option('Online only', 'online'));
+  }
+  for (const provider of new Set([...packs.values()].map(pack => pack.provider))) {
+    const group = document.createElement('optgroup');
+    group.label = provider;
+    const list = [...packs].filter(([, pack]) => pack.provider === provider && (includeOnline || !pack.online));
+    // Preserve search tie-breaking order even when the menu is alphabetized.
+    const members = new Set(list.flatMap(([, pack]) => pack.models));
+    collections.set(provider, Object.freeze(source.filter(entry => members.has(entry))));
+    list.sort((a, b) => a[1].name.localeCompare(b[1].name, 'en'));
+    group.append(new Option('All ' + provider, provider));
+    for (const [key, pack] of list) {
+      collections.set(key, Object.freeze(pack.models));
+      group.append(new Option(pack.name + (pack.online ? ' · Online' : ''), key));
+    }
+    select.append(group);
+  }
+  if (collections.has(previous)) select.value = previous;
+  return collections;
+}
 
 function modelButton(entry) {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.model = entry.id;
-  const pack = entry.file.startsWith('kenney/') ? 'Kenney · ' + entry.page.split('/').at(-1).replaceAll('-', ' ') : 'Grab3D';
+  const pack = labels.get(entry) + (entry.online ? ' · Online download' : '');
   button.title = entry.name + ' · ' + pack + ' · CC0';
+  button.setAttribute('aria-label', entry.name + ', ' + pack);
   const image = new Image();
   image.alt = '';
   image.src = import.meta.env.BASE_URL + entry.thumb;
@@ -17,7 +69,13 @@ function modelButton(entry) {
   image.decoding = 'async';
   const name = document.createElement('span');
   name.textContent = entry.name;
+  name.dataset.pack = labels.get(entry);
   button.append(image, name);
+  if (entry.online) {
+    const badge = document.createElement('small');
+    badge.textContent = '↓ Online';
+    button.append(badge);
+  }
   return button;
 }
 
@@ -39,57 +97,88 @@ export function initLibrary({ open, insert, field }) {
   const dialog = $('modelLibrary'), search = $('librarySearch'), cards = $('modelCards');
   const use = $('insertModels'), suggestions = $('modelSuggestions');
   const selected = new Set();
+  const filter = $('libraryCollection'), includeOnline = $('libraryOnline');
+  let collections;
+  const picks = $('libraryPicks'), tray = $('libraryTray');
   const replace = $('replaceModels'), note = $('libraryNote');
   const limit = 8;
   function combined() {
     return appendModels(field().value, promptFor([...selected]));
   }
-  let opener, offset = 0, pinned;
+  let opener, offset = 0, pinned, draftModels;
   const pageSize = 24;
   function commit(text, append = false) {
     // A model explicitly selected from the list must retain its exact ID,
     // including when two packs use the same name.
-    const draft = field().value.trim();
-    let base = { groups: [], missing: [] };
-    if (append) {
-      // Preserve the entire draft. Mixed instructions stay with the planner.
-      try { base = pinned?.text === draft ? pinned : queryLibrary(draft, LIBRARY); }
-      catch { base = null; }
-    }
-    const picks = [...selected].map(entry => ({
+    const base = append ? draftModels : { groups: [], missing: [] };
+    const chosen = [...selected].map(entry => ({
       kind: 'asset', assetId: entry.id, count: 1, scale: 1, color: null, parts: [], placement: 'auto',
     }));
-    pinned = base && { pinned: true, text: text.trim(), missing: base.missing, groups: base.groups.concat(picks) };
+    pinned = base && { pinned: true, text: text.trim(), missing: base.missing, groups: base.groups.concat(chosen) };
     insert(text, append);
+  }
+  function showPicks() {
+    tray.hidden = selected.size === 0;
+    $('libraryTotal').textContent = selected.size + ' of ' + limit;
+    picks.replaceChildren(...[...selected].map((entry, index) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.title = 'Remove ' + entry.name + ', ' + labels.get(entry) + (entry.online ? ' · Online download' : '');
+      chip.setAttribute('aria-label', chip.title);
+      const thumb = new Image();
+      thumb.alt = '';
+      thumb.src = import.meta.env.BASE_URL + entry.thumb;
+      chip.append(thumb, (entry.online ? '↓ ' : '') + entry.name);
+      chip.onclick = () => {
+        selected.delete(entry);
+        update();
+        (picks.children[index] || picks.lastChild || search).focus();
+      };
+      return chip;
+    }));
   }
   function update() {
     const draft = !!field().value.trim();
     const over = selected.size && combined().length > field().maxLength;
+    const tooMany = draftModels && selected.size + draftModels.groups.reduce((n, g) => n + g.count, 0) > limit;
+    const needsDownload = [...selected].some(entry => entry.online);
+    const incompatible = needsDownload && draft && !draftModels;
     replace.hidden = !draft;
     replace.disabled = !selected.size;
-    use.disabled = !selected.size || !!over;
+    use.disabled = !selected.size || !!over || !!tooMany || incompatible;
     use.textContent = (draft ? 'Add to prompt' : 'Use in prompt') + (selected.size ? ' (' + selected.size + ')' : '');
     const full = selected.size === limit;
-    note.textContent = over ? 'Shorten your draft first.' : full ? '8 selected · Deselect one to add another.' : '';
+    note.textContent = incompatible ? 'Choose Replace draft to keep the selected models, or cancel to keep your text.' :
+      over ? 'Shorten your draft first.' :
+      tooMany ? 'This would exceed eight models. Select fewer or replace the draft.' :
+      full ? '8 selected · Deselect one to add another.' :
+      needsDownload ? 'Preview asks before downloading from GitHub.' : '';
     note.hidden = !note.textContent;
     $('libraryCredit').hidden = !note.hidden;
-    for (const card of cards.children) card.disabled = full && card.getAttribute('aria-pressed') !== 'true';
+    showPicks();
+    const ids = new Set([...selected].map(entry => entry.id));
+    for (const card of cards.children) {
+      const active = ids.has(card.dataset.model);
+      card.setAttribute('aria-pressed', String(active));
+      card.disabled = full && !active;
+    }
   }
   function render() {
-    const results = searchLibrary(search.value, LIBRARY, LIBRARY.length);
+    const source = collections.get(filter.value);
+    const results = searchLibrary(search.value, source, source.length);
     const entries = results.slice(offset, offset + pageSize);
     $('libraryBack').disabled = offset === 0;
     $('libraryNext').disabled = offset + pageSize >= results.length;
     $('libraryCount').textContent = (results.length ? (offset + 1) + '–' + (offset + entries.length) + ' of ' : '') +
-      results.length + ' models';
-    $('librarySearch').placeholder = 'Search ' + LIBRARY.length + ' models from Grab3D and Kenney';
+      results.length + (results.length === 1 ? ' model' : ' models');
+    search.placeholder = 'Search ' + source.length + ' models';
     cards.replaceChildren(...entries.map(entry => {
       const button = modelButton(entry);
-      button.setAttribute('aria-pressed', String(selected.has(entry)));
       button.onclick = () => {
         if (!selected.delete(entry)) selected.add(entry);
-        button.setAttribute('aria-pressed', String(selected.has(entry)));
         update();
+        if (selected.has(entry)) picks.scrollLeft = picks.scrollWidth;
+        button.scrollIntoView({ block: 'nearest' });
       };
       return button;
     }));
@@ -100,17 +189,39 @@ export function initLibrary({ open, insert, field }) {
   $('openLibrary').onclick = () => {
     opener = $('welcomeGuide').hidden ? $('promptPlus') : $('ideaPlus');
     open();
+    // Keep exact variants across picker visits. Online models always need
+    // an exact ID for confirmation and download before preview.
+    const draft = field().value.trim();
+    try { draftModels = pinned?.text === draft ? pinned : queryLibrary(draft, LIBRARY); }
+    catch { draftModels = null; }
     selected.clear();
-    offset = 0;
-    search.value = '';
-    render();
+    resetFilters();
     dialog.showModal();
   };
   $('closeLibrary').onclick = () => dialog.close();
   dialog.onclose = () => {
     if (document.activeElement === document.body) opener?.focus({ preventScroll: true });
   };
-  search.oninput = () => { offset = 0; render(); };
+  search.oninput = filter.onchange = () => { offset = 0; render(); };
+  includeOnline.onchange = () => {
+    collections = collectionOptions(filter, includeOnline.checked);
+    offset = 0;
+    render();
+  };
+  function resetFilters() {
+    search.value = filter.value = '';
+    includeOnline.checked = false;
+    includeOnline.onchange();
+  }
+  $('libraryReset').onclick = () => {
+    resetFilters();
+    search.focus();
+  };
+  $('libraryClear').onclick = () => {
+    selected.clear();
+    update();
+    search.focus();
+  };
   $('libraryBack').onclick = () => { offset -= pageSize; render(); };
   $('libraryNext').onclick = () => { offset += pageSize; render(); };
   use.onclick = () => {

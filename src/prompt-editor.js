@@ -2,9 +2,11 @@ import { customName, resolveScenery } from './scenery-reference.js';
 import { propCommand, previewPropAction, syncPropActions } from './prop-actions.js';
 import { chatIntent, checkChatObjects, newObjectRole, placeRequested, resolveAnchor } from './prompt-objects.js';
 import { assetById, LIBRARY } from './asset-catalog.mjs';
+import { ONLINE } from './online-catalog.mjs';
+import { resolveOnline } from './online-library.js';
 import { queryLibrary } from './library-query.js';
 import { libraryPreview } from './library-preview.js';
-import { prepareAssets } from './asset-loader.js';
+import { prepareAssets, onlineDownloadsNeeded } from './asset-loader.js';
 import { initLibrary } from './library-ui.js';
 import { objectFollowup, changeObject, withLaunch, conversationPreview } from './conversation.js';
 import { initPromptChat } from './prompt-chat.js';
@@ -286,6 +288,10 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     input.placeholder = mode === 'talk' ? 'Ask a question or describe several changes at once…' : designing ? 'A moonlit treasure hunt where the first coin wakes a slow pursuer'
       : decorating ? 'Add two trees and a bench near the bridge' : defaultPlaceholder;
     firstIdea.placeholder = mode === 'edit' ? 'Describe your game…' : input.placeholder;
+    updateHelp();
+  }
+  function updateHelp() {
+    const designing = mode === 'mission', decorating = mode === 'scenery';
     const cloud = openAi.active && !openAi.limited;
     const notice = 'Only “Preview with OpenAI” can use API credits. Your scan stays here.';
     if (mode === 'talk') help.textContent = notice;
@@ -380,7 +386,13 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     message(text);
   }
   const libraryFirst = $('libraryFirst');
-  libraryFirst.onchange = () => { message(); refresh(); input.focus(); };
+  const searchOnline = $('searchOnline');
+  libraryFirst.onchange = searchOnline.onchange = () => {
+    if (!libraryFirst.checked) searchOnline.checked = false;
+    message();
+    refresh();
+    input.focus();
+  };
   // Use exactly the same routing for the visible send button and dispatch.
   // A failed search must never turn a local click into a paid request.
   function findModels(text) {
@@ -393,13 +405,16 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
       if (!context?.decided || context.details.length) return;
       text = context.brief;
     }
-    let result;
+    let result, indexed;
     try {
-      result = queryLibrary(text, LIBRARY);
+      result = queryLibrary(text, LIBRARY, mode === 'talk' ? { vocabulary: ONLINE } : {});
       if (!result && mode === 'talk') {
         // A short list or a model title also works without a leading verb.
-        const bare = queryLibrary(text, LIBRARY, { bare: true });
-        if (bare?.groups.length || bare && /^(?:an?|ein(?:e[nmrs]?)?|\d+) /i.test(text)) result = bare;
+        const bare = queryLibrary(text, LIBRARY, { bare: true, vocabulary: ONLINE });
+        if (bare && !bare.groups.length)
+          indexed = queryLibrary(text, LIBRARY, { bare: true, vocabulary: ONLINE, fallback: ONLINE });
+        if (bare && (bare.groups.length || indexed?.groups.length || /^(?:an?|ein(?:e[nmrs]?)?|\d+) /i.test(text)))
+          result = bare;
       }
     } catch (error) {
       if (mode === 'talk') throw error;
@@ -415,6 +430,12 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
         try { existing = objectRequest(text); } catch { /* the full list is already parsed */ }
         if (existing?.plan && !existing.plan.groups.some(g => g.kind === 'custom')) return;
       }
+    }
+    if (mode === 'talk' && result.missing.length) {
+      // A shipped title is a hint. Only an explicit preview can check availability.
+      indexed ??= queryLibrary(text, LIBRARY, { bare: true, vocabulary: ONLINE, fallback: ONLINE });
+      const hints = indexed?.groups.filter(g => assetById(g.assetId).online).map(g => assetById(g.assetId).name);
+      return { ...result, lookupText: text, hints };
     }
     return result;
   }
@@ -470,16 +491,21 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     preview.disabled = !text || !ready;
     preview.title = blocked ? $('pendingPrompt').textContent : ready ? '' : 'Find a player start before previewing changes.';
     const designing = mode === 'mission', talking = mode === 'talk' || mode === 'edit' && isQuestion(text);
-    const role = !designing && text && propCommand(text);
-    const createRole = !designing && text && newObjectRole(text);
-    const followup = !designing && text && objectFollowup(text);
+    const pinned = !designing && text && library.selection(text);
+    const role = !pinned && !designing && text && propCommand(text);
+    const createRole = !pinned && !designing && text && newObjectRole(text);
+    const followup = !pinned && !designing && text && objectFollowup(text);
     const overContextLimit = mode === 'talk' && chat.reviewContext(text);
     const contextual = mode === 'talk' && $('includeContext').checked;
     let cloud = false, custom = false, localLaunch = false, target = mode;
     let unknown = false;
-    let searching = false;
+    let searching = false, missingModels = false;
     if (ready && !role && !createRole && !followup && !preview.hidden) {
-      try { searching = !!findModels(text); }
+      try {
+        const result = findModels(text);
+        searching = !!result;
+        missingModels = !!result?.lookupText;
+      }
       catch { searching = mode === 'talk' && libraryFirst.checked; }
     }
     if (searching) {
@@ -514,9 +540,15 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     $('tryChat').hidden = !choices.hidden || review || designing || talking || !ready || !text ||
       !(unknown || status.classList.contains('warning'));
     $('libraryOption').hidden = review || mode !== 'talk';
+    $('onlineOption').hidden = $('libraryOption').hidden || !libraryFirst.checked || cloud || !!pinned ||
+      (!!text && !missingModels && !searchOnline.checked);
+    const online = missingModels && searchOnline.checked;
+    const downloads = pinned && onlineDownloadsNeeded(pinned.groups);
     $('libraryOption').title = 'Search ' + LIBRARY.length + ' local models from Grab3D and Kenney. Uncheck for custom designs.';
-    if (mode === 'talk') help.textContent = searching ? 'Grab3D + Kenney · Free local search.' :
-      'Only “Preview with OpenAI” can use API credits. Your scan stays here.';
+    if (downloads) help.textContent = 'Online selection · Confirm the GitHub download when you preview. No API credits.';
+    else if (mode === 'talk' && searching) help.textContent = online ?
+      'Free search · Check Kenney on GitHub for missing models.' : 'Grab3D + Kenney · Free local search.';
+    else updateHelp();
     $('contextOption').hidden = mode !== 'talk' || !chat.hasPrevious || review;
     $('connectForObjects').textContent = talking ? (openAi.limited ? 'Reconnect OpenAI to chat' : 'Set up OpenAI to chat') : openAi.limited ? 'Reconnect for a custom object' : 'Set up OpenAI for a custom object';
     controls.refresh(!$('inspector').hidden && mode === 'scenery' && !review && !blocked && !$('createTools').hidden && !$('promptPanel').hidden);
@@ -526,7 +558,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     preview.toggleAttribute('data-library', searching);
     preview.toggleAttribute('data-local-launch', localLaunch);
     preview.textContent = searching ? 'Preview library models' : cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
-    if (!preview.disabled) preview.title = searching ? 'Search 3D libraries locally (Enter)' : cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
+    if (!preview.disabled) preview.title = downloads ? 'Preview selected models with a download (Enter)' : online ? 'Check installed and online models (Enter)' : searching ? 'Search 3D libraries locally (Enter)' : cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
     if (cloud && overContextLimit) {
       preview.disabled = true;
       preview.title = $('contextNotice').textContent;
@@ -609,7 +641,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     field: chat.field,
     insert(text, preserveMode = false) {
       if (proposal || pending) return;
-      if (!preserveMode && mode === 'mission') chooseMode('scenery');
+      if (mode === 'mission' && (!preserveMode || library.selection(text.trim()))) chooseMode('scenery');
       const field = chat.field();
       field.value = text;
       field.oninput();
@@ -656,7 +688,8 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     refresh();
     try {
       const asking = openAi.linked ? 'Confirm this prompt in AGC Local…' : 'Asking OpenAI for a game edit…';
-      const role = mode !== 'mission' && propCommand(text);
+      const pinned = mode !== 'mission' && library.selection(text);
+      const role = !pinned && mode !== 'mission' && propCommand(text);
       if (role) {
         const state = read();
         const id = role.name ? resolveScenery(role.name, state.scenery, chosenId).id :
@@ -665,8 +698,8 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
         message(proposal.summary);
         return;
       }
-      const createRole = mode !== 'mission' && newObjectRole(text);
-      const edit = mode !== 'mission' && objectFollowup(text);
+      const createRole = !pinned && mode !== 'mission' && newObjectRole(text);
+      const edit = !pinned && mode !== 'mission' && objectFollowup(text);
       if (edit && (edit.reference || !(mode === 'talk' && $('includeContext').checked))) {
         proposal = { ...snapshot(), ...changeObject(edit, read(), controls.selectionId, chosenId), followup: true };
         message(proposal.summary);
@@ -675,9 +708,21 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
       const models = !createRole && !edit && findModels(text);
       if (models) {
         const state = read();
-        checkCapacity(models, state);
-        message('Checking the 3D libraries…');
-        const changes = await libraryPreview(models, state, request.controller.signal, describeScenery);
+        const online = models.lookupText && searchOnline.checked;
+        message(online ? 'Checking the Kenney catalog on GitHub…' : 'Checking the 3D libraries…');
+        const signal = request.controller.signal;
+        let matches = online ? await resolveOnline(models, signal) : models;
+        if (models.pinned && onlineDownloadsNeeded(models.groups)) {
+          const ok = window.confirm('Download the selected online models from GitHub for this preview? Only model file requests leave AGC. Your text and scan stay here.');
+          if (!ok) {
+            message('Download cancelled. Your scene is unchanged.');
+            return;
+          }
+          matches = { ...models, allowOnline: true };
+        }
+        if (pending !== request) return;
+        if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+        const changes = await libraryPreview(matches, state, signal, describeScenery);
         if (pending !== request) return;
         if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
         proposal = { ...snapshot(), ...changes };

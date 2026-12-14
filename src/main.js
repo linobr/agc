@@ -28,7 +28,7 @@ import { islandPreview } from './island-preview.js';
 import { GAME_LIMITS, GameSession } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
 import { inspectGameReadiness } from "./game-readiness.js";
-import { prepareAssets, assetBytes, releaseUnusedAssets } from './asset-loader.js';
+import { prepareAssets, onlineDownloadsNeeded, assetBytes, releaseUnusedAssets } from './asset-loader.js';
 import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableGame, readPlayableData } from "./playable-export.js";
 import { DEFAULT_WALK, MAX_PROJECT_BYTES, MAX_GLB_BYTES, fileName, checkScanName, checkImportPose, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
 
@@ -141,7 +141,7 @@ let objects = [],
   toastTimer,
   pendingProject = null, pendingDraft = null, pendingApproval = null;
 let drafts, activeExport = null;
-let activeScanAnalysis = null;
+let activeScanAnalysis = null, activeModelDownload = null;
 let walkSettings = { ...DEFAULT_WALK }, spawnMode = false;
 let walkData = null, walkPlayer = null, walkSignature = '', walkView = null, walkAccumulator = 0;
 let gameSession = null, gameRespawnVersion = 0, starter = null;
@@ -932,6 +932,7 @@ async function applyProject(project, {
   modelRoot = null, token = loadToken, modelBytes = null, file = null, recovered = null, approval = null,
 } = {}) {
   const prepared = [];
+  let approved = true;
   try {
     // Validate geometry and transformed bounds before replacing the current scene.
     for (const data of project.objects) {
@@ -946,8 +947,26 @@ async function applyProject(project, {
       localBoundsFor(root);
     }
     // Complete library checks before replacing or discarding any current work.
-    if (project.scenery?.some(item => item.kind === 'asset'))
-      await prepareAssets(project.scenery, { embedded: offlineAssets });
+    if (project.scenery?.some(item => item.kind === 'asset')) {
+      const count = offlineAssets === undefined ? onlineDownloadsNeeded(project.scenery) : 0;
+      if (count) {
+        approved = token === loadToken && window.confirm(
+          `Download ${count} online model${count === 1 ? '' : 's'} to open this project? GitHub receives the model file requests. Your scan and project stay here.`
+        );
+      }
+      if (approved && token === loadToken) {
+        const download = count ? new AbortController() : null;
+        if (download) {
+          activeModelDownload = download;
+          $("loadProgress").textContent = "Downloading and verifying library models…";
+        }
+        try {
+          await prepareAssets(project.scenery, { embedded: offlineAssets, allowOnline: count > 0, signal: download?.signal });
+        } finally {
+          if (activeModelDownload === download) activeModelDownload = null;
+        }
+      }
+    }
   } catch (error) {
     for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); }
     if (modelRoot && !prepared.some(({ root }) => root === modelRoot)) cleanNode(modelRoot);
@@ -957,7 +976,7 @@ async function applyProject(project, {
   // should not cost the current scene, or even ask whether to replace it.
   // The source may have changed while choosing a GLB or reviewing a prior scene.
   const current = () => token === loadToken && (!drafts || drafts.isCurrent(recovered));
-  const confirmed = current() && (!drafts || approval === drafts.fingerprint() || await drafts.confirmReplacement());
+  const confirmed = approved && current() && (!drafts || approval === drafts.fingerprint() || await drafts.confirmReplacement());
   if (!confirmed || !current()) {
     for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); }
     if (token === loadToken) {
@@ -2167,6 +2186,7 @@ bindFileInput("projectScanInput", openProjectScan);
 $("cancelScanAnalysis").addEventListener("click", cancelScanAnalysis);
 $("cancelProject").addEventListener("click", () => {
   cancelScanAnalysis();
+  activeModelDownload?.abort();
   ++loadToken;
   clearPendingProject();
   finishLoading();

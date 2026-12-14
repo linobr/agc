@@ -339,3 +339,8 @@
 #modelPages { display: flex; align-items: center; gap: 6px; margin: 0 22px 8px; }
 #libraryCount { font-size: 12px; color: var(--muted); margin-right: auto; }
 #modelPages button { min-width: 36px; min-height: 30px; border-radius: 9px; }
+
+#onlineOption { margin: 6px auto 0; font-size: 12px; color: #15553e; }
+#onlineOption label { display: flex; justify-content: center; align-items: center; gap: 6px; cursor: pointer; }
+#searchOnline { accent-color: var(--green); }
+#onlineInfo { margin: 3px auto 0; max-width: 32ch; text-align: center; font-size: 11px; line-height: 1.4; color: var(--muted); }

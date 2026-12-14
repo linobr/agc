@@ -1,10 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { LIBRARY } from '../src/asset-catalog.mjs';
+import { ALL_MODELS, LIBRARY } from '../src/asset-catalog.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url));
 const instructions = `AGC local editor
+
+Windows quick start in German: https://linobr.github.io/agc/windows.html
 
 1. Install Node.js 22 or newer from https://nodejs.org/ if needed.
 2. Extract the entire ZIP. No npm install is required.
@@ -32,6 +34,14 @@ Choose + then AI chat. Search 3D libraries first matches simple object
 lists against local Kenney and Grab3D models. Check the names and any
 missing items, then choose Apply changes. Browse all packs in + > 3D
 library. Uncheck the search option to request a custom design.
+
+Check online for missing models is optional. AGC searches the current
+Kenney catalog for verified matches. GitHub receives catalog and model
+file requests, never your prompt, scan or API key. Browse online models
+using local thumbnails in + > 3D library. Opening a project with online
+models may require downloading the models again. Export a playable ZIP
+to play without a connection.
+
 You can also ask questions or combine changes. Preview with
 OpenAI can use API credits. For replies such as "you decide" after a question,
 Include previous exchange is checked automatically. Review what will be sent
@@ -62,7 +72,7 @@ keep the original GLB with it. Decorations require v9 or newer and jump pads
 require v10 or newer. Projects with library models use v11. Keep the library
 folder in place. A playable ZIP includes each model your game uses once.
 
-Use + > 3D library to choose up to 8 of the 24 models in one prompt.
+Use + > 3D library to choose up to 8 models in one prompt.
 Add a lighthouse, apply it, then try "Place a boat next to the lighthouse".
 Select the lighthouse in Objects. Under In game, preview a jump pad,
 checkpoint or finish goal. The action moves with the model.
@@ -152,9 +162,9 @@ export function portableEditor() {
     writeBundle({ dir }, bundle) {
       // Ship only catalogued files. Never include unrelated uploads from public/.
       const assets = [
-        'index.html', 'examples/pine-island.agc', 'examples/pine-island.glb',
+        'index.html', 'windows.html', 'examples/pine-island.agc', 'examples/pine-island.glb',
         'assets/agc-playable-template.html', 'play/example/index.html',
-        ...new Set(LIBRARY.flatMap(({ file, thumb }) => [file, thumb])),
+        ...new Set([...LIBRARY.map(e => e.file), ...ALL_MODELS.map(e => e.thumb)]),
         ...Object.keys(bundle).filter(name => /^assets\/(?:index|scan-analysis\.worker)-[\w-]+\.(?:js|css)$/.test(name)).sort(),
       ];
       const server = read('scripts/portable-server.mjs').toString()
@@ -164,7 +174,8 @@ export function portableEditor() {
         ['Start AGC.command', Buffer.from(macStarter), true],
         ['Start AGC.cmd', Buffer.from(windowsStarter)],
         ...['LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs',
-          'src/asset-catalog.mjs', 'src/cozy-catalog.mjs', 'src/kenney-catalog.mjs'].map(name => [name, read(name)]),
+          'src/asset-catalog.mjs', 'src/cozy-catalog.mjs', 'src/kenney-catalog.mjs',
+          'src/online-catalog.mjs', 'src/online-rows.mjs'].map(name => [name, read(name)]),
         ...assets.map(name => ['agc/' + name, readFileSync(join(dir, name))]),
       ];
       writeFileSync(join(dir, 'agc-local.zip'), zip(entries));

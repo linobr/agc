@@ -38,7 +38,7 @@ function indexLibrary(entries) {
     const plurals = new Set([pluralName, ...strings(entry.plurals).map(normalize)]);
     const labels = new Set([name, ...strings(entry.aliases).map(normalize), ...plurals]);
     if (typeof entry.slug === 'string') labels.add(normalize(entry.slug));
-    const tags = Array.isArray(entry.tags) ? entry.tags.join(' ') : entry.tags;
+    const tags = Array.isArray(entry.tags) ? strings(entry.tags).join(' ') : entry.tags;
     models.push({ entry, labels: [...labels], tags: typeof tags === 'string' ? normalize(tags) : '' });
     function record(noun, plural, rank) {
       if (noun && (!lookup.has(noun) || rank < lookup.get(noun).rank))
@@ -66,11 +66,26 @@ function indexLibrary(entries) {
 // Use the existing bilingual dictionary solely for a second lookup. A
 // translation without a matching model still counts as a missing item.
 function lookupModel(noun, lookup, translate = true) {
-  if (lookup.has(noun)) return lookup.get(noun);
-  if (!translate) return;
+  const direct = lookup.get(noun);
+  if (direct?.rank <= 1 || !translate) return direct;
   const translation = presetNames.get(noun);
   const result = translation && lookup.get(translation.kind);
-  return result && { ...result, plural: translation.count > 1 };
+  // Prefer an exact translated category over a loose alias for a specific
+  // variant. A supplied exact name always takes precedence.
+  if (!result || direct && direct.rank <= result.rank) return direct;
+  return { ...result, plural: translation.count > 1 };
+}
+
+// Suggest a close spelling only in the manual picker. A single insertion,
+// deletion, replacement or letter swap never authorizes automatic placement.
+function closeSpelling(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length < b.length) [a, b] = [b, a];
+  let i = 0;
+  while (i < b.length && a[i] === b[i]) i++;
+  if (a.length !== b.length) return a.slice(i + 1) === b.slice(i);
+  return a.slice(i + 1) === b.slice(i + 1) ||
+    (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
 }
 
 // Full matches outrank related names, then tags. Break ties in catalog order.
@@ -91,14 +106,43 @@ export function searchLibrary(query, entries, limit = 30) {
       : words.every(word => partial(tags, word) || labels.some(label => partial(label, word))) ? 4 : null;
     if (score !== null) results.push({ entry, score });
   }
+  if (!results.length && term.length >= 5 && /^[a-z ]+$/.test(term)) {
+    for (const { entry, labels } of models) {
+      if (labels.some(label => closeSpelling(term, label))) results.push({ entry, score: 5 });
+      if (results.length >= limit) break;
+    }
+  }
   return results.sort((a, b) => a.score - b.score).slice(0, limit).map(result => result.entry);
 }
 
-const ambiguous = /\b(?:the|that|which|where|what|can|could|why|how|do|i|you|me|it|this|would|should|please|help|something|anything|whatever|things?|objects?|scenery|scan|map|scene|just|instead|using|from|with|mit|made|and|und|der|die|das|den|als|wie|was|warum|welche\w*|du|ich|mir|soll\w*|bitte|mich|launch\w*|bounce\w*|katapult\w*|spring\w*|add|create|build|make|put|place|give|generate|write|show|tell|send)\b/;
-const unresolved = /\b(?:near|beside|around|next|on|in|by|at|to|behind|above|below|under|over|left|right|links|rechts|am|beim|bei|neben|auf|hinter|vor|unter|ueber|aus)\b/;
+const ambiguous = /\b(?:too|only|itself|there|here|becomes?|modify|the|that|which|where|what|can|could|why|how|do|i|you|me|it|this|would|should|please|help|something|anything|whatever|things?|objects?|scenery|scan|map|scene|just|instead|using|from|with|mit|made|and|und|der|die|das|den|als|wie|was|warum|welche\w*|du|ich|mir|soll\w*|bitte|mich|launch\w*|bounce\w*|katapult\w*|spring\w*|add|create|build|make|put|place|give|generate|write|show|tell|send)\b/;
+const unresolved = /\b(?:daneben|darauf|dorthin|dort|hier|dahinter|near|beside|around|next|on|in|by|at|to|behind|above|below|under|over|left|right|links|rechts|am|beim|bei|neben|auf|hinter|vor|unter|ueber|aus)\b/;
 
-function parseItem(text, lookup, translate) {
-  const location = placement(text);
+// Don't downgrade a requested gameplay change to an unknown model name.
+// Complete catalog titles containing these words are still unambiguous.
+const effect = /\b(?:gravity|speed|health|damage|jumps?|higher|lower|increase|decrease|reduce|boost|double|triple|everyone|everything|schwerkraft|geschwindigkeit|hoeher|erhoehe?|verringere?|schnell\w*|spruenge|alle[sr]?)\b|^(?:set|adjust|configure|keep|let|allow|tune|enable|disable|slow down|stelle? ein) /;
+
+// Recognize complete titles in a locally shipped index, even if the model
+// isn't available. Never use tags or loose aliases to relax command parsing.
+// A leading action or a standalone gameplay noun still belongs to the editor.
+function catalogTitle(text, vocabulary) {
+  if (!vocabulary) return;
+  const words = text.split(' ');
+  if (quantities.has(words[0]) || /^\d+$/.test(words[0])) words.shift();
+  const noun = words.join(' ');
+  const model = vocabulary.get(normalize(noun));
+  if (!model || model.rank > 1 || action.test(words[0]) || editing.test(words[0]) ||
+      effect.test(words[0] + ' ') || ambiguous.test(words[0]) || nonDesign.test(noun) ||
+      words.length === 1 && gameplay({ text: noun })) return;
+  return model;
+}
+
+function parseItem(text, lookup, translate, vocabulary) {
+  // A final "left" may be part of a model name, not a placement command.
+  const complete = catalogTitle(text, vocabulary);
+  const location = complete ? { text } : placement(text);
+  const known = complete || catalogTitle(location.text, vocabulary);
+  if (!known && editing.test(text)) return null;
   const words = location.text.split(' ');
   const amount = quantities.get(words[0]) ?? (/^\d+$/.test(words[0]) ? Number(words[0]) : null);
   if (amount !== null) {
@@ -121,71 +165,99 @@ function parseItem(text, lookup, translate) {
   }
   // A full model title can include words like "open", "half", "can" and
   // variant numbers. Never give that exception to an alias or a partial hit.
-  const title = named?.rank <= 1 && (words.length > 1 || !gameplay({ text: label }));
-  if (!title && unsupportedNumber.test(label)) throw new Error(countHelp);
+  const title = known || named?.rank <= 1 && (words.length > 1 || !gameplay({ text: label }));
+  if (!title && effect.test(label)) return null;
   if (!label || !title && (invalid.test(label) || action.test(label) || gameplay({ text: label }) ||
       nonDesign.test(label) || ambiguous.test(label) || unresolved.test(label))) return null;
+  if (!title && unsupportedNumber.test(label)) throw new Error(countHelp);
   if (!title && words.some(word => quantities.has(word) || /^\d+$/.test(word))) return null;
   const noun = normalize(words.join(' '));
   const match = lookupModel(noun, lookup, translate);
   const useExact = exact && (!match || exact.rank < match.rank);
   const model = useExact ? exact : match;
-  if (!model && (words.some(word => colorOf(word) || sizes.has(word)) ||
+  if (!model && !known && (words.some(word => colorOf(word) || sizes.has(word)) ||
       !words.every(word => /^[a-z]{2,}(?:-[a-z]+)*$/.test(word)))) return null;
-  const count = amount ?? (model?.plural ? 3 : 1);
+  const count = amount ?? ((model ?? known)?.plural ? 3 : 1);
   const group = model && { kind: 'asset', assetId: model.entry.id, count, parts: [],
     placement: location.placement ?? 'auto', color: useExact ? null : color, scale: useExact ? 1 : scale ?? 1 };
-  return { group, count, label, amount };
+  return { group, count, label, amount, location: location.placement };
 }
 
 // Null lets other editors handle questions, designs, gameplay and mixed
 // instructions. An empty groups array means a valid search without hits.
-export function queryLibrary(text, entries, { bare = false } = {}) {
+// A fallback catalog is indexed lazily. Never let its vocabulary change
+// the list structure or replace an accepted match in the primary catalog.
+export function queryLibrary(text, entries, { bare = false, fallback, vocabulary } = {}) {
   if (typeof text !== 'string' || !Array.isArray(entries) || !text.trim() || text.length > 400 ||
       !text.isWellFormed() || /[\p{Cc}\p{Cf}]/u.test(text) || containsKey(text)) return null;
   const request = normalizeRequest(text);
-  const explicit = /^(?:(?:please|bitte),? )?(?:i(?:['’]?d| would) like|i want|ich m(?:ö|oe?)chte|ich hätte gern) /i.test(text.trim());
+  const explicit = /^(?:(?:please|bitte),? )?(?:i(?:['’]?d| would) like|i want|ich m(?:ö|oe?)chte|ich h(?:ä|ae?)tte gerne?) /i.test(text.trim());
+  // Strip only affirmative list conventions. Negations, instructions,
+  // mixed game changes and conditions continue to the ordinary planner.
   const normalized = fold(request)
+    .replace(/^ich haette gerne? /, '')
     .replace(/,? (?:no questions(?:,? just (?:add|build|do) it)?|keine (?:rueck)?fragen(?:,? einfach (?:hinzufuegen|machen|bauen))?)$/, '')
-    .replace(/^(?:mir )?(.+?) (?:hinzufuegen|einfuegen|platzieren|aufstellen|bauen|erstellen)$/, 'add $1')
+    .replace(/,? (?:if available|if you have (?:it|them)|falls vorhanden|sofern verfuegbar)$/, '')
+    .replace(/^(?:mir )?(?:bitte )?(.+?) (?:hinzufuegen|einfuegen|platzieren|aufstellen|bauen|erstellen)$/, 'fuege $1')
     .replace(/ (?:hinzu|hin|ein)$/, '')
     .replace(/ (?:to|in|on|into) (?:this|my|the) (?:island|map|scene|level|scan|game)$/, '')
-    .replace(/ (?:auf|in) (?:die|der|meine|meiner) (?:map|karte|szene)$/, '')
+    .replace(/ (?:auf|in) (?:die|der|den|dem|meine[nrm]?) (?:map|karte|szene|insel|scan|spiel)$/, '')
+    .replace(/ (?:from (?:the |your |a )?(?:public )?(?:3d )?(?:model |object )?(?:library|libraries)|aus (?:der|den) (?:3d[ -])?(?:modell|objekt)?bibliothek(?:en)?)(?=$|,| (?:and|und|sowie) )/g, '')
+    .replace(/^(add|insert|place|put|fuege|platziere)(?: (?:these|the following|folgende) (?:models|objects|items|modelle|objekte))?:\s*/, '$1 ')
+    .replace(/^(?:spawn(?! (?:point|position|location)\b)|include) /, 'add ')
     .replace(/\b(?:a couple of|a pair of|ein paar) /g, 'two ')
-    .replace(/\ba few /g, 'some ');
+    .replace(/\ba few /g, 'some ')
+    .replace(/\b(\d+)\s*[x×] /g, '$1 ')
+    .replace(/\b(?:as well as|sowie)\b/g, 'and')
+    .replace(/(?:\s*;\s*|\. (?=(?:add|place|put|build|insert|fuege|platziere) ))/g, ', ')
+    .replace(/^(fuege?|stelle?|setze?|platziere?|baue?|erstelle?|gib) (?:mir )?(?:bitte )?noch /, '$1 ')
+    .replace(/ (?:hinzu|ein)(?= und (?:stelle?|fuege?|platziere?|setze?) )/g, '')
+    .replace(/(\bstelle? .+?) auf(?= und |,|$)/g, '$1');
   if (!add.test(normalized) && ((!bare && !explicit) || text.includes('?'))) return null;
-  if (invalid.test(normalized.replace(/\bstop\b/g, '')) || editing.test(normalized)) return null;
+  if (invalid.test(normalized.replace(/\bstop\b/g, ''))) return null;
   if (/\d[.,]\d|(?:[-−–]|^\+)\s*\d/.test(normalized)) throw new Error(countHelp);
   if (/[^a-z0-9# ,+&-]/.test(normalized)) return null;
   // English words can have an unrelated translation, e.g. German "Bank".
-  const translate = !/^(?:add|put|place|insert|create|build|make|design|generate|plant|give|a|an) /.test(request);
+  const translate = !/^(?:add|put|place|insert|create|build|make|design|generate|plant|give|spawn|include|a|an)[ :]/.test(request);
   const original = new Map((request.match(/\p{L}+/gu) ?? []).map(word => [fold(word), word]));
   const { lookup } = indexLibrary(entries);
+  const titles = Array.isArray(vocabulary) ? indexLibrary(vocabulary).lookup : null;
   const groups = [], missing = [];
-  let total = 0;
+  let fallbackLookup;
+  let total = 0, lastPlacement, shareLocation = !/[.;]/.test(request);
   const items = normalized.split(/\s*,\s*(?:(?:and|und|plus) )?|\s*[+&]\s*| (?:and|und|plus) /)
     .flatMap(item => {
-      const raw = item.replace(/^(?:also|auch) /, '');
+      const raw = item.replace(/^(?:also|auch|dazu) /, '');
       if (lookup.get(normalize(raw))?.rank === 0) return raw;
-      return raw.replace(add, '').split(/(?<!\bwith|\bmit) (?=(?:a|an|one|another|ein|eine|einen|\d+) )/);
+      const subject = raw.replace(add, '').replace(/ (?:too|as well)$/, '');
+      if (titles && (catalogTitle(subject, titles) || catalogTitle(placement(subject).text, titles))) return subject;
+      return subject.split(/(?<!\bwith|\bmit) (?=(?:a|an|one|another|two|three|four|five|six|seven|eight|ein|eine|einen|zwei|drei|vier|fue?nf|sechs|sieben|acht|\d+) )/);
     });
   for (const item of items) {
     const pieces = item.split(/ (?:with|mit) /);
     for (const [index, piece] of pieces.entries()) {
-      const parsed = parseItem(piece, lookup, translate);
+      let parsed = parseItem(piece, lookup, translate, titles);
       if (!parsed) return null;
+      if (!parsed.group && Array.isArray(fallback) && fallback.length) {
+        fallbackLookup ??= indexLibrary(fallback).lookup;
+        const alternative = parseItem(piece, fallbackLookup, translate, titles);
+        if (alternative?.group) parsed = alternative;
+      }
       const { group, count, label, amount } = parsed;
       // "With trees" can request a group. "With a striped roof" can
       // describe the preceding design and must not place a separate prop.
       if (index && count === 1 && (group || amount || !/s$/.test(label))) return null;
+      if (lastPlacement) shareLocation = false;
+      lastPlacement = parsed.location;
       total += count;
       if (total > 8) throw new Error(countHelp);
       if (group) groups.push(group);
       else missing.push((amount > 1 ? amount + ' ' : '') + label.replace(/[a-z]+/g, word => original.get(word) ?? word));
     }
   }
-  const last = groups.at(-1);
-  if (last && last.placement !== 'auto' && !missing.length && groups.slice(0, -1).every(group => group.placement === 'auto'))
-    for (const group of groups) group.placement = last.placement;
+  // A trailing location can belong to a missing model. Keep the shared
+  // placement on the available items, without overwriting explicit choices.
+  if (lastPlacement && shareLocation)
+    for (const group of groups) group.placement = lastPlacement;
   return { groups, missing };
 }

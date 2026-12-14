@@ -1,14 +1,17 @@
 # Import and verify library models
 
-The [combined catalog](../src/asset-catalog.mjs) contains **826 CC0 models**. The editor searches two bundled libraries locally and loads matching GLBs from the same AGC installation.
+The [catalog](../src/asset-catalog.mjs) separates **826 bundled CC0 models** (`LIBRARY`) from **1,408 optional online CC0 models**. The manual picker defaults to bundled files. **Include online models** expands it to the full list of versioned IDs (`ALL_MODELS`) used by project validation.
 
 | Collection | Models | Source and import instructions |
 | --- | ---: | --- |
 | Original Grab3D selection | 24 | [Source manifest](../scripts/library-sources.json) and the steps below |
 | Grab3D Cozy | 53 | [Three Cozy kits](cozy-sources.md) |
-| Kenney | 749 | [Twelve packs and pinned GLB distribution](kenney-sources.md) |
+| Kenney, bundled | 749 | [Twelve packs and pinned GLB distribution](kenney-sources.md) |
+| Kenney, online | 1,408 | [23 additional packs and their approval checks](kenney-sources.md#optional-online-models) |
 
-The editor shows the original 24 provider thumbnails and 802 local renders of the imported GLBs. Run `node scripts/render-library.mjs` to rebuild the WebP previews after importing new models.
+The editor ships 24 original provider thumbnails, 802 local renders of the imported GLBs and 1,408 WebP thumbnails from the pinned online distribution. Browsing uses local indexes and thumbnails. Previewing an online selection asks for confirmation before contacting GitHub. Run `node scripts/render-library.mjs` to rebuild the 802 renders and follow the [Kenney instructions](kenney-sources.md#reproduce-the-import) to reproduce the online index and thumbnails.
+
+For a library request in **+ → AI chat**, **Search 3D libraries first** starts enabled. **Check online for missing models** is optional and off by default. A submitted request with missing items can then use the GitHub availability catalog. The browser matches names locally, downloads approved files from a pinned revision as needed and checks their length and SHA-256 digest. GitHub sees the IP address and file requests. Search text, scans and keys stay out of those requests.
 
 ## Check all shipped models
 
@@ -21,7 +24,7 @@ node scripts/import-kenney.mjs --check
 node scripts/render-library.mjs --check
 ```
 
-Each check verifies its own files against the pinned catalog and measures geometry with the editor's local GLB checks. See the linked guides for the Cozy and Kenney import procedures.
+These commands verify the bundled model files, geometry, catalogs and thumbnails. To verify the additional online index, [rebuild it from the pinned archive](kenney-sources.md#reproduce-the-import) and compare the generated rows and previews. This does not require downloading individual models from the live catalog.
 
 ## Original Grab3D selection
 

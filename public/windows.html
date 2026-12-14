@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>AGC unter Windows · Schnellstart</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; color: #17332c; background: #f8faf6; font: 17px/1.55 system-ui, sans-serif }
+    main { width: min(100% - 36px, 720px); margin: 0 auto; padding: 36px 0 56px }
+    header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+    header { justify-content: space-between; color: #316858; font-weight: 650; font-size: .88rem }
+    h1, h2 { line-height: 1.15; letter-spacing: -.035em; text-wrap: balance }
+    h1 { font-size: clamp(2.15rem, 6vw, 3.35rem); margin: 52px 0 12px }
+    h2 { font-size: 1.55rem; margin: 0 }
+    section, details { margin-top: 30px; border-top: 1px solid #cedcd3; padding-top: 24px }
+    a { color: #126247; text-underline-offset: 3px }
+    nav a { background: #106348; color: white; padding: 11px 17px; border-radius: 12px; text-decoration: none; font-weight: 650 }
+    nav a + a { background: #dfede4; color: #104835 }
+    a:hover, summary:hover { text-decoration: underline }
+    :focus-visible { outline: 3px solid #d38d27; outline-offset: 4px }
+    ol { padding-left: 1.45em }
+    li { padding-left: .22em; margin: 10px 0 }
+    li::marker { color: #17654c; font-weight: 700 }
+    kbd, code { background: #e6eee7; padding: 2px 5px; border-radius: 4px; font-size: .93em; overflow-wrap: anywhere }
+    blockquote { margin: 16px 0; padding: 14px 18px; border-left: 4px solid #1e7956; background: #eaf3ea; user-select: all }
+    summary { color: #125d46; font-weight: 650; cursor: pointer }
+  </style>
+</head>
+<body>
+  <main>
+    <header><span>AGC · Automatic Game Creator</span><a lang="en" href="https://github.com/linobr/agc#your-first-game">English guide</a></header>
+    <h1>AGC unter Windows testen</h1>
+    <p>Öffne AGC in einem aktuellen Edge oder Chrome mit WebGL 2. Für die Demo brauchst du weder eine Installation noch ein Konto oder einen API-Schlüssel.</p>
+    <nav aria-label="AGC öffnen">
+      <a href="./">Editor öffnen</a>
+      <a href="./play/example/">Pine Island spielen</a>
+    </nav>
+    <section>
+      <h2>Dein erster Test im Editor</h2>
+      <ol>
+        <li>Klicke auf <strong>Try example</strong>. AGC lädt die Insel mit einem fertigen Spiel. Für einen eigenen Scan wähle stattdessen <strong>Import GLB</strong>.</li>
+        <li>Starte <strong>Walk Test</strong>, um die Karte zu erkunden, oder <strong>Game Test</strong>, um das Spiel auf der Insel zu testen.</li>
+        <li>Bewege dich mit <kbd>WASD</kbd> oder den Pfeiltasten. Mit der <kbd>Leertaste</kbd> springst du, mit <kbd>R</kbd> startest du neu und mit <kbd>Esc</kbd> kommst du zurück zum Editor.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>Objekte per Chat einfügen</h2>
+      <p>Öffne im Editor <strong>AI Prompt → + → AI chat</strong>. Lass <strong>Search 3D libraries first</strong> aktiviert und kopiere diesen Satz ins Eingabefeld.</p>
+      <blockquote lang="en">Add a house, a river, three trees and a bridge.</blockquote>
+      <p>Wähle <strong>Preview library models</strong>. Prüfe die Vorschau und bestätige mit <strong>Apply changes</strong>. AGC meldet fehlende Modelle und Platzprobleme einzeln. Die Modelle dienen zunächst als Dekoration.</p>
+      <p>Unter <strong>+ → 3D library</strong> kannst du Modelle direkt auswählen. <strong>Include online models</strong> zeigt weitere Vorschaubilder. Im Chat ergänzt <strong>Check online for missing models</strong> die Suche, zum Beispiel für <em lang="en">Add an ambulance</em>. GitHub erhält nur die Katalog- und Dateianfragen. Diese Suche kostet keine API-Credits.</p>
+    </section>
+    <section>
+      <h2>Dein Projekt behalten</h2>
+      <p>Wähle <strong>Save Project</strong>. Hebe die Datei <code>.agc</code> und den ursprünglichen <code>.glb</code>-Scan zusammen auf. Bei der Insel hilft <strong>Download original GLB</strong>. Mit <strong>Open Project</strong> lädst du beides wieder. Online-Modelle können einen erneuten Download benötigen.</p>
+    </section>
+    <details>
+      <summary>Optional · Eigene OpenAI-API verwenden</summary>
+      <ol>
+        <li>Installiere <a href="https://nodejs.org/">Node.js ab Version 22</a>. Lade <a href="https://linobr.github.io/agc/agc-local.zip" download>AGC Local für Windows</a> herunter.</li>
+        <li>Klicke im Explorer mit der rechten Maustaste auf das ZIP und wähle <strong>Alle extrahieren</strong>. Öffne den entpackten Ordner und doppelklicke auf <strong>Start AGC.cmd</strong>. Lass das Fenster offen.</li>
+        <li>Benutze die lokale Adresse, die das Fenster anzeigt. Normalerweise ist das <code>http://127.0.0.1:41683/agc/</code>. Öffne dort <strong>AI setup</strong> und verwende nur deinen eigenen API-Schlüssel. Gib ihn niemals im Chat ein.</li>
+      </ol>
+      <p><strong>Preview with OpenAI</strong> übermittelt den angezeigten Text an OpenAI und kann API-Guthaben verbrauchen. Speichere vor dem Beenden dein Projekt. Mit <kbd>Strg</kbd> + <kbd>C</kbd> im Startfenster stoppst du AGC Local.</p>
+    </details>
+    <details>
+      <summary>Die Karte bleibt leer oder der Start klappt nicht</summary>
+      <p>Prüfe, ob WebGL 2 und die Grafikbeschleunigung im Browser verfügbar sind. Teste zuerst <strong>Try example</strong>. Spiele lokal entpackte Dateien nur aus vertrauenswürdigen Quellen ab. Bei einem gesperrten Skript kannst du die Browserdemo ohne Installation nutzen.</p>
+      <p><a href="https://github.com/linobr/agc/blob/main/README.de.md">Vollständige deutsche Anleitung</a></p>
+    </details>
+  </main>
+</body>
+</html>

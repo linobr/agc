@@ -160,3 +160,6 @@ blob-report/
 
 # Private local visual verification
 artifacts/scan-verification/
+
+# Pinned CC0 model for the offline online-library test.
+!/tests/fixtures/kenney-balcony.glb

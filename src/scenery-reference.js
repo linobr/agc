@@ -1,6 +1,6 @@
 import { bridgeCount, isBridgeDesign } from './bridge.js';
 import { riverCount, isRiverDesign } from './river.js';
-import { LIBRARY, assetById } from './asset-catalog.mjs';
+import { ALL_MODELS, assetById } from './asset-catalog.mjs';
 import { containsKey, sceneryKinds } from './prompt-plan.mjs';
 
 // A built-in object is available without a model. Keep singular and plural
@@ -45,30 +45,42 @@ export function sceneryName(item, index) {
 const categories = {
   tree: 'baum', baum: 'tree', tower: 'turm', turm: 'tower', boat: 'boot', boot: 'boat',
 };
-const models = LIBRARY.map(({ id, name, aliases, tags = '' }) => ({
+const models = ALL_MODELS.map(({ id, name, aliases, tags = '' }) => ({
   id, aliases: [name.toLowerCase(), ...aliases].map(fold), tags: tags.split(' '),
   family: name.toLowerCase().match(/^(?:small|miniature|compact|tiny) (.+)$/)?.[1],
 }));
+
+const modelIds = new Map();
+for (const { id, aliases } of models) {
+  for (const alias of new Set(aliases)) {
+    if (!modelIds.has(alias)) modelIds.set(alias, []);
+    modelIds.get(alias).push(id);
+  }
+}
 
 export function sceneryReference(text) {
   if (typeof text !== 'string' || text.length > 100 || containsKey(text)) return null;
   const label = text.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ')
     .replace(/^(?:the|my|this|that|der|die|das|dem|den|des|mein(?:e[nmrs]?)?|dies(?:e[nmrs]?)?) /, '');
-  const match = label.match(/^([\p{L} -]+?)(?: #?(\d{1,2}))?$/u);
+  const match = label.match(/^([\p{L}\d -]+?)(?: #?(\d{1,2}))?$/u);
   if (!match) return null;
-  const noun = fold(match[1])
+  // Model names can contain digits. Only interpret a trailing number as
+  // the scene index when the full label is not already a catalog name.
+  const number = match[2] === undefined || modelIds.has(fold(label)) ? undefined : Number(match[2]);
+  const literal = fold(number === undefined ? label : match[1]);
+  const noun = modelIds.has(literal) ? literal : literal
     .replace(/^(?:park bench|street lamp|pine tree)(?:es|s)?$/, word => word.split(' ')[1])
     .replace(/^(?:lamp posts?|street lights?)$/, word => word.replace(' ', ''));
   const design = bridgeCount(noun) ? 'Bridge' : riverCount(noun) ? 'River' : null;
   const kind = names.get(noun)?.kind ??
     (['custom object', 'eigenes objekt', 'eigenen objekt'].includes(noun) ? 'custom' : null);
-  const exact = models.filter(model => model.aliases.includes(noun)).map(model => model.id);
+  const exact = modelIds.get(noun)?.slice() ?? [];
   const category = Object.hasOwn(categories, noun) ? [noun, categories[noun]] : [];
   const related = models.filter(model => model.family === noun || (kind && model.family === kind) || category.some(word => model.tags.includes(word) ||
     model.aliases.some(alias => alias.endsWith(' ' + word) ||
       (['baum', 'turm', 'boot'].includes(word) && alias.endsWith(word))))).map(model => model.id);
   if (!design && !kind && !exact.length && !related.length) return null;
-  return { label, number: match[2] === undefined ? undefined : Number(match[2]), kind, exact, related, ...(design && { design }) };
+  return { label, number, kind, exact, related, ...(design && { design }) };
 }
 
 export function resolveScenery(reference, scenery = [], chosenId) {
@@ -123,8 +135,9 @@ function relativeTail(text) {
   if (/\b(?:guards?|sentr(?:y|ies)|enemies|enemy|chasers?|patrols?|checkpoints?|gems?|coins?|stars?|chests?|goals?|jump[ -]?pads?|launch[ -]?pads?|bounce[ -]?pads?|(?:launch|bounce|boost|catapult)\w*|gegn\w*|wachen?|wae?chter|kontrollpunkt\w*|sterne?|muenzen?|kristall\w*|ziel\w*|sprung\w*|katapultier\w*)\b/.test(tail))
     return null;
   const relative = sceneryReference(match[1].replace(/^(?:a|an|ein(?:e[nmrs]?)?) /i, ''));
-  // An unnumbered bridge is an existing scan landmark. “Bridge 3”
-  // instead refers to the third item in the placed object list.
-  if (!relative || relative.design === 'Bridge' && relative.number === undefined) return null;
+  // A model named Start or Bridge must not shadow a map location.
+  // Its numbered scene label still addresses the placed object.
+  if (!relative || relative.number === undefined &&
+      (relative.design === 'Bridge' || /^(?:start|spawn|goal|finish|ziel)$/.test(relative.label))) return null;
   return { design, relative };
 }

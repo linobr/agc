@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { readPlayableData } from '../src/playable-export.js';
 import { MAX_PROJECT_BYTES } from '../src/project.js';
-import { LIBRARY } from '../src/asset-catalog.mjs';
+import { ALL_MODELS, LIBRARY } from '../src/asset-catalog.mjs';
 
 const root = await mkdtemp(join(tmpdir(), 'AGC Local '));
 const archive = fileURLToPath(new URL('../dist/agc-local.zip', import.meta.url));
@@ -24,7 +24,7 @@ try {
   await access(join(root, 'Start AGC.cmd'));
   const catalog = await import(pathToFileURL(join(root, 'src', 'asset-catalog.mjs')).href);
   assert(LIBRARY.length, 'Expected a local model library');
-  assert.deepEqual(catalog.LIBRARY, LIBRARY, 'The packaged catalog is out of date');
+  assert.deepEqual(catalog.ALL_MODELS, ALL_MODELS, 'The packaged catalog is out of date');
   server = spawn(process.execPath, ['--import', mock.href, 'agc.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
   const lines = createInterface({ input: server.stdout });
   const [line] = await once(lines, 'line', { signal: AbortSignal.timeout(10000) });

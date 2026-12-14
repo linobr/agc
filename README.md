@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://linobr.github.io/agc/"><strong>Open the editor ↗</strong></a>
+  &nbsp;·&nbsp; <a href="https://linobr.github.io/agc/windows.html">Windows quick start (Deutsch)</a>
   &nbsp;·&nbsp; <a href="https://linobr.github.io/agc/play/example/"><strong>Play Pine Island ↗</strong></a>
   &nbsp;·&nbsp; <a href="#your-first-game">Build a game</a>
   &nbsp;·&nbsp; <a href="#run-locally">Run locally</a>
@@ -18,7 +19,7 @@ Turn a 3D scan into a playable collection game in your browser. Import a self-co
 
 **Try it without an account.** Open the [editor](https://linobr.github.io/agc/), choose **Try example** and enter “Create a game with a star, a coin, a treasure chest and a guard.” Press **Enter**, review the route, choose **Replace gameplay** and start **Game Test**.
 
-- **Build locally** with [826 library models](#add-scenery), 16 built-in designs, [jump pads](#try-a-jump-pad-for-free) and editable rules. These work without an API key.
+- **Build locally** with [826 bundled models](#add-scenery), 16 built-in designs, [jump pads](#try-a-jump-pad-for-free) and editable rules. Browse 1,408 additional models for optional download. No API key is needed for library searches.
 - **Ask for advice or combine edits** in [AI chat](#ask-a-question-or-combine-edits) with your own OpenAI API key. [Download AGC Local](https://linobr.github.io/agc/agc-local.zip) and follow the [one-request test](#connect-your-own-openai-key).
 - **Share a game** as a [playable ZIP](#share-a-playable-zip). Keep the original GLB with the project if you want to edit it later.
 
@@ -102,11 +103,17 @@ Answer a clarification with “u decide”, “you choose”, “the first one�
 
 ### Add scenery
 
-In **+ → AI chat**, leave **Search 3D libraries first** checked (the default). Try “Add a house, a river, trees and a bridge”. For requests that only add objects, choose **Preview library models** to search both bundled libraries locally. It works without an API key or credits, even offline in AGC Local.
+In **+ → AI chat**, **Search 3D libraries first** is on by default. Ask for objects in one list, such as “Could you add a house, two trees and a bridge?” Choose **Preview library models**. AGC searches 826 bundled models without an OpenAI key or API credits. This works offline in AGC Local.
 
-AGC lists missing models and previews the ones it can load and place. It skips missing items without substituting other designs. Review the preview and choose **Apply changes** to place the models. If nothing can be placed, the scene stays unchanged. To request a custom design from OpenAI, uncheck **Search 3D libraries first** before sending your prompt.
+Try “Add a bathtub, a dog, an ambulance and a moon puppy”. In AI chat, enable **Check online for missing models** before previewing. This option is off by default. The bathtub is bundled. AGC can look up the dog and ambulance among 1,408 additional CC0 models from 23 [Kenney packs](docs/kenney-sources.md#optional-online-models) and report the missing moon puppy.
 
-To browse, open **+ → 3D library** and search in English or German. Select up to eight models and choose **Use in prompt**. If you already have a draft, **Add to prompt** keeps your text and **Replace draft** starts over.
+The chat lookup runs only when you submit a library request with unmatched items. AGC checks the GitHub catalog and downloads matching files as needed. GitHub can see your IP address and which files you request. The search runs in your browser, so GitHub receives no search text, scan or API key.
+
+Review the preview before choosing **Apply changes**. AGC reports missing models, failed downloads and objects that have no room. If only some copies fit, you can apply those together. If none fit, the scene stays unchanged. For a custom design from OpenAI, uncheck **Search 3D libraries first** before sending.
+
+To pick a specific model, open **+ → 3D library**. Search in English or German and filter by provider or collection. **Include online models** adds the optional downloads to the results. Choose **Online only** to see just those models. Thumbnails are bundled. For models marked **↓ Online**, AGC asks before contacting GitHub at preview time.
+
+You can select up to eight models across pages and searches. Click an item in the selection tray to remove it, or choose **Clear**. **Use in prompt** fills an empty prompt. **Add to prompt** keeps your draft and **Replace draft** starts over. Preview the generated list unchanged to keep your exact choices when names repeat.
 
 ![AGC’s 3D library with a lighthouse, a palm tree and a fire pit selected](docs/assets/agc-library.png)
 
@@ -121,7 +128,7 @@ For a free example, start with a fresh **Pine Island**. In **Edit game** or **Ob
 
 Use one reference object per placement request. When several objects match, choose one or use its number from **Scene objects**. If the area is crowded, try a smaller model or move another object first. The boat stays where it was placed if you later move the lighthouse.
 
-The **826 CC0 models** include the [original 24 from Grab3D](scripts/library-sources.json), [53 from Grab3D’s Cozy kits](docs/cozy-sources.md) and [749 from 12 Kenney packs](docs/kenney-sources.md). The editor loads files from its own installation as needed. The project records versioned model IDs. **Export playable ZIP** embeds one copy of each used model. See the [import guide](docs/asset-import.md).
+The **826 bundled CC0 models** include the [original 24 from Grab3D](scripts/library-sources.json), [53 from Grab3D’s Cozy kits](docs/cozy-sources.md) and [749 from 12 Kenney packs](docs/kenney-sources.md). See the [import guide](docs/asset-import.md) for sources and verification.
 
 Choose **Try example** and type “Add two trees and a bench” in the chat. Browse 16 free presets under **+ → Objects → All object presets**. If OpenAI is connected, choose **Preview locally** for a free preview. Check the placement and select **Apply changes**.
 
@@ -232,6 +239,8 @@ During play, the direction arrow points toward the next waypoint even when the c
 
 Choose **Open Project**, select the `.agc` file and use **Choose original GLB** when prompted. Keep the original filename and byte size. On HTTPS or localhost, AGC also checks a saved SHA-256 digest when one is present. A failed validation leaves your current scene intact.
 
+Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
+
 AGC opens [project versions 1–11](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Library models require **v11**. Without them, jump pads use **v10** and other decorations use **v9**. Otherwise, checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
 
 <details>
@@ -334,7 +343,7 @@ These screenshots show an earlier prototype. The original scan is private. A [Ge
 | Walk Test | Check connected regions, slopes, step heights, ground contact and spawn |
 | Starter game | Generate a round trip with 1–5 gems and a return goal |
 | AI Prompt | Preview game edits, ask questions in optional AI chat and undo or redo changes |
-| 3D library | Search 826 models, place them near other objects and give them a gameplay role |
+| 3D library | Browse 826 bundled models and 1,408 optional downloads and give placed objects a gameplay role |
 | Jump pads | Mark a point on the scan or use a placed model to launch the player upward |
 | Enemies | Add up to eight guards, patrolling enemies or chasers and adjust each one |
 | Game Test | Check win conditions for up to 100 gameplay objects and up to eight rules per object |
@@ -421,7 +430,7 @@ The preview normally runs at [127.0.0.1:4173/agc/](http://127.0.0.1:4173/agc/). 
 | `src/game-prompt.js`, `src/prompt-editor.js`, `src/pickup-rule.js` | Proposals, pickup rules, preview and history |
 | `src/missions.js`, `src/landmarks.js`, `src/landmark-edits.js` | Mission design, scan landmarks and local placement |
 | `src/scenery-intent.js`, `src/scenery.js`, `src/scenery-controls.js` | Object requests, local placement and editing |
-| `src/asset-catalog.mjs`, `src/asset-loader.js`, `src/library-ui.js` | Versioned models, integrity checks and searchable library |
+| `src/asset-catalog.mjs`, `src/online-catalog.mjs`, `src/asset-loader.js`, `src/library-ui.js` | Versioned models, integrity checks and searchable library |
 | `src/conversation.js`, `src/prompt-objects.js`, `src/scenery-reference.js` | Chat proposals, object references and placement |
 | `src/launchpad.js`, `src/prop-actions.js` | Scanned jump spots and gameplay attached to models |
 | `src/inspector.js` | AI Prompt, advanced tools and keyboard focus |
@@ -450,7 +459,7 @@ Check your own scan and devices separately. Generated fixtures cover a limited s
 
 ## Limits
 
-AGC is a prototype for collection games and interactive scans. Prompts edit supported objects and rules. Custom scenery uses a limited set of 3D shapes. Prompts can use the bundled catalog or simple shapes. AGC does not fetch arbitrary model URLs or run generated scripts.
+AGC is a prototype for collection games and interactive scans. Prompts edit supported objects and rules. Custom scenery uses a limited set of 3D shapes. Library searches are limited to bundled and approved online models. AGC does not fetch arbitrary model URLs or run generated scripts.
 
 | Resource | Limit |
 | --- | --- |

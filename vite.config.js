@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { catalogBase } from "./src/online-catalog.mjs";
 import { playableTemplate } from "./scripts/playable-template.js";
 import { portableEditor } from "./scripts/portable-editor.js";
 import { localPrompt } from "./scripts/local-prompt.js";
@@ -10,7 +11,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self' data: blob:",
+  "connect-src 'self' data: blob: " + catalogBase,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",

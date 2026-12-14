@@ -1,6 +1,7 @@
 import { assetById, LIBRARY } from './asset-catalog.mjs';
 import { prepareAssets } from './asset-loader.js';
 import { placeRequested } from './prompt-objects.js';
+import { MAX_SCENERY } from './project.js';
 import { validSceneryPlan } from './prompt-plan.mjs';
 import { scenerySize } from './scenery-clearance.js';
 
@@ -24,68 +25,130 @@ export function compactModels(groups, entries = LIBRARY) {
   });
 }
 
-function place(items, state) {
-  return placeRequested(items, state, null, {
-    library: true, plan: { groups: items },
-    expected: items.map(g => ({ scale: g.scale === 1 ? null : g.scale })),
-  });
-}
-
-function tryLayout(groups, state) {
+function tryLayout(groups, state, keepScale = false) {
   if (!groups.length) return;
-  try { return place(groups, state); }
-  catch (error) {
+  try {
+    return placeRequested(groups, state, null, {
+      library: true, plan: { groups },
+      expected: groups.map(g => ({ scale: !keepScale && g.scale === 1 ? null : g.scale })),
+    });
+  } catch (error) {
     if (!error.message.startsWith('No clear space')) throw error;
   }
 }
 
-// Work on a draft. No partial edit is committed, even if the user cancels
-// while a model is downloading. Failed files are never replaced by geometry.
-export async function libraryPreview({ groups, missing, pinned }, state, signal, describe) {
-  if (groups.length && !validSceneryPlan({ groups })) throw new Error('Check the model count and sizes.');
+function compactLayout(groups, state, compact) {
+  if (!compact.some((g, i) => g !== groups[i])) return;
+  let layout;
+  // Retain the originals for single objects if changing just the repeated
+  // groups leaves enough space for the whole list.
+  if (compact.some((g, i) => g !== groups[i] && g.count > 1) &&
+      compact.some((g, i) => g !== groups[i] && g.count === 1))
+    layout = tryLayout(compact.map((g, i) => g.count > 1 ? g : groups[i]), state);
+  return layout || tryLayout(compact, state);
+}
+
+function unavailableAnchor(group, state) {
+  if (group.placement === 'bridge' && !state.walk.landmarks?.some(o => o.kind === 'bridge'))
+    return 'No bridge found on this map';
+  if (group.placement === 'goal' && !state.definitions.some(o => o.type === 'goal' && o.enabled))
+    return 'No active goal on this map';
+}
+
+// Work on a draft. Never download a model until it has a safe position.
+// The UI applies the returned set together, or discards it on cancellation.
+export async function libraryPreview({ groups, missing, pinned, allowOnline, onlineUnavailable, hints }, state, signal, describe) {
+  signal.throwIfAborted();
+  if (groups.length && (!validSceneryPlan({ groups }) || groups.some(g => g.kind !== 'asset')))
+    throw new Error('Check the model count and sizes.');
   const errors = [];
-  if (missing.length) errors.push('Not found in the 3D libraries: ' + missing.join(', ') + '.');
+  if (onlineUnavailable) errors.push('Online library unavailable. Not found locally: ' + missing.join(', ') + '.');
+  else if (hints?.length) {
+    errors.push('Not found locally: ' + missing.join(', ') + '.');
+    errors.push('Enable “Check online for missing models” to look for ' + [...new Set(hints)].join(', ') + '.');
+  } else if (missing.length) errors.push('Not found in the 3D libraries: ' + missing.join(', ') + '.');
   const models = new Map();
-  async function load(list) {
-    const available = await Promise.all(list.map(group => {
-      const id = group.assetId;
-      if (!models.has(id)) models.set(id, prepareAssets([group], { signal }).then(() => true, error => {
-        signal.throwIfAborted();
-        errors.push('Could not load ' + assetById(id).name + '. ' + error.message);
-        return false;
-      }));
-      return models.get(id);
-    }));
+  function load(group) {
     signal.throwIfAborted();
-    return list.filter((_, i) => available[i]);
+    const id = group.assetId;
+    if (!models.has(id)) models.set(id, prepareAssets([group], { signal, allowOnline }).then(() => true, error => {
+      signal.throwIfAborted();
+      const prefix = 'Could not load ' + assetById(id).name;
+      errors.push(error.message.startsWith(prefix) ? error.message : prefix + '. ' + error.message);
+      return false;
+    }));
+    return models.get(id);
   }
-  // Test geometry against local bounds first. Download only the chosen files.
-  let layout = tryLayout(groups, state);
-  if (!layout && !pinned) {
-    const compact = compactModels(groups);
-    // Prefer retaining the originals for single objects if resizing just
-    // the repeated groups leaves enough space for the whole list.
-    if (compact.some((g, i) => g !== groups[i] && g.count > 1) &&
-        compact.some((g, i) => g !== groups[i] && g.count === 1))
-      layout = tryLayout(compact.map((g, i) => g.count > 1 ? g : groups[i]), state);
-    if (!layout && compact.some((g, i) => g !== groups[i])) layout = tryLayout(compact, state);
+
+  const candidates = groups.filter(group => {
+    const reason = unavailableAnchor(group, state);
+    if (reason) errors.push(reason + '. Skipped ' + group.count + ' × ' + assetById(group.assetId).name + '.');
+    return !reason;
+  });
+  const room = MAX_SCENERY - state.scenery.length;
+  const count = candidates.reduce((sum, g) => sum + g.count, 0);
+  let layout = count <= room && tryLayout(candidates, state);
+  let compact = candidates;
+  if (!layout && !pinned && count <= room) {
+    compact = compactModels(candidates);
+    layout = compactLayout(candidates, state, compact);
   }
-  const loaded = await load(layout?.groups || groups);
-  let placed = layout && loaded.length === groups.length ? layout : null;
-  if (!placed) {
-    // Give each available group a chance without relaxing route checks.
-    placed = { groups: [], additions: [] };
-    for (const group of loaded) {
-      const draft = { ...state, scenery: [...state.scenery, ...placed.additions] };
-      const part = tryLayout([group], draft);
-      if (part) {
-        placed.groups.push(...part.groups);
-        placed.additions.push(...part.additions);
-      } else {
-        errors.push('No clear space for ' + group.count + ' × ' + assetById(group.assetId).name + '.');
+  const placed = { groups: [], additions: [] };
+  if (layout) {
+    // If one file is broken, retain every other placement exactly as tested.
+    const loaded = await Promise.all(layout.groups.map(load));
+    let offset = 0;
+    for (const [i, group] of layout.groups.entries()) {
+      if (loaded[i]) {
+        placed.groups.push(group);
+        placed.additions.push(...layout.additions.slice(offset, offset + group.count));
+      }
+      offset += group.count;
+    }
+  } else if (count === 1 && room > 0) {
+    errors.push('No clear space for 1 × ' + assetById(candidates[0].assetId).name + '.');
+  } else {
+    // One attempt per copy, one of each type before repeats. Never retry a
+    // blocked slot as the scene gets fuller. Keep the requested order for
+    // the summary, selection and undo regardless of placement order.
+    const draft = { ...state, scenery: state.scenery.slice() };
+    const slots = candidates.map((group, i) => ({
+      group: group.count > 1 ? compact[i] : group, items: [],
+    }));
+    const rounds = Math.max(0, ...candidates.map(g => g.count));
+    for (let copy = 0; copy < rounds; copy++) {
+      for (const slot of slots) {
+        if (slot.stopped || copy >= slot.group.count) continue;
+        const { group, items } = slot;
+        const left = group.count - items.length;
+        const label = left + ' × ' + assetById(group.assetId).name + '.';
+        if (draft.scenery.length >= MAX_SCENERY) {
+          errors.push('Scene limit (' + MAX_SCENERY + '). Skipped ' + label);
+          slot.stopped = true;
+          continue;
+        }
+        // A full project alone is no reason to switch models or sizes.
+        // Keep repeated copies at the scale chosen for the first one.
+        const shrink = count <= room && group.count > 1 && group.scale === 1;
+        const one = { ...group, count: 1, scale: items[0]?.scale ?? (shrink ? .5 : group.scale) };
+        const part = tryLayout([one], draft, items.length > 0);
+        if (!part || !await load(group)) {
+          if (!part) errors.push('No clear space for ' + label);
+          slot.stopped = true;
+          continue;
+        }
+        signal.throwIfAborted();
+        items.push(...part.additions);
+        draft.scenery.push(...part.additions);
       }
     }
+    for (const { group, items } of slots) {
+      if (!items.length) continue;
+      placed.groups.push({ ...group, count: items.length, scale: items[0].scale });
+      placed.additions.push(...items);
+    }
   }
+  signal.throwIfAborted();
   const notes = errors.join(' ');
   if (!placed.additions.length) throw new Error(notes + ' Nothing added. Try + → 3D library.');
   const summary = describe(placed.groups);
