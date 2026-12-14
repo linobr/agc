@@ -4,7 +4,7 @@ import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { detectLandmarks } from '../src/landmarks.js';
 import { analyzeWalk } from '../src/walk.js';
-import { scanFile } from './fixture.js';
+import { scanFile, openPromptMenu } from './fixture.js';
 import { floorMesh, scanEntries } from './walk-fixtures.js';
 
 function box(width, height, depth, x, y, z, name = '') {
@@ -66,7 +66,8 @@ test('GLB import keeps the mesh label under a different node name and places a l
   // Three.js assigns the node name to the loaded mesh. The original mesh
   // label is the only place in this GLB that identifies the bridge.
   await page.setInputFiles('#fileInput', labelledBridge('Surface_01'));
-  const places = page.locator('#promptPanel #landmarkPlace');
+  await openPromptMenu(page);
+  const places = page.locator('#promptMenu #landmarkPlace');
   await page.locator('#landmarkTools summary').click();
   await expect(places).toBeVisible();
   await expect(places.locator('option[value="1"]')).toContainText('North Footbridge 2');

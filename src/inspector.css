@@ -68,39 +68,14 @@
   line-height: 1.55;
   margin: 8px 0 16px;
 }
-#welcomeGuide .idea-label { display: block; margin: 22px 0 8px; font-weight: 650; color: #216047; }
-#firstIdea {
-  width: 100%;
-  min-height: 94px;
-  padding: 12px;
-  resize: vertical;
-  border-radius: 10px;
-  border: 1px solid #b8d2c2;
-  background: #fafdfb;
-  color: #1d382e;
-  font: 14px/1.5 system-ui, sans-serif;
-}
-#firstIdea:focus-visible { outline: 2px solid var(--green); }
-#firstIdea::placeholder { color: #61766c; }
-.idea-actions { margin-top: 10px; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
-#ideaHelp { font-size: 12px; }
 #ideaWarning { background: #fff7e6; padding: 8px; border-radius: 6px; }
 #promptShortcut { display: none; }
-#promptPanel { background: #fff; padding: 17px; }
-#promptPanel .section-title { font: 650 16px system-ui,sans-serif; color: #20372c; letter-spacing: -.25px; }
-#promptMode { font-size: 11px; padding: 5px 8px; }
-#promptTabs button { font-size: 12px; min-height: 31px; }
-#gamePrompt { min-height: 88px; background: #fcfdfb; font-size: 14px; border-radius: 10px; }
-#gamePrompt::placeholder { color: #64796f; }
 #extraExamples { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
 .prompt-examples button { padding: 6px 9px; }
 #moreExamples { background: transparent; color: #425e52; }
 #moreExamples::after { content: ' +'; }
 #moreExamples[aria-expanded=true]::after { content: ' −'; }
 #promptHelp, #promptUsage { font-size: 12px; color: #4d6359; margin: 9px 0 0; line-height: 1.4; }
-#previewPrompt:enabled { background: #14674e; color: #fff; border-color: #14674e; }
-#previewPrompt:enabled:hover { background: #0b4837; }
-#previewPrompt:disabled { background: #f2f5f3; color: #67776e; opacity: 1; }
 .prompt-actions button { min-height: 38px; }
 #landmarkTools { padding-top: 12px; border-top: 1px solid #edf1ee; }
 #nextStep { padding: 13px 17px; background: #f6f9f6; }
@@ -119,13 +94,10 @@
   .workspace-modes { padding-top: 3px; }
   .workspace-modes button { padding: 8px 6px; }
   .play-panel, .inspector-footer { padding-block: 7px; }
-  #promptPanel { padding-block: 10px; }
-  #gamePrompt { min-height: 70px; }
 }
 @media (max-width: 980px) {
   .workspace-modes { position: sticky; top: 0; background: white; z-index: 2; padding-top: 6px; }
   .panel-nav { position: sticky; top: 52px; background: white; z-index: 1; }
-  #gamePrompt, #firstIdea { font-size: 16px; }
   .shell:not(:has(#gameHud:not([hidden]))) #promptShortcut { display: inline-flex; color: #15523e; background: #e5f5ec; }
   .top-actions { flex: 0 1 auto; }
 }
@@ -142,22 +114,9 @@
 }
 
 /* The prompt is the main action. Keep secondary choices out of review. */
-#promptPanel.reviewing :is(.prompt-examples, #promptHelp, #landmarkTools, #sceneryLibrary) { display: none; }
 #promptPanel.reviewing .prompt-actions { margin-top: 8px; }
 #promptPanel .prompt-actions { align-items: center; }
 #promptPanel .prompt-actions button { padding-inline: 9px; }
-#promptPanel .prompt-actions :is(#undoPrompt,#redoPrompt) { flex: 0 0 auto; }
-#promptPanel .prompt-actions #localPreview { flex: 1 0 auto; }
-#promptPanel :is(#sceneryLibrary,#landmarkTools) {
-  display: block;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  color: #285744;
-}
-#promptPanel summary { cursor: pointer; font-weight: 600; line-height: 1.6; }
-#promptPanel summary::marker { color: #688c7b; }
 #landmarkTools select:first-of-type, #scenerySelect { display: block; width: 100%; margin-block: 8px; }
 #landmarkTools > div select:first-of-type { margin: 0; }
 #sceneryManager { margin-top: 16px; padding: 12px; background: #f2f7f3; border-radius: 9px; }
@@ -184,8 +143,6 @@
 #sceneCanvas.placing-scenery { cursor: crosshair !important; }
 .scenery-chip { min-width: auto; color: #1c503e; font-weight: 550; font-size: 12px; }
 #connectForObjects { width: 100%; margin-top: 8px; color: #15583e; border-color: #8cbca9; }
-#connectForObjects:not([hidden]) + .prompt-actions #previewPrompt { display: none; }
-
 /* Keep the active object's controls and the current decision in view. */
 #cancelSceneryMove {
   position: absolute; top: 14px; left: 14px; z-index: 2;
@@ -208,13 +165,7 @@
 .inspector:has(#promptPanel.reviewing) #sceneryNotice { display:none; }
 #sceneryIssue { flex:1; min-width:0; overflow-wrap:anywhere; }
 #fixScenery { background:#fff; font:inherit; font-weight:650; border:1px solid #e7c897; color:inherit; border-radius:6px; padding:7px; }
-#promptPanel.editing-object #previewPrompt:disabled { display:none; }
-#promptPanel.editing-object #promptStatus:not(.warning) { background:transparent; padding:0; margin-top:18px; float:left; max-width:48%; overflow-wrap:anywhere; }
-#promptPanel.editing-object .prompt-actions { justify-content:flex-end; }
-#promptPanel.editing-object #sceneryManager { clear:both; margin-top:10px; }
 @media (min-width:981px) and (max-height:800px) {
-  #promptPanel.editing-object #gamePrompt { height:56px; min-height:56px; }
-  #promptPanel.editing-object :is(#promptHelp,#promptStatus:not(.warning)) { display:none; }
   #promptPanel.editing-object #sceneryManager { padding:9px 12px; }
   #promptPanel.editing-object #scenerySelect { margin:5px 0; }
   #promptPanel.editing-object .prompt-actions button { min-height:30px; padding-block:5px; }

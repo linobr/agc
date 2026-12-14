@@ -1,3 +1,4 @@
+import { openPromptMenu } from './fixture.js';
 import { test, expect } from '@playwright/test';
 import { commandPlan, localEditPlan, proposeGame } from '../src/game-prompt.js';
 import { analyzeWalk } from '../src/walk.js';
@@ -92,6 +93,7 @@ test('the English buttons, placeholder and portable tutorial work locally with a
     const input = page.locator('#gamePrompt');
     await expect(input).toBeVisible();
     await expect(page.locator('#promptHelp')).toContainText('English');
+    await openPromptMenu(page);
     await page.getByRole('button', { name: '2 gems', exact: true }).click();
     await expect(input).toHaveValue('Create a game with two gems and a return goal');
     await page.click('#previewPrompt');

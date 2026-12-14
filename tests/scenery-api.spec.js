@@ -1,3 +1,4 @@
+import { openPromptMenu } from './fixture.js';
 import { test, expect } from '@playwright/test';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
@@ -254,6 +255,7 @@ test('impossible known decorations in a custom brief cost no request, in either 
   });
   await page.goto('./');
   await page.click('#tryIslandBtn');
+  await openPromptMenu(page);
   await page.click('#sceneryMode');
   await page.click('#aiSettings');
   await page.fill('#aiKey', key);
@@ -288,6 +290,7 @@ test('a spent custom preview can reconnect in place without resending the prompt
   });
   await page.goto('./');
   await page.click('#tryIslandBtn');
+  await openPromptMenu(page);
   await page.click('#sceneryMode');
   const brief = 'Build a windmill with red blades';
   await page.fill('#gamePrompt', brief);

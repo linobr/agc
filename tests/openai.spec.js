@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { advanced, roomFile, scanFile } from './fixture.js';
+import { advanced, roomFile, scanFile, openPromptMenu } from './fixture.js';
 import { commandPlan } from '../src/game-prompt.js';
 
 const fake = 'sk-' + 'synthetic-test-only-'.repeat(2);
@@ -99,11 +99,20 @@ test('OpenAI preview is explicit, isolated, reversible and keeps secrets out of 
   const download = page.waitForEvent('download');
   await page.locator('#exportBtn').click();
   const project = await readFile(await (await download).path(), 'utf8');
-  const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie, location.href, document.body.innerHTML]));
+  const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie, location.href]));
   for (const privateText of [fake, token, prompt]) {
     expect(project).not.toContain(privateText);
-    expect(stored.includes(privateText)).toBe(false);
+    expect(stored).not.toContain(privateText);
   }
+  const history = page.locator('#chatHistory');
+  await expect(history).toBeVisible();
+  await expect(history).toContainText(prompt);
+  const markup = await page.locator('body').innerHTML();
+  for (const secret of [fake, token]) expect(markup).not.toContain(secret);
+  await page.click('#clearChat');
+  await expect(history).not.toContainText(prompt);
+  expect(await page.locator('body').innerHTML()).not.toContain(prompt);
+  expect(posts).toEqual([{ key: fake }, { token, prompt }]);
   await page.locator('#promptMode').click();
   await expect(page.locator('#aiKeyStatus')).toHaveText('API connection verified');
   await page.locator('#aiDisconnect').click();
@@ -284,10 +293,12 @@ test('single-request session clearly labels paid previews and keeps local edits 
   await page.locator('#localPreview').click();
   await expect(page.locator('#promptStatus')).toContainText('Command · Replace');
   await page.locator('#cancelPrompt').click();
+  await openPromptMenu(page);
   await page.getByRole('button', {name:'Treasure run'}).click();
   await expect(preview).toHaveText('Preview locally');
   await preview.click();
   await page.locator('#applyPrompt').click();
+  await openPromptMenu(page);
   await page.locator('#starSwitch').click();
   await expect(preview).toHaveText('Preview locally');
   await preview.click();
@@ -417,6 +428,7 @@ test('custom missions require explicit dispatch while local designs never spend 
   let valid = false;
   const posts = await mock(page, route => route.fulfill({ json:{ plan:valid ? design : { ...design, code:'unsupported' } } }));
   await start(page);
+  await openPromptMenu(page);
   await page.click('#missionMode');
   await page.getByRole('button', { name:'Treasure relay' }).click();
   await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');

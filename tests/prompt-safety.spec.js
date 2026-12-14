@@ -1,3 +1,4 @@
+import { openPromptMenu } from './fixture.js';
 import { test, expect } from '@playwright/test';
 import { Vector3 } from 'three';
 import { commandPlan, localEditPlan, proposeGame } from '../src/game-prompt.js';
@@ -129,9 +130,11 @@ test('unsafe previews never spend a request and conflicting provider replies can
   await page.fill('#aiKey', 'sk-' + 'test-session-only-'.repeat(2));
   await page.click('#aiEnable');
   await page.click('#tryIslandBtn');
+  await openPromptMenu(page);
   await page.getByRole('button', { name: 'Treasure run' }).click();
   await page.click('#previewPrompt');
   await page.click('#applyPrompt');
+  await openPromptMenu(page);
   await expect(page.locator('#starSwitch')).toBeVisible();
   const preview = async (text, label) => {
     await page.fill('#gamePrompt', text);
@@ -140,8 +143,11 @@ test('unsafe previews never spend a request and conflicting provider replies can
   };
   await preview('Deaktiviere die Wache, wenn ich den Stern einsammle.', 'Preview locally');
   await page.click('#applyPrompt');
+  await openPromptMenu(page);
   await expect(page.locator('#starSwitch')).toBeHidden();
+  await page.click('#promptPlus');
   await page.click('#undoPrompt');
+  await openPromptMenu(page);
   await expect(page.locator('#starSwitch')).toBeVisible();
   for (const text of ['Add a star and make the guard faster', 'Füge zwölf Gegner hinzu', 'Make all enemies stop chasing me']) {
     await preview(text, 'Preview locally');

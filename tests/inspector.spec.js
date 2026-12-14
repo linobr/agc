@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { advanced, roomFile, scanFile } from './fixture.js';
+import { advanced, roomFile, scanFile, openPromptMenu } from './fixture.js';
 
 async function load(page) {
   const posts = [];
@@ -32,10 +32,12 @@ test('the primary prompt guides a new user and preserves the text across every a
   const input = page.locator('#gamePrompt');
   await expect(input).toBeInViewport();
   await expect(input).toHaveValue('Make a game with two gems.');
+  await openPromptMenu(page);
   await page.click('#moreExamples');
   await expect(page.getByRole('button', { name: 'Night', exact: true })).toBeVisible();
   await page.click('#moreExamples');
   await expect(page.locator('#extraExamples')).toBeHidden();
+  await page.click('#promptPlus');
   for (const area of ['objectPanel', 'gamePanel', 'walkPanel', 'scanPanel', 'viewPanel']) {
     await advanced(page, area);
     await expect(page.locator('#' + area)).toBeVisible();

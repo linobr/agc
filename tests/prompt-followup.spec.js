@@ -1,4 +1,4 @@
-import { advanced } from './fixture.js';
+import { advanced, openPromptMenu } from './fixture.js';
 import { expect, test } from '@playwright/test';
 import { Vector3 } from 'three';
 import { commandPlan, localEditPlan, proposeGame } from '../src/game-prompt.js';
@@ -68,6 +68,7 @@ test('the editor prompt buttons build, tune and extend a game without a provider
   await page.click('#tryIslandBtn');
   const definitions = () => page.evaluate(() => window.agcDebug.gameplay.editor.definitions);
   async function useButton(name) {
+    await openPromptMenu(page);
     await page.getByRole('button', { name, exact: true }).click();
     await page.click('#previewPrompt');
     await page.click('#applyPrompt');
@@ -76,6 +77,7 @@ test('the editor prompt buttons build, tune and extend a game without a provider
   expect((await definitions()).map(o => o.type)).toEqual(['collectible','collectible','goal']);
   await useButton('+ Patrol');
   expect((await definitions()).at(-1).behavior).toBe('patrol');
+  await openPromptMenu(page);
   await page.click('#moreExamples');
   await useButton('Slow chase');
   expect((await definitions()).at(-1)).toMatchObject({ behavior: 'chase', speed: 0.65 });

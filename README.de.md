@@ -140,10 +140,15 @@ Die Funktion setzt einen gültigen Startpunkt und eine leere Gameplay-Liste vora
 
 ### Ein Spiel beschreiben
 
-Schreibe deine Idee schon vor dem ersten Import unter **AI Prompt**. Der Text bleibt beim Öffnen der ersten Szene erhalten. Fehlt ein Startpunkt, zeigt AGC direkt über der Eingabe, was zu tun ist. **More** zeigt weitere Beispiele. Unter **Advanced** findest du Object, Scan, Gameplay, Walk und View.
+Schreibe rechts im Chat **AI Prompt** einen Wunsch mit bis zu 400 Zeichen. Du kannst schon vor dem ersten Import beginnen. Dein Text bleibt beim Öffnen der ersten Szene erhalten. Fehlt ein Startpunkt, zeigt AGC im Chat, was zu tun ist.
+
+- Über **+** findest du **Edit game**, **Objects** und **Mission**. Eine Vorlage füllt das Eingabefeld. Du kannst den Text vor der Vorschau ändern.
+- **Enter** startet eine lokale Vorschau. **Umschalt+Enter** fügt eine neue Zeile ein. Für eine kostenpflichtige Vorschau wählst du ausdrücklich **Preview with OpenAI**.
+- Klappe den Chat für mehr Platz ein und öffne ihn über **AI Prompt** wieder. Unter **Advanced** findest du Object, Scan, Gameplay, Walk und View.
+- Die letzten Nachrichten bleiben für die aktuelle Szene im Arbeitsspeicher. AGC speichert den Chatverlauf nicht und schickt bei einer Anfrage nur den aktuellen Prompt an OpenAI.
 
 1. Lade einen Scan oder wähle **Try example**. Öffne **AI Prompt** und schreibe «Erstelle ein Spiel mit drei Kristallen und einem patrouillierenden Gegner.»
-2. **Preview changes** zeigt den Vorschlag direkt auf der Karte. Prüfe die gestrichelte Route und die Platzierung der Gegner. Bei **Replace gameplay** ersetzt der Vorschlag alle bisherigen Spielobjekte und Regeln. **Discard** verwirft ihn.
+2. Drücke **Enter** für die Vorschau auf der Karte. Prüfe die gestrichelte Route und die Platzierung der Gegner. Bei **Replace gameplay** ersetzt der Vorschlag alle bisherigen Spielobjekte und Regeln. **Discard** verwirft ihn.
 3. Übernimm den Vorschlag und starte **Game Test**. Wenn dich ein Gegner berührt, kehrst du mit den gesammelten Kristallen zum Start zurück. Musst du dort das Spiel beenden, verlasse die Zielzone kurz und kehre zurück.
 4. Mit **Esc** kommst du zurück. **Undo** und **Redo** bewegen dich durch die letzten 20 übernommenen Prompt-Änderungen. Manuelle Änderungen am Spiel, an der Karte oder Beleuchtung sowie ein Projektwechsel löschen diesen Verlauf. «Füge einen Gegner hinzu», «Lass alle Gegner langsam verfolgen» und «Entferne alle Gegner» verändern die Gegner im vorhandenen Spiel. Einzelne Gegner lassen sich unter **Gameplay** bearbeiten.
 
@@ -179,23 +184,23 @@ Bei einer offenen Spielidee wie «Eine spannende Schatzsuche für meine Freunde�
 
 ### Schatzsuche ohne API-Schlüssel
 
-1. Öffne **Try example → AI Prompt → Treasure run** und prüfe die Vorschau. Die lokale Eingabe «Erstelle ein Spiel mit einem Stern, einer Münze, einer Schatztruhe und einer Wache» erzeugt dieselbe Szene. **Replace gameplay** ersetzt das bisherige Spiel auf der Insel.
-2. Wähle **Star switch** oder schreibe «Wenn ich den Stern einsammle, deaktiviere die Wache.» Nach der Übernahme steht die neue Regel beim Stern unter **Gameplay**. Bei mehreren Sternen oder Wachen nenne ihre Reihenfolge, etwa «den zweiten Stern» oder «die erste Wache».
-3. Mit **Night** kannst du eine Nachtvariante übernehmen. Starte **Game Test**, gehe mit **W** über die Brücke und kehre nach allen drei Fundstücken mit **S** zurück. Beim Einsammeln des Sterns verschwindet die Wache bis zum Neustart.
+1. Wähle **Try example → AI Prompt → + → Edit game → Treasure run** und drücke **Enter** für die Vorschau. Die lokale Eingabe «Erstelle ein Spiel mit einem Stern, einer Münze, einer Schatztruhe und einer Wache» erzeugt dieselbe Szene. **Replace gameplay** ersetzt das bisherige Spiel auf der Insel.
+2. Wähle **+ → Edit game → Star switch** oder schreibe «Wenn ich den Stern einsammle, deaktiviere die Wache.» Nach der Übernahme steht die neue Regel beim Stern unter **Gameplay**. Bei mehreren Sternen oder Wachen nenne ihre Reihenfolge, etwa «den zweiten Stern» oder «die erste Wache».
+3. Mit **+ → Edit game → More → Night** kannst du eine Nachtvariante übernehmen. Starte **Game Test**, gehe mit **W** über die Brücke und kehre nach allen drei Fundstücken mit **S** zurück. Beim Einsammeln des Sterns verschwindet die Wache bis zum Neustart.
 
 Gehe zur blauen Flagge. Bei Bodenkontakt merkt sich AGC dort deine sichere Position. Wenn du abstürzt oder gefangen wirst, kehrst du mit deinem Fortschritt dorthin zurück. Die Uhr läuft weiter. Ein Neustart löscht den Fortschritt.
 
 Unter **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 120 Sekunden als Vorgabe für Projekt und Export. **Change mode** im exportierten Spiel gilt nur für die laufende Sitzung. **Sound off** aktiviert Klangeffekte. **Pause** oder **P** unterbricht das Spiel. Bei einem Tabwechsel oder geöffneten Dialog hält auch die Uhr an.
 
-![KI-Vorschau mit drei Kristallen und einer Patrouille auf Pine Island](artifacts/agc-prompt.png)
+![Pine Island mit Schatzsuche und dem nächsten Entwurf im Chat](docs/assets/agc-prompt-en.png)
 
 **On-device AI** nutzt auf unterstützten Macs das lokale Systemmodell von Apple. Starte AGC mit `npm run dev` oder nach dem Build mit `npm run preview`. Dafür müssen das Modell und die Swift-Entwicklerwerkzeuge auf dem Gerät verfügbar sein. Auf statischem Hosting und ohne lokales Modell zeigt **Commands** den regelbasierten Modus an. Probiere die Beispielschaltflächen oder kurze Befehle. Alle drei Modi bearbeiten Sammelspiele und Gegner. Die lokale Spracheingabe kann einzelne Sammelregeln anlegen. Eigene Skripte und externe Dateien sind in KI-Entwürfen nicht erlaubt.
 
 ### Die Szene dekorieren
 
-Öffne **Try example → AI Prompt → Objects**. Probiere «Füge zwei Bäume und eine Bank hinzu» oder wähle unter **All object presets** eine der 16 kostenlosen Vorlagen. Für die lokale Vorschau wählst du **Preview changes** oder bei verbundenem OpenAI **Preview locally**. Prüfe die Platzierung und wähle **Apply changes**.
+Wähle **Try example** und schreibe «Füge zwei Bäume und eine Bank hinzu» in den Chat. Über **+ → Objects → All object presets** findest du 16 kostenlose Vorlagen. Ist OpenAI verbunden, wähle **Preview locally** für eine kostenlose Vorschau. Prüfe die Platzierung und wähle **Apply changes**.
 
-Für einen eigenen Entwurf probiere «Baue einen kleinen Leuchtturm mit rotem Dach». Mit **Preview with OpenAI** forderst du ein Modell aus einfachen 3D-Formen an. Das kann auch dann API-Guthaben kosten, wenn du den Entwurf verwirfst. Erscheint ein Update-Hinweis, beende AGC Local, lade das aktuelle Paket herunter und starte die neue Kopie.
+Für einen eigenen Entwurf wähle **+ → Objects → Windmill · AI** oder schreibe «Baue einen kleinen Leuchtturm mit rotem Dach». Mit **Preview with OpenAI** forderst du ein Modell aus einfachen 3D-Formen an. Das kann auch dann API-Guthaben kosten, wenn du den Entwurf verwirfst. Erscheint ein Update-Hinweis, beende AGC Local, lade das aktuelle Paket herunter und starte die neue Kopie.
 
 Wähle eine Dekoration in der Szene oder unter **Placed objects**. **Focus** zeigt sie aus der Nähe. Aktiviere eine der beiden **Move**-Schaltflächen. Ziehen dreht die Kamera. Ein Klick oder Tippen auf begehbaren Boden setzt die Dekoration an die neue Stelle. Mit **Esc** oder **Cancel move** brichst du ab. Um den ganzen Scan zu verschieben, wähle zuerst den Scan aus.
 
@@ -205,11 +210,11 @@ Du kannst durch die Dekoration gehen. Sie hat keine eigenen Spielregeln. Gib dir
 
 ### Eine Mission entwerfen
 
-Öffne **Try example → AI Prompt → Mission**. Alle drei Beispiele funktionieren ohne Schlüssel. Bei **Treasure relay** sammelst du Münze, Stern und Truhe in 45 Sekunden. Bei **Moonlight escape** weckt der Stern einen Verfolger. Bei **Guard switch** deaktiviert der Stern eine Wache, während die Patrouille aktiv bleibt. Die Sekundenangabe in den zeitlich begrenzten Vorlagen kannst du ändern.
+Öffne **Try example → AI Prompt → + → Mission**. Alle drei Beispiele funktionieren ohne Schlüssel. Bei **Treasure relay** sammelst du Münze, Stern und Truhe in 45 Sekunden. Bei **Moonlight escape** weckt der Stern einen Verfolger. Bei **Guard switch** deaktiviert der Stern eine Wache, während die Patrouille aktiv bleibt. Die Sekundenangabe in den zeitlich begrenzten Vorlagen kannst du ändern.
 
 Prüfe den Vorschlag und wähle **Replace gameplay**. **Undo** setzt Objekte, Regeln, Zeitlimit und Beleuchtung zusammen zurück. Mit OpenAI kannst du eine eigene Sammelmission beschreiben. AGC kombiniert bis zu fünf Fundstücke, vier Gegner, einen Kontrollpunkt, Licht und Zeitlimit. Prüfe vor dem Übernehmen, ob der Entwurf deiner Idee entspricht. Die Platzierung erfolgt lokal. Eine Anfrage kann auch dann Guthaben verbrauchen, wenn der Entwurf auf der Karte keinen Platz findet.
 
-Unter **Edit game** kannst du erkannte Orte auswählen. Wähle den Ort und das gewünschte Objekt, dann **Use in prompt**. Beispiele sind «Place a guard by the door» und «Add a checkpoint at the bridge». AGC prüft den direkten Zugang zu benannten GLB-Objekten. Vorschläge aus der Geometrie sind mit **Possible** gekennzeichnet. Prüfe sie in **Game Test**. Bei einer frei platzierten Münze ausserhalb der Route fällt die bisherige Wegführung weg. Für eine genaue Position steht **Gameplay** zur Verfügung.
+Wenn AGC einen Ort erkennt, öffne **+ → Edit game → Place at a landmark**. Wähle den Ort und das gewünschte Objekt, dann **Use in prompt**. Beispiele sind «Place a guard by the door» und «Add a checkpoint at the bridge». AGC prüft den direkten Zugang zu benannten GLB-Objekten. Vorschläge aus der Geometrie sind mit **Possible** gekennzeichnet. Prüfe sie in **Game Test**. Bei einer frei platzierten Münze ausserhalb der Route fällt die bisherige Wegführung weg. Für eine genaue Position steht **Gameplay** zur Verfügung.
 
 ### OpenAI mit eigenem Schlüssel (optional)
 

@@ -151,7 +151,10 @@ try {
     execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', app]);
   }
   for (const binary of [launcher, runtime]) {
-    execFileSync('/usr/bin/lipo', [binary, '-verify_arch', 'arm64', 'x86_64']);
+    // Some lipo versions parse a second architecture as an extra input file.
+    for (const target of ['arm64', 'x86_64']) {
+      execFileSync('/usr/bin/lipo', [binary, '-verify_arch', target]);
+    }
     const linked = execFileSync('/usr/bin/otool', ['-arch', 'all', '-L', binary], { encoding: 'utf8' });
     assert.doesNotMatch(linked, /\t\/(?:opt|usr\/local|Users)\//);
   }

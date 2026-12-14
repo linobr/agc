@@ -23,8 +23,13 @@ this launch. AGC normally uses http://127.0.0.1:41683/agc/ and chooses a
 temporary address if that port is busy. Browser drafts and preferences are
 specific to the address and browser profile.
 
-Try these English commands in the AI Prompt panel on Pine Island. Preview and
-apply each one before moving on to the next. German commands also work.
+Type in the AI Prompt chat on the right. Use + to pick an editable preset.
+Press Enter for a local preview or Shift+Enter for a new line. Review each
+change before applying or discarding it. You can collapse the chat and
+reopen it with AI Prompt. Recent messages stay in memory for this scene.
+AGC does not save the chat or send earlier messages to OpenAI.
+
+On Pine Island, apply each command in turn. German commands also work.
 
 1. Turn this scan into a treasure hunt with two stars and a guard.
 2. Add a coin to the map.
@@ -34,17 +39,18 @@ apply each one before moving on to the next. German commands also work.
 Choose Game Test. Walk forward with W to collect both stars and the coin,
 then return to the start with S. Press Space to jump or Esc to edit again.
 
-Try AI Prompt > Mission > Moonlight escape. Preview and apply the
+Try AI Prompt > + > Mission > Moonlight escape. Preview and apply the
 mission. The star wakes a chaser. Collect the chest and run back to the goal.
 All three example missions work without an API key.
 
-In AI Prompt > Objects, try "Add two trees and a bench" for free. Use OpenAI
+In AI Prompt > + > Objects, try "Add two trees and a bench" for free. Use OpenAI
 for custom shapes like "Build a windmill with red blades". You can move, turn
 or resize these decorations. They do not block players. Save the project and
 keep the original GLB with it. Projects with decorations need a v9 reader.
 
-OpenAI is optional. Only enter your own key in the local AI settings. Using
-OpenAI previews can cost API credits. Keep key files outside this folder.
+OpenAI is optional. Enter your key only in the local editor or confirmation
+window. Choose Preview with OpenAI explicitly to request a preview that can
+use API credits. Keep key files outside this folder.
 If you are editing on linobr.github.io/agc/ and this launch shows port
 41683, choose AI setup > Use AGC Local for this tab on the website. Check the
 prompt and confirm each preview in the local window. On another port,

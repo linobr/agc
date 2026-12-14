@@ -51,3 +51,12 @@ export async function advanced(page, panel) {
   if (await tools.isHidden()) await page.locator('#advancedTab').click();
   await tools.locator(`[data-panel="${panel}"]`).click();
 }
+
+// Presets and modes share the composer's plus menu. A mode leaves it open
+// for a preset, while choosing a preset returns focus to the prompt.
+export async function openPromptMenu(page) {
+  await page.locator('#gamePrompt').waitFor();
+  const menu = page.locator('#promptMenu');
+  if (await menu.isHidden()) await page.locator('#promptPlus').click();
+  await menu.waitFor();
+}

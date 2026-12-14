@@ -1547,21 +1547,12 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 }
 #enemyOptions select { display: block; width: 100%; margin-top: 6px; }
 #fitScanBtn, #undoFitBtn { width: 100%; margin-bottom: 8px; border: 1px solid #b9d4c6; color: #205b45; }
-#promptPanel { background: #fbfcfa; }
-#promptPanel .section-title { margin-bottom: 10px; }
 #promptTabs { display: flex; gap: 3px; padding: 3px; border-radius: 9px; background: #e9efeb; margin-bottom: 9px; }
 #promptTabs button { flex: 1; padding: 7px 2px; background: transparent; border: 0; font-size: 11px; color: #415c50; }
 #promptTabs button[aria-pressed="true"] { background: white; box-shadow: 0 1px 3px #162e2321; color: #144f3b; border-radius: 7px; font-weight: 650; }
 #landmarkTools { display: grid; gap: 6px; margin-top: 12px; font-size: 12px; color: #245344; grid-template-columns: minmax(0,1fr); }
 #landmarkTools > div { display: flex; gap: 6px; }
 #landmarkTools select, #landmarkTools button { font: inherit; flex: 1; min-width: 0; padding: 7px; border: 1px solid #cbdad1; border-radius: 7px; background: white; }
-#promptMode { letter-spacing: 0; font: 600 10px system-ui, sans-serif; background: #e2f0e9; color: #235840; }
-#gamePrompt {
-  display: block; width: 100%; min-height: 76px; padding: 10px 12px; border-radius: 8px;
-  border: 1px solid #cbdad1; background: white; color: var(--ink); resize: vertical;
-  font: inherit; line-height: 1.45;
-}
-#gamePrompt:focus { outline: 2px solid var(--green); outline-offset: 1px; }
 .prompt-examples, .prompt-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .prompt-actions { scroll-margin-bottom: 12px; }
 .prompt-examples button {
@@ -1590,9 +1581,8 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 #aiWelcome button:hover, #aiSkip { text-decoration: underline; text-underline-offset: 3px; }
 #aiSettings { width: auto; min-width: 30px; font-weight: 700; font-size: 12px; color: #205b45; }
 #aiSettings.connected { background: #e2f6ea; border-color: #a6d3ba; }
-#promptMode { border: 1px solid transparent; border-radius: 6px; }
 #promptMode::after { content: ' ▾'; }
-#promptMode:hover, #aiSettings:hover { border-color: #7eb794; }
+#aiSettings:hover { border-color: #7eb794; }
 #aiDialog { width: min(420px, calc(100vw - 24px)); color: var(--ink); }
 #aiDialog .dialog { padding: 26px; }
 #aiDialog h2 { margin-bottom: 9px; }

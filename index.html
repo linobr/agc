@@ -193,12 +193,14 @@
           </div>
         </section>
 
-        <aside class="inspector">
+        <button id="openChat" type="button" aria-controls="inspector" aria-expanded="false" hidden><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg> AI Prompt</button>
+        <aside class="inspector" id="inspector">
           <nav class="workspace-modes" aria-label="Editor tools">
             <button id="promptTab" data-panel="promptPanel" aria-controls="createTools" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg>AI Prompt</button>
             <button id="advancedTab" aria-controls="advancedTools" aria-expanded="false">
               <svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 6h3m5 0h10M3 18h10m5 0h3"/><circle cx="8.5" cy="6" r="2.5"/><circle cx="15.5" cy="18" r="2.5"/></svg>Advanced
             </button>
+            <button id="collapseChat" aria-controls="inspector" aria-expanded="true" aria-label="Minimize sidebar" title="Minimize sidebar"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM15 4v16M8 9l3 3-3 3"/></svg></button>
           </nav>
           <nav id="advancedTools" class="panel-nav" aria-label="Advanced tools" hidden>
             <button data-panel="objectPanel" aria-controls="objectTools">Object</button>
@@ -210,31 +212,37 @@
           <div class="inspector-scroll">
             <div id="createTools" tabindex="-1">
               <section id="welcomeGuide" class="panel-section">
-                <div class="section-title">GETTING STARTED</div>
-                <h2>What would you like to play?</h2>
-                <p>Describe a game or add objects to your world. Start with a scan or try the island.</p>
-                <label class="idea-label" for="firstIdea">Your first prompt</label>
-                <textarea id="firstIdea" rows="3" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Make a game with two gems." aria-describedby="ideaHelp"></textarea>
-                <p role="status" id="ideaWarning" hidden></p>
-                <div class="idea-actions">
-                  <button id="promptExample" class="primary-button">Use Pine Island</button>
-                  <button id="promptImport" class="quiet-button">Choose a GLB</button>
+                <div class="chat-intro">
+                  <span class="chat-mark"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg></span>
+                  <h2>What would you like to play?</h2>
+                  <p id="ideaHelp">Start with Pine Island or import a scan. Use <b>+</b> for ideas.</p>
                 </div>
-                <p id="ideaHelp">Your text stays here until you choose a preview. Local commands work without a key.</p>
+                <p role="status" id="ideaWarning" hidden></p>
+                <div class="chat-composer">
+                  <label class="chat-sr" for="firstIdea">Your first prompt</label>
+                  <textarea id="firstIdea" rows="2" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Describe your game…" aria-describedby="ideaHelp"></textarea>
+                  <div class="composer-tools">
+                    <button id="ideaPlus" class="chat-plus" aria-label="Prompt presets" title="Prompt presets" aria-controls="promptMenu" aria-expanded="false" aria-haspopup="dialog"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+                    <button id="promptExample" title="Open the example with your draft">Use Pine Island</button>
+                    <button id="sendIdea" aria-label="Try prompt on Pine Island" title="Try prompt on Pine Island" class="chat-send"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+                  </div>
+                </div>
+                <button id="promptImport" class="quiet-button"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg> Choose a GLB</button>
               </section>
               <section id="promptPaused" class="panel-section" hidden>
                 <h2>Return to editing</h2>
                 <p>End the current test to describe changes to your game.</p>
                 <button id="promptReturn" class="primary-button">End test and edit</button>
               </section>
-              <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
-                <div class="section-title"><label id="promptLabel" for="gamePrompt">Describe your game</label><button class="type-chip" id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button></div>
+              <div id="promptMenu" role="dialog" aria-labelledby="presetTitle" hidden>
+                <div class="preset-title"><strong id="presetTitle">Prompt presets</strong>
+                  <button id="closePresets" aria-label="Close presets"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+                </div>
                 <div id="promptTabs" role="group" aria-label="Prompt mode">
                   <button id="editMode" aria-pressed="true">Edit game</button>
                   <button id="sceneryMode" aria-pressed="false">Objects</button>
                   <button id="missionMode" aria-pressed="false" aria-label="Design a mission">Mission</button>
                 </div>
-                <textarea id="gamePrompt" autocomplete="off" rows="3" maxlength="400" placeholder="Turn this scan into a treasure hunt with two stars and a guard" aria-describedby="promptHelp" spellcheck="false"></textarea>
                 <div id="editExamples" class="prompt-examples" aria-label="Try a prompt">
                   <button data-prompt="Create a game with a star, a coin, a treasure chest and a guard">Treasure run</button>
                   <button id="starSwitch" data-prompt="When I collect the star, disable the guard" hidden>Star switch</button>
@@ -256,34 +264,6 @@
                   <button data-prompt="Build a windmill with red blades">Windmill · AI</button>
                 </div>
                 <div id="missionExamples" class="prompt-examples" aria-label="Local missions" hidden></div>
-                <p class="fine-print" id="promptHelp">Free commands in English or German. Try “Add a tree”.</p>
-                <p id="pendingPrompt" class="fine-print" role="status" hidden>Choose the original GLB or cancel opening the project to continue.</p>
-                <p id="promptUsage" hidden></p>
-                <p id="promptStatus" role="status" hidden></p>
-                <button id="trySmallHouse" class="quiet-button" hidden>Try a small house</button>
-                <button id="connectForObjects" class="quiet-button" hidden>Open AI setup</button>
-                <div class="prompt-actions">
-                  <button id="previewPrompt" class="quiet-button" disabled>Preview changes</button>
-                  <button id="localPreview" class="quiet-button" hidden>Preview locally</button>
-                  <button id="viewPromptScene" class="quiet-button" hidden>View scene ↑</button>
-                  <button id="applyPrompt" class="primary-button" hidden>Apply</button>
-                  <button id="cancelPrompt" class="quiet-button" hidden>Discard</button>
-                  <button id="undoPrompt" class="quiet-button" hidden>Undo</button>
-                  <button id="redoPrompt" class="quiet-button" hidden>Redo</button>
-                </div>
-                <div id="sceneryManager" hidden>
-                  <label for="scenerySelect">Placed objects</label>
-                  <select id="scenerySelect"></select>
-                  <div id="sceneryActions">
-                    <div class="scenery-actions">
-                      <button id="sceneryMove" aria-pressed="false">Move</button>
-                      <button id="sceneryRotate" title="Turn 45 degrees">Rotate</button>
-                      <button id="sceneryRemove">Remove</button>
-                    </div>
-                    <label class="scenery-size">Size <input type="range" id="scenerySize" min="0.5" max="2" step="0.05" /><output for="scenerySize" id="sceneryScale"></output></label>
-                    <p id="sceneryMoveHint" role="status" hidden>Click the ground to move the object. Press Esc to cancel.</p>
-                  </div>
-                </div>
                 <details id="sceneryLibrary" hidden>
                   <summary>All object presets</summary>
                   <div id="sceneryChoices" class="prompt-examples"></div>
@@ -302,6 +282,61 @@
                     <button id="useLandmark" class="quiet-button">Use in prompt</button>
                   </div>
                 </details>
+                <button id="customPrompt">Write your own <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+              </div>
+              <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
+                <div id="chatTools" hidden>
+                  <button id="clearChat" title="Clear this chat without changing the scene" hidden>Clear chat</button>
+                  <button id="undoPrompt" class="quiet-button" hidden>Undo</button>
+                  <button id="redoPrompt" class="quiet-button" hidden>Redo</button>
+                </div>
+                <div id="chatFeed" role="region" aria-label="Scene chat" tabindex="0">
+                  <div id="chatIntro" class="chat-intro">
+                    <span class="chat-mark"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg></span>
+                    <h2>What should we build?</h2>
+                    <p>Type a prompt or tap <b>+</b> for ideas.</p>
+                  </div>
+                  <div id="chatHistory" role="log" aria-label="Recent messages"></div>
+                  <div id="sceneryManager" hidden>
+                    <label for="scenerySelect">Placed objects</label>
+                    <select id="scenerySelect"></select>
+                    <div id="sceneryActions">
+                      <div class="scenery-actions">
+                        <button id="sceneryMove" aria-pressed="false">Move</button>
+                        <button id="sceneryRotate" title="Turn 45 degrees">Rotate</button>
+                        <button id="sceneryRemove">Remove</button>
+                      </div>
+                      <label class="scenery-size">Size <input type="range" id="scenerySize" min="0.5" max="2" step="0.05" /><output for="scenerySize" id="sceneryScale"></output></label>
+                      <p id="sceneryMoveHint" role="status" hidden>Click the ground to move the object. Press Esc to cancel.</p>
+                    </div>
+                  </div>
+                </div>
+                <div id="chatResponse">
+                  <p id="pendingPrompt" class="fine-print" role="status" hidden>Choose the original GLB or cancel opening the project to continue.</p>
+                  <p id="promptStatus" role="status" hidden></p>
+                  <button id="trySmallHouse" class="quiet-button" hidden>Try a small house</button>
+                  <div class="prompt-actions">
+                    <button id="viewPromptScene" class="quiet-button" hidden>View scene ↑</button>
+                    <button id="applyPrompt" class="primary-button" hidden>Apply</button>
+                    <button id="cancelPrompt" class="quiet-button" hidden>Discard</button>
+                  </div>
+                </div>
+                <div class="chat-composer" id="composer">
+                  <label id="promptLabel" class="chat-sr" for="gamePrompt">Describe your game</label>
+                  <textarea id="gamePrompt" autocomplete="off" rows="2" maxlength="400" placeholder="Turn this scan into a treasure hunt with two stars and a guard" aria-describedby="promptHelp" spellcheck="false"></textarea>
+                  <div class="composer-tools">
+                    <button id="promptPlus" class="chat-plus" aria-label="Prompt presets" title="Prompt presets" aria-controls="promptMenu" aria-expanded="false" aria-haspopup="dialog"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+                    <button id="chatMode" title="Change prompt mode" aria-haspopup="dialog" aria-controls="promptMenu" aria-expanded="false" hidden></button>
+                    <button id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button>
+                    <button id="previewPrompt" class="chat-send" disabled>Preview changes</button>
+                  </div>
+                </div>
+                <div class="chat-options">
+                  <button id="connectForObjects" class="quiet-button" hidden>Open AI setup</button>
+                  <button id="localPreview" class="quiet-button" hidden>Preview locally</button>
+                  <p class="fine-print" id="promptHelp">Free commands in English or German. Try “Add a tree”.</p>
+                  <p id="promptUsage" hidden></p>
+                </div>
               </section>
               <section id="nextStep" class="panel-section" tabindex="-1" hidden>
                 <div class="section-title" id="stepTitle">NEXT STEP</div>
@@ -751,10 +786,10 @@
             </li>
             <li>
               <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. Small scans without a player start are automatically fitted to 40 m when possible. Undo map scale restores the original size before gameplay edits.
-              <br><b>AI Prompt</b> accepts English and German. Start with “Make a game where I collect two stars and avoid a guard”. After applying the preview, try “Once I pick up the first star, turn off the guard”. Use “Add a coin” to extend the route.
-              <br><b>Objects</b> adds decorative 3D objects. You can also enter a game command here. AGC recognises what you want to edit. Try “Add two trees and a bench” for free. Connect OpenAI to sketch a new object from simple shapes. Preview it, then apply, move, resize or remove it. Players can walk through decorations. Select a placed object and use either Move button to choose a spot. To transform the scan, select the scan first.
-              <br><b>Mission</b> offers three local games. Try <b>Moonlight escape</b> to wake a pursuer with a star. For a custom mission, connect OpenAI and describe the items, guards, timer or lighting. Review the full replacement before applying it.
-              <br><b>Place at a landmark</b> appears when AGC finds a reachable landmark. Choose a place and an object, then select <b>Use in prompt</b>. Check suggested locations in Game Test.
+              <br><b>AI Prompt</b> accepts English and German. Start with “Make a game where I collect two stars and avoid a guard”. After applying the preview, try “Once I pick up the first star, turn off the guard”. Use “Add a coin” to extend the route. Enter previews a free command. Shift + Enter starts a new line. Only the button labelled Preview with OpenAI can request a paid preview. Recent chat messages stay in this tab until you clear them, change scenes or reload.
+              <br>Use <b>+</b> for presets. <b>Objects</b> adds decorative 3D objects. You can also enter a game command here. AGC recognises what you want to edit. Try “Add two trees and a bench” for free. Connect OpenAI to sketch a new object from simple shapes. Preview it, then apply, move, resize or remove it. Players can walk through decorations. Select a placed object and use either Move button to choose a spot. To transform the scan, select the scan first.
+              <br><b>+ → Mission</b> offers three local games. Try <b>Moonlight escape</b> to wake a pursuer with a star. For a custom mission, connect OpenAI and describe the items, guards, timer or lighting. Review the full replacement before applying it.
+              <br><b>+ → Edit game → Place at a landmark</b> appears when AGC finds a reachable landmark. Choose a place and an object, then select <b>Use in prompt</b>. Check suggested locations in Game Test.
               <br><b>Advanced</b> opens Object, Scan, Gameplay, Walk and View settings. Choose AI Prompt to return to your text.
               <br><b>Undo</b> and <b>Redo</b> cover up to 20 applied prompts. Manual changes to the game, map or lighting clear this history. Choose <b>AI setup</b> to set up or disconnect your personal OpenAI key in the local editor.
               <br><b>Enemies</b> can patrol an axis, stand guard or chase you. Contact returns you to the start with your gems. Restart resets the entire game.

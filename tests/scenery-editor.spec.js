@@ -1,3 +1,4 @@
+import { openPromptMenu } from './fixture.js';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -107,15 +108,18 @@ test('a scenery preview is separate from the game and survives apply, undo, redo
 test('the Objects tab preserves input and supports resizing, rotating, moving and deleting with undo', async ({page}) => {
   const {errors, posts} = await start(page);
   await page.fill('#gamePrompt','Add a guard');
+  await openPromptMenu(page);
   await page.click('#sceneryMode');
   await expect(page.locator('#gamePrompt')).toBeEmpty();
   await page.click('#sceneryLibrary summary');
   await expect(page.locator('#sceneryChoices button')).toHaveCount(16);
   await page.locator('#sceneryChoices').getByText('Lamp',{exact:true}).click();
+  await openPromptMenu(page);
   await page.click('#editMode');
   await expect(page.locator('#gamePrompt')).toHaveValue('Add a guard');
   await page.click('#sceneryMode');
   await expect(page.locator('#gamePrompt')).toHaveValue('Add a lamp');
+  await page.click('#promptPlus');
   await page.click('#previewPrompt');
   await page.click('#applyPrompt');
   const [original] = await placed(page);
@@ -153,6 +157,7 @@ test('custom designs send only text on explicit paid preview, with bounded local
   const {errors, posts} = await start(page);
   const before = await gameplay(page);
   const prompt='Build a lighthouse with a red roof';
+  await openPromptMenu(page);
   await page.click('#sceneryMode');
   await page.fill('#gamePrompt',prompt);
   await expect(page.locator('#connectForObjects')).toBeVisible();
@@ -244,6 +249,7 @@ test('the scene rail moves, rotates and scales the selected decoration without a
 test('object follow-ups recognise gameplay, keep prior drafts and do not need retyping', async ({page}) => {
   const {errors,posts}=await start(page);
   await page.fill('#gamePrompt','Add a coin');
+  await openPromptMenu(page);
   await page.click('#sceneryMode');
   await page.fill('#gamePrompt','Add a bench');
   await page.click('#previewPrompt');
@@ -263,6 +269,7 @@ test('object follow-ups recognise gameplay, keep prior drafts and do not need re
 test('mixed object preflight and unrelated actions cannot consume a single request', async ({page}) => {
   const {errors,posts}=await start(page);
   await connect(page);
+  await openPromptMenu(page);
   await page.click('#sceneryMode');
   for(const text of ['Add a huge house and a lighthouse near the start','Add a tree and reset my score']){
     await page.fill('#gamePrompt',text);

@@ -1,4 +1,4 @@
-import { advanced } from './fixture.js';
+import { advanced, openPromptMenu } from './fixture.js';
 import { expect, test } from '@playwright/test';
 import { Vector3 } from 'three';
 import { createEnemy } from '../src/enemies.js';
@@ -39,6 +39,7 @@ test('undo and redo restore whole games, rule targets, route and lighting withou
   await page.goto('./');
   await page.locator('#tryIslandBtn').click();
   const apply = async selector => {
+    await openPromptMenu(page);
     await page.locator(selector).click();
     await page.locator('#previewPrompt').click();
     await page.locator('#applyPrompt').click();
@@ -52,6 +53,7 @@ test('undo and redo restore whole games, rule targets, route and lighting withou
   await apply('#starSwitch');
   const triggered = await items();
   expect(triggered[0].rules[0].action.targetId).toBe(created.at(-1).id);
+  await openPromptMenu(page);
   await page.click('#moreExamples');
   await apply('[data-prompt="Switch to moonlight"]');
   await expect(page.locator('#lightingMode')).toHaveValue('moonlight');

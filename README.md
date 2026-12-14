@@ -16,7 +16,7 @@
 
 Import a 3D scan in GLB format and build a game in your browser. AGC finds walkable surfaces and looks for a safe starting point. Add collectibles, enemies and rules in plain English. German commands also work. You can build a complete treasure hunt without an account or API key.
 
-> Choose **Try example → AI Prompt** and enter **“Create a game with a star, a coin, a treasure chest and a guard.”** Preview the route, choose **Replace gameplay**, then start **Game Test**.
+> Choose **Try example → AI Prompt** and type **“Create a game with a star, a coin, a treasure chest and a guard.”** Press **Enter**, review the route, choose **Replace gameplay**, then start **Game Test**.
 
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
@@ -68,19 +68,25 @@ If AGC cannot verify a route, move the start or [place objects manually](#build-
 
 ### Describe your game
 
-Start typing in **AI Prompt** before importing a GLB or choosing **Use Pine Island**. Your idea carries over to the first scene. When a start is missing, follow the steps above the input to enable previews. **More** reveals additional examples. Open **Advanced** for Object, Scan, Gameplay, Walk and View settings. You can switch back without losing your prompt. Write one request at a time, up to 400 characters. Select **Preview changes** and check the objects and dashed route in the scene.
+Type one request (up to 400 characters) in the **AI Prompt** chat on the right. You can start before importing a GLB or choosing **Use Pine Island**. Your idea carries over to the first scene. If the map has no player start, follow the steps in the chat to enable previews.
+
+Choose **+** for **Edit game**, **Objects** or **Mission**. Picking a preset fills the input so you can edit it first. Press **Enter** for a local preview or **Shift+Enter** for a new line. Only **Preview with OpenAI** can use API credits.
+
+Check the objects and dashed route in the scene. Collapse the chat for more space and reopen it with **AI Prompt**. **Advanced** opens Object, Scan, Gameplay, Walk and View settings.
 
 - **Apply changes** commits an edit to the current game. **Replace gameplay** replaces all existing gameplay objects and their rules.
 - **Discard** closes the preview without changing your game.
 - **Undo** and **Redo** let you revisit up to 20 applied prompts. Editing the map, gameplay or lighting manually, or switching projects, clears that history.
 
-![English treasure hunt preview showing the proposed route and objects on Pine Island](docs/assets/agc-prompt-en.png)
+Recent messages stay in memory for the current scene. AGC does not save the chat or send earlier messages to OpenAI.
+
+![Pine Island with a treasure hunt applied and the next prompt in the sidebar](docs/assets/agc-prompt-en.png)
 
 ### Add scenery
 
-Open **Try example → AI Prompt → Objects**. Try “Add two trees and a bench” or choose from **All object presets**. The 16 presets work without a key. Choose **Preview changes** or, with OpenAI connected, **Preview locally** for a free preview. Check the placement and select **Apply changes**.
+Choose **Try example** and type “Add two trees and a bench” in the chat. For all 16 free designs, choose **+ → Objects → All object presets**. Press **Enter** for a local preview. Check the placement and select **Apply changes**.
 
-For a custom design, try “Build a small lighthouse with a red roof”. Choose **Preview with OpenAI** to request a design made from simple 3D shapes. This can use API credits even if you discard the result. If prompted to update, quit AGC Local, download the current package and start that copy.
+For a custom design, choose **+ → Objects → Windmill · AI** or type “Build a small lighthouse with a red roof”. Choose **Preview with OpenAI** to request a design made from simple 3D shapes. This can use API credits even if you discard the result. If prompted to update, quit AGC Local, download the current package and start that copy.
 
 Select a decoration in the scene or under **Placed objects**. Choose **Focus** to see it up close. With either **Move** button active, drag to look around, then click or tap walkable ground to place the object. Press **Esc** or choose **Cancel move** to stop. To move the whole scan, select the scan first.
 
@@ -90,7 +96,7 @@ Decorations are visual. You can walk through them. For gameplay, enter a separat
 
 ### Design a mission
 
-Open **Try example → AI Prompt → Mission**. The three examples work offline. Choose one, preview the changes and select **Replace gameplay**. A single **Undo** restores the previous objects, rules, lighting and timer.
+Open **Try example → AI Prompt → + → Mission**. The three examples work offline. Choose one, preview the changes and select **Replace gameplay**. A single **Undo** restores the previous objects, rules, lighting and timer.
 
 | Mission | What happens |
 | --- | --- |
@@ -102,7 +108,7 @@ You can change the number of seconds in a timed example. For a custom brief, con
 
 ### Place objects at landmarks
 
-In **Edit game**, choose a detected place and object, then **Use in prompt**. Try “Place a guard by the door” or “Add a checkpoint at the bridge”. AGC looks for named objects in the GLB and tests the approach on foot. Geometry-based suggestions have a **Possible** label. Check them in **Game Test**. If no suitable place appears, position the object in **Gameplay**. Placing a pickup off the guided route clears directions that would lead to the wrong place.
+When AGC detects a landmark, open **+ → Edit game → Place at a landmark**. Choose a place and object, then **Use in prompt**. Try “Place a guard by the door” or “Add a checkpoint at the bridge”. AGC looks for named objects in the GLB and tests the approach on foot. Geometry-based suggestions have a **Possible** label. Check them in **Game Test**. If no suitable place appears, position the object in **Gameplay**. Placing a pickup off the guided route clears directions that would lead to the wrong place.
 
 <a id="ein-spiel-schritt-für-schritt-ändern"></a>
 
@@ -129,9 +135,9 @@ For groups, give each a count or article, as in “Add a guard and two chasers.�
 
 ### Build a treasure hunt without an API key
 
-1. Choose **Treasure run** to preview a star, coin, treasure chest and guard. Select **Replace gameplay** to use the new game on Pine Island.
-2. Choose **Star switch** or type “When I collect the star, disable the guard.” Apply the change. You can inspect the rule by selecting the star in **Gameplay**.
-3. Optionally select **Night** and apply the lighting change. Start **Game Test**. Cross the bridge, collect all three items and return to the start. The guard disappears when you pick up the star.
+1. Choose **+ → Edit game → Treasure run** and press **Enter** to preview a star, coin, treasure chest and guard. Select **Replace gameplay** to use the new game on Pine Island.
+2. Choose **+ → Edit game → Star switch** or type “When I collect the star, disable the guard.” Apply the change. You can inspect the rule by selecting the star in **Gameplay**.
+3. Optionally select **+ → Edit game → More → Night** and apply the lighting change. Start **Game Test**. Cross the bridge, collect all three items and return to the start. The guard disappears when you pick up the star.
 
 Walk onto a blue checkpoint flag to save a safe return point. If you fall or get caught, you return there with your progress and the clock keeps running. Before the first checkpoint, a catch sends you back to the start with your items. If you land inside the goal, step outside and back in to finish. Restarting clears all progress.
 

@@ -10,6 +10,7 @@ import { localGlbResourceURL, readLocalGlb } from "./glb.js";
 import * as CANNON from "cannon-es";
 import "./style.css";
 import "./inspector.css";
+import "./prompt-chat.css";
 import { initInspector } from "./inspector.js";
 import { analyzeWalk, chaseCamera, WalkPlayer, triangleOverlay } from "./walk.js";
 import { makePlayer } from './player-model.js';
@@ -187,6 +188,7 @@ const showPanel = initInspector({
   },
 });
 const prompts = offlineGame ? null : initPromptEditor({
+  openExample,
   openingProject: () => !!pendingProject,
   notify,
   showTool,
@@ -869,7 +871,7 @@ async function openExample() {
     if (token === loadToken) finishLoading();
   }
   if (token === loadToken && await openProject(sceneFile, null, approval) && pendingProject) {
-    await openProjectScan(scanFile);
+    return openProjectScan(scanFile);
   }
 }
 

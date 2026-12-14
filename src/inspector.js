@@ -6,9 +6,19 @@ export function initInspector({ endTest, openExample, onNavigate }) {
   const advanced = $('advancedTools'), tabs = [...document.querySelectorAll('[data-panel]')];
   const scroller = document.querySelector('.inspector-scroll');
   $('promptShortcut').onclick = () => showPanel('promptPanel');
+  const sidebar = $('inspector'), opener = $('openChat');
+  $('collapseChat').onclick = () => {
+    onNavigate(null);
+    sidebar.hidden = true;
+    opener.hidden = false;
+    opener.focus({ preventScroll: true });
+  };
+  opener.onclick = () => showPanel('promptPanel');
   let lastAdvanced = 'objectPanel';
 
   function showPanel(id, focus = true) {
+    sidebar.hidden = false;
+    opener.hidden = true;
     onNavigate(id);
     const creating = id === 'promptPanel';
     if (!creating) lastAdvanced = id;
@@ -23,6 +33,7 @@ export function initInspector({ endTest, openExample, onNavigate }) {
     if (!focus) return;
     const target = !creating ? $(id) : !$('promptPaused').hidden ? $('promptReturn')
       : !$('welcomeGuide').hidden ? $('firstIdea')
+      : !$('applyPrompt').hidden ? $('cancelPrompt')
       : $('createTools').classList.contains('needs-start') ? $('nextStep') : $('gamePrompt');
     target.focus({ preventScroll: true });
     if (matchMedia('(max-width: 980px)').matches)

@@ -68,6 +68,7 @@ try {
   assert.equal(await page.locator('#previewPrompt').innerText(), 'Preview locally');
   await click('previewPrompt');
   await click('cancelPrompt');
+  await click('promptPlus');
   await click('sceneryMode');
   await page.fill('#gamePrompt', 'Add a red car');
   await click('previewPrompt');
@@ -144,6 +145,8 @@ try {
     await web.click('#aiSetup');
     await web.click('#aiLink');
     await web.click('#tryIslandBtn');
+    await web.waitForSelector('#gamePrompt');
+    await web.click('#promptPlus');
     await web.click('#missionMode');
     await web.fill('#gamePrompt', brief);
     const windowOpened = web.waitForEvent('popup');
@@ -163,6 +166,7 @@ try {
     const saved = await web.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.body.innerHTML]));
     for (const value of [key, session]) assert(!saved.includes(value), 'Unexpected session data in web editor');
     assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '11');
+    await web.click('#promptPlus');
     await web.click('#sceneryMode');
     await web.getByRole('button', { name:'Windmill · AI' }).click();
     const design = 'Build a windmill with red blades';

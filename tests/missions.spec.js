@@ -1,3 +1,4 @@
+import { openPromptMenu } from './fixture.js';
 import { test, expect } from '@playwright/test';
 import { Vector3 } from 'three';
 import { analyzeWalk } from '../src/walk.js';
@@ -79,12 +80,15 @@ test('a preview and a single undo restore gameplay, lighting, checkpoints and ti
   }));
   const initial = await state();
   await page.fill('#gamePrompt', 'Add a patrol');
+  await openPromptMenu(page);
   await page.click('#missionMode');
   await expect(page.locator('#gamePrompt')).toHaveValue('');
   await page.getByRole('button', {name:'Moonlight escape'}).click();
+  await openPromptMenu(page);
   await page.click('#editMode');
   await expect(page.locator('#gamePrompt')).toHaveValue('Add a patrol');
   await page.click('#missionMode');
+  await page.click('#promptPlus');
   await page.click('#previewPrompt');
   await expect(page.locator('#promptStatus')).toContainText('activated by Star');
   await expect(page.locator('#applyPrompt')).toBeInViewport({ ratio: .99 });
@@ -96,6 +100,7 @@ test('a preview and a single undo restore gameplay, lighting, checkpoints and ti
   await page.click('#applyPrompt');
   const night = await state();
   expect(night).toMatchObject({timer:'60', lighting:'moonlight'});
+  await openPromptMenu(page);
   await page.click('#missionMode');
   await page.getByRole('button', {name:'Treasure relay'}).click();
   await page.click('#previewPrompt');
@@ -126,6 +131,7 @@ test('Pine Island has a reachable bridge flag and the mission controls fit a pho
   const flag = await page.evaluate(() => window.agcDebug.gameplay.editor.definitions.at(-1));
   expect(flag.type).toBe('checkpoint');
   expect(Math.hypot(flag.position[0], flag.position[2])).toBeLessThan(.2);
+  await openPromptMenu(page);
   await page.click('#missionMode');
   await page.getByRole('button', {name:'Moonlight escape'}).click();
   await page.click('#previewPrompt');

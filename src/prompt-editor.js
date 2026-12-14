@@ -1,3 +1,4 @@
+import { initPromptChat } from './prompt-chat.js';
 import { initOpenAiSettings } from './openai-settings.js';
 import { containsKey, sceneryKinds } from './prompt-plan.mjs';
 import { MAX_SCENERY } from './project.js';
@@ -103,7 +104,7 @@ function describeScenery(groups) {
   return 'Add ' + labels.join(', ') + '. Decorative only. Your game stays the same.';
 }
 
-export function initPromptEditor({ read, write, busy, display, reveal, openingProject, highlight, notify, showTool }) {
+export function initPromptEditor({ openExample, read, write, busy, display, reveal, openingProject, highlight, notify, showTool }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
   const redo = $('redoPrompt'), localPreview = $('localPreview'), meter = $('promptUsage');
@@ -114,6 +115,28 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
   function clearHistory() {
     past.length = future.length = 0;
     anchor = null;
+  }
+  const firstIdea = $('firstIdea');
+  const chat = initPromptChat({
+    firstIdea, input,
+    async sendIdea() {
+      if (!firstIdea.value.trim() || containsKey(firstIdea.value)) return;
+      if (await openExample()) {
+        input.focus({ preventScroll: true });
+        sendPrompt();
+      }
+    },
+    sendPrompt,
+  });
+  function sendPrompt() {
+    if (preview.hidden || preview.disabled) return;
+    if (!$('connectForObjects').hidden) {
+      $('connectForObjects').focus();
+    } else if (preview.hasAttribute('data-cloud')) {
+      message('Choose “Preview with OpenAI” to confirm this request. API credits may be used.');
+    } else {
+      runPreview(false);
+    }
   }
   const help = $('promptHelp'), defaultHelp = help.textContent;
   const defaultPlaceholder = input.placeholder;
@@ -172,8 +195,11 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
       $(name + 'Examples').hidden = mode !== name;
     }
     $('sceneryLibrary').hidden = !decorating;
+    $('chatMode').hidden = mode === 'edit';
+    $('chatMode').textContent = designing ? 'Mission' : 'Objects';
     input.placeholder = designing ? 'A moonlit treasure hunt where the first coin wakes a slow pursuer'
       : decorating ? 'Add two trees and a bench near the bridge' : defaultPlaceholder;
+    firstIdea.placeholder = mode === 'edit' ? 'Describe your game…' : input.placeholder;
     const cloud = openAi.active && !openAi.limited;
     const notice = 'Only “Preview with OpenAI” can use API credits. Your scan stays here.';
     if (decorating) help.textContent = cloud ? 'Objects are decorative. ' + notice :
@@ -183,16 +209,16 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
       apple ? 'Use English or German. Only your text goes to the local model on this Mac.' : defaultHelp;
   }
   function chooseMode(value) {
-    if (mode !== value) {
-      const carry = !drafts[value] && value === targetMode();
-      drafts[mode] = carry ? '' : input.value;
-      mode = value;
-      if (!carry) input.value = drafts[mode];
-      discard();
-      updateMode();
-      refresh();
-    }
-    input.focus();
+    if (mode === value) return;
+    const field = chat.field();
+    const carry = field === input && !drafts[value] && value === targetMode();
+    drafts[mode] = carry ? '' : field.value;
+    mode = value;
+    if (!carry) field.value = drafts[mode];
+    discard();
+    updateMode();
+    refresh();
+    chat.resize(field);
   }
   for (const name of Object.keys(drafts)) $(name + 'Mode').onclick = () => chooseMode(name);
   $('connectForObjects').onclick = () => $('aiSettings').click();
@@ -229,6 +255,7 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
     message(text);
   }
   function refresh(playing = false) {
+    if (playing) chat.close();
     if (playing && (proposal || pending)) discard('Preview closed. Your game is unchanged.');
     if (!openAi.active && !availability && !$('promptPanel').hidden) {
       availability = localModelAvailable();
@@ -279,11 +306,12 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
     $('promptPanel').classList.toggle('reviewing', review);
     $('connectForObjects').hidden = !custom || cloud || review;
     $('connectForObjects').textContent = openAi.limited ? 'Reconnect for a custom object' : 'Set up OpenAI for a custom object';
-    controls.refresh(mode === 'scenery' && !review && !blocked && !$('createTools').hidden && !$('promptPanel').hidden);
+    controls.refresh(!$('inspector').hidden && mode === 'scenery' && !review && !blocked && !$('createTools').hidden && !$('promptPanel').hidden);
     $('starSwitch').hidden = !canUseStarSwitch(read().definitions);
     updatePlaces(read().walk?.landmarks);
     preview.toggleAttribute('data-cloud', cloud);
     preview.textContent = cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
+    if (!preview.disabled) preview.title = cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
     localPreview.hidden = !cloud || designing || custom;
     if (!proposal) previewNotice = '';
     meter.hidden = !openAi.active && !previewNotice;
@@ -297,39 +325,49 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
     redo.hidden = !future.length || !!pending || !!proposal;
     undo.title = 'Undo prompt (' + past.length + ')';
     redo.title = 'Redo prompt (' + future.length + ')';
+    chat.sync();
   }
-  const firstIdea = $('firstIdea');
   firstIdea.oninput = () => {
+    chat.close();
     const invalid = containsKey(firstIdea.value);
     if (invalid) firstIdea.value = '';
+    chat.sync();
+    chat.resize(firstIdea);
     $('ideaWarning').hidden = !invalid;
     $('ideaWarning').textContent = invalid ? 'Enter API keys only in AI settings in AGC Local.' : '';
   };
   function reset(keepFirstIdea = false) {
     clearHistory();
-    mode = 'edit';
+    chat.close();
+    chat.clear();
+    if (!keepFirstIdea || !firstIdea.value.trim()) mode = 'edit';
     drafts.edit = drafts.mission = drafts.scenery = '';
     $('sceneryLibrary').open = $('landmarkTools').open = false;
     updateMode();
     input.value = keepFirstIdea && !containsKey(firstIdea.value) ? firstIdea.value : '';
     firstIdea.value = '';
+    firstIdea.style.height = input.style.height = '';
+    requestAnimationFrame(() => chat.resize(chat.field()));
     $('ideaWarning').hidden = true;
     discard();
     refresh();
   }
   input.oninput = () => {
+    chat.close();
     discard();
     if (containsKey(input.value)) {
       input.value = '';
       message('That looks like an API key. Enter it only in AI settings in AGC Local.', true);
     }
+    chat.resize(input);
     refresh();
   };
   for (const button of document.querySelectorAll('[data-prompt]')) button.onclick = () => {
     $('sceneryLibrary').open = false;
-    input.value = button.dataset.prompt;
-    input.oninput();
-    input.focus();
+    const field = chat.field();
+    field.value = button.dataset.prompt;
+    field.oninput();
+    field.focus();
   };
   $('trySmallHouse').onclick = () => {
     input.value = 'Add a small house';
@@ -450,11 +488,12 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
       if (pending === request) {
         pending = null;
         refresh();
-        if (proposal && !$('createTools').hidden) {
-          apply.focus({ preventScroll: true });
+        if (proposal && !$('inspector').hidden && !$('createTools').hidden) {
+          // Keep keyboard submission in the text field. Holding Enter cannot apply an edit.
+          if (document.activeElement !== input) apply.focus({ preventScroll: true });
           // Keep Apply and Discard visible together, even below a long brief.
           apply.parentElement.scrollIntoView({ block: 'nearest' });
-        } else if (!$('createTools').hidden) status.scrollIntoView({ block: 'nearest' });
+        } else if (!$('inspector').hidden && !$('createTools').hidden) status.scrollIntoView({ block: 'nearest' });
       }
     }
   }
@@ -483,13 +522,17 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
   apply.onclick = () => {
     if (!proposal || busy() || openingProject() || !current(proposal)) return refresh();
     const added = !!proposal.scenery;
+    const question = input.value.trim(), summary = status.textContent;
     record(proposal);
+    if (question && !containsKey(question)) chat.append(question, summary);
     message(added ? 'Objects added.' : 'Changes applied. Try Game Test.');
     drafts[mode] = '';
     mode = added ? 'scenery' : 'edit';
     updateMode();
     input.value = drafts[mode];
+    chat.resize(input);
     refresh();
+    input.focus({ preventScroll: true });
     if (added) $('sceneryManager').scrollIntoView({block:'nearest'});
   };
   function travel(from, to, direction) {
@@ -520,6 +563,8 @@ export function initPromptEditor({ read, write, busy, display, reveal, openingPr
     $('sceneryManager').scrollIntoView({ block: 'nearest' });
   }
   function navigate(toPrompts) {
+    chat.close();
+    if (toPrompts) requestAnimationFrame(() => chat.resize(chat.field()));
     controls.refresh(toPrompts && mode === 'scenery' && !proposal && !pending && !openingProject() && !$('promptPanel').hidden);
   }
   return { refresh, reset, selectObject, controls, navigate };
