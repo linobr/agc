@@ -81,7 +81,7 @@ export function readPlayableData(text, maxProjectBytes) {
   const ids = requiredAssets(settings);
   let assets;
   if (ids.size || settings?.version === 11 || data.assets !== undefined) {
-    if (settings?.version !== 11 || !ids.size || !Array.isArray(data.assets) || data.assets.length !== ids.size)
+    if (![11, 12].includes(settings?.version) || !ids.size || !Array.isArray(data.assets) || data.assets.length !== ids.size)
       throw new Error('The embedded library assets do not match this project.');
     // Validate the complete ID list and base64 sizes before decoding any GLBs.
     // The model loader verifies each digest before using the geometry.

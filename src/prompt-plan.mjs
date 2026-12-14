@@ -136,13 +136,13 @@ export function validChatPlan(plan) {
   const { reply, groups, commands } = plan;
   return validReply(reply) && boundedArray(groups, 8) && (!groups.length || validSceneryPlan({ groups })) &&
     boundedArray(commands, 4) && Array.from(commands).every(command =>
-      typeof command === 'string' && command.length <= 100 && chatCommand.test(command) &&
-      (!walkCommand.test(command) || (commands.length === 1 && groups.length === 0)));
+      typeof command === 'string' && command.length <= 100 && chatCommand.test(command)) &&
+    commands.filter(command => walkCommand.test(command)).length <= 1;
 }
 
 export function buildFromChat(plan) {
-  if (!validChatPlan(plan) || plan.commands.length !== 1) return null;
-  const match = walkCommand.exec(plan.commands[0]);
+  if (!validChatPlan(plan)) return null;
+  const match = walkCommand.exec(plan.commands.find(command => walkCommand.test(command)));
   if (!match) return null;
   const [, kind, direction] = match;
   return kind === 'crossing' ? { kind: 'bridge', direction, existing: true } : { kind, direction };

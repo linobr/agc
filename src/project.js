@@ -6,10 +6,13 @@ const hasEnemy = gameplay => Array.isArray(gameplay) && gameplay.some(object => 
 const hasShape = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.shape !== undefined);
 const hasLaunchpad = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === 'launchpad');
 const hasAsset = scenery => Array.isArray(scenery) && scenery.some(item => item?.kind === 'asset');
+const hasPortal = objects => Array.isArray(objects) && objects.some(object => object?.portal !== undefined);
+const portalId = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const hasCheckpoint = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === 'checkpoint');
 export const validTimeLimit = seconds => Number.isInteger(seconds) && seconds >= 10 && seconds <= 600;
 export const MAX_SCENERY = 48;
-export function projectVersion(gameplay, route, presentation, timeLimit, scenery) {
+export function projectVersion(gameplay, route, presentation, timeLimit, scenery, objects) {
+  if (hasPortal(objects)) return 12;
   if (hasAsset(scenery)) return 11;
   if (hasLaunchpad(gameplay)) return 10;
   if (scenery?.length) return 9;
@@ -77,17 +80,19 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (![1,2,3,4,5,6,7,8,9,10,11].includes(p.version)) {
+  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 12) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 11.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 12.`);
   }
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
   // Check the declared version before migration clears gameplay in v1 and v2.
   const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
   const usesV7 = hasShape(p.gameplay) || p.presentation?.lighting === 'moonlight';
   const usesV8 = hasCheckpoint(p.gameplay) || p.timeLimit !== undefined;
+  if (p.version === 12) requireValue(hasPortal(p.objects), 'version 12 requires a portal pair');
+  else requireValue(!hasPortal(p.objects), 'portals require version 12');
   if (p.version === 11) requireValue(hasAsset(p.scenery), 'version 11 requires a library asset');
-  else requireValue(!hasAsset(p.scenery), 'library assets require version 11');
+  else if (p.version < 11) requireValue(!hasAsset(p.scenery), 'library assets require version 11 or later');
   if (p.version === 10) requireValue(hasLaunchpad(p.gameplay), 'version 10 requires a jump pad');
   else if (p.version < 10) requireValue(!hasLaunchpad(p.gameplay), 'jump pads require version 10 or later');
   if (p.version === 9 || (p.version >= 10 && p.scenery !== undefined)) {
@@ -124,6 +129,7 @@ export function parseProject(text) {
   requireValue(w.spawnMode !== 'manual' || w.spawn !== null, 'manual spawn coordinates');
   p.walk = { slope:w.slope, stepHeight:w.stepHeight, minArea:w.minArea, spawnMode:w.spawnMode, spawn:w.spawn === null ? null : [...w.spawn] };
   const ids = new Set();
+  const portals = new Map();
   let hasModel = false;
   const objects = p.objects.map((o) => {
     requireValue(isRecord(o) && typeof o.id === "string" && o.id.trim().length > 0 &&
@@ -137,6 +143,12 @@ export function parseProject(text) {
       id: o.id, name: o.name, kind: o.kind, bodyType: o.bodyType, collider: o.collider,
       transform: pose(o.transform, "object transform"), initial: pose(o.initial, "reset transform"),
     };
+    if (o.portal !== undefined) {
+      requireValue(o.kind === 'primitive', 'only primitives can carry a portal ID');
+      requireValue(typeof o.portal === 'string' && portalId.test(o.portal), 'portal ID must be a version 4 UUID');
+      entry.portal = o.portal;
+      portals.set(o.portal, (portals.get(o.portal) || 0) + 1);
+    }
     if (o.kind === "model") {
       requireValue(!hasModel, "only one scan is supported");
       hasModel = true;
@@ -153,6 +165,9 @@ export function parseProject(text) {
     }
     return entry;
   });
+  // Keep both ends editable. Recheck whether the pair can operate when
+  // the actual geometry and player start are available in the editor.
+  for (const count of portals.values()) requireValue(count === 2, 'each portal ID needs exactly two pads');
   // Validate saved geometry with the same bounds as incoming suggestions.
   // Scenery is visual only and cannot act as a gameplay rule target.
   const sceneIds = new Set(ids);
@@ -182,6 +197,15 @@ export function parseProject(text) {
   requireValue(isRecord(e) && typeof e.collidersVisible === "boolean", "collider visibility");
   requireValue(["select", "translate", "rotate", "scale"].includes(e.tool), "editor tool");
   requireValue(e.selectedId === null || ids.has(e.selectedId), "selected object");
+  if (e.bridgePath !== undefined) {
+    requireValue(Array.isArray(e.bridgePath) && e.bridgePath.length >= 2 && e.bridgePath.length <= 4, 'walk guide');
+    for (const point of e.bridgePath) vector(point, 3, 'walk guide point');
+    for (let i = 1; i < e.bridgePath.length; i++) {
+      const [x, , z] = e.bridgePath[i], previous = e.bridgePath[i - 1];
+      const length = Math.hypot(x - previous[0], z - previous[2]);
+      requireValue(length >= .01 && length <= 64, 'walk guide length');
+    }
+  }
   requireValue(isRecord(e.camera), "camera");
   const { position, target, near, far } = e.camera;
   vector(position, 3, "camera position");
@@ -198,6 +222,7 @@ export function parseProject(text) {
     ...(p.timeLimit === undefined ? {} : { timeLimit: p.timeLimit }),
     ...(p.route === undefined ? {} : { route: p.route }),
     editor: { selectedId: e.selectedId, tool: e.tool, collidersVisible: e.collidersVisible,
+      ...(e.bridgePath && { bridgePath: e.bridgePath }),
       camera: { position, target, near, far } },
   };
   // Inspect decoded, retained values, including JSON escapes, before any

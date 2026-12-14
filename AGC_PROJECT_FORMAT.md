@@ -1,10 +1,11 @@
-# AGC project format, versions 5–11
+# AGC project format, versions 5–12
 
 `.agc` files are UTF-8 JSON with `format: "agc-project"` and an integer `version`.
-The editor reads versions 1–11. It saves the first matching version in this table.
+The editor reads versions 1–12. It saves the first matching version in this table.
 
 | Version | Required feature |
 | --- | --- |
+| 12 | At least one pair of portal pads in `objects` |
 | 11 | A scan and at least one library model in `scenery` |
 | 10 | At least one jump pad in `gameplay` and no library models |
 | 9 | A scan and at least one decoration in `scenery` |
@@ -13,7 +14,7 @@ The editor reads versions 1–11. It saves the first matching version in this ta
 | 6 | An enemy or a route |
 | 5 | All other projects |
 
-Later versions support earlier features. Files declaring v6 through v11 must use
+Later versions support earlier features. Files declaring v6 through v12 must use
 at least one feature introduced in that version.
 
 Versions 1–4 migrate to v5 in memory. Version 1 receives
@@ -29,9 +30,9 @@ and one model/scan.
 | Field | Meaning |
 | --- | --- |
 | `gameplay[]` | Up to 100 declarative gameplay objects, separate from physical scene objects |
-| `scenery[]` | Required in v9 and v11, optional in v10 and forbidden in v1–v8. Requires a scan and 1–48 decorations. |
-| `route[]` | Optional in v6–v11. An ordered list of 2–128 player foot positions in world coordinates |
-| `timeLimit` | Optional in v8–v11. Integer seconds from 10 through 600. Omit for Classic. |
+| `scenery[]` | Required in v9 and v11, optional in v10 and v12, forbidden in v1–v8. Requires a scan and 1–48 decorations. |
+| `route[]` | Optional in v6–v12. An ordered list of 2–128 player foot positions in world coordinates |
+| `timeLimit` | Optional in v8–v12. Integer seconds from 10 through 600. Omit for Classic. |
 | `objects[]` | Ordered scene objects, including the scan and test primitives |
 | `objects[].id`, `name`, `kind` | Unique string ID, display name, `model` or `primitive` |
 | `objects[].transform` | Edited position, rotation and scale |
@@ -40,6 +41,7 @@ and one model/scan.
 | `objects[].collider` | `box` or `compound`; derived bounds are rebuilt from geometry |
 | `objects[].source` | Models only: `fileName` (basename), `byteLength`, `sha256` (lowercase hex or null) |
 | `objects[].color` | Primitives only: sRGB `#rrggbb`; geometry is the MVP's unit box |
+| `objects[].portal` | v12 primitives only. A shared UUID v4 links the two pads. |
 | `editor.selectedId` | Selected object ID, or null |
 | `editor.tool` | `select`, `translate`, `rotate`, `scale` |
 | `editor.collidersVisible` | Global collider-overlay visibility |
@@ -82,9 +84,19 @@ A minimal empty project:
 }
 ```
 
+## Portal pairs in version 12
+
+Each blue floor pad is a primitive with its own `id` and transform. Exactly two
+primitives share each `portal` value. A project can contain multiple pairs.
+Versions 1–11 and model entries reject this field.
+
+AGC preserves edited pads and checks their placement during play. Both pads
+must be static, level and clear. Walk onto one to travel to the other.
+Step off the arrival pad to use the pair again. The file stores no activation state.
+
 ## Walk state, validation and migration
 
-Versions 2–11 require the complete `walk` object. Invalid numeric types, missing
+Versions 2–12 require the complete `walk` object. Invalid numeric types, missing
 fields, out-of-range values or malformed spawn vectors are rejected before the
 current scene is replaced. Coordinates must be finite and each component within
 ±1,000,000. Manual mode requires a non-null position. Extra walk fields are ignored
@@ -112,9 +124,9 @@ performance measurements and debug visibility are derived/session data and are
 not stored. Opening a project recalculates these, so no large mesh payloads or
 private scan data are introduced into `.agc`.
 
-## Gameplay definitions (v3–v11)
+## Gameplay definitions (v3–v12)
 
-`gameplay` is required in v3–v11 and is an array of at most 100 objects. Versions 1 and 2
+`gameplay` is required in v3–v12 and is an array of at most 100 objects. Versions 1 and 2
 receive `gameplay: []`. The editor checks feature versions before that migration.
 IDs must be non-empty strings of at most 100 characters and unique across both
 scene `objects` and `gameplay`. All gameplay object, rule and action field sets
@@ -124,13 +136,13 @@ are strict: unknown fields such as `code`, `script`, `collected`, `elapsed` or
 | Field | Definition |
 | --- | --- |
 | `id`, `name` | ID as above; non-blank display name, at most 100 characters |
-| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v11), `checkpoint` (v8–v11) or `launchpad` (v10–v11) |
+| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v12), `checkpoint` (v8–v12) or `launchpad` (v10–v12) |
 | `position` | Center in world coordinates `[x,y,z]`, finite numbers within ±1,000,000 |
 | `size` | Full axis-aligned extents `[x,y,z]`, each finite and within 0.1–100 |
 | `enabled` | Boolean authored initial activation, restored on every restart |
 | `rules` | Required array of at most eight ordered rules. Empty for goals, enemies, checkpoints and jump pads |
 | `surface` | Optional boolean on jump pads only. Use `true` for a ring on the scan. Omit or set to `false` for the standalone pad. |
-| `shape` | Optional on collectibles in v7–v11. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
+| `shape` | Optional on collectibles in v7–v12. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
 | `requireAll` | Required boolean for goals only; other object types must omit it |
 
 Each rule contains exactly `event` and `action`. Trigger events are `enter` and
@@ -180,10 +192,10 @@ so the last collectible may unlock an already occupied goal. A finish action
 stops further actions and freezes the run. Strings are rendered with text APIs,
 never HTML interpretation.
 
-## Jump pads in versions 10–11
+## Jump pads in versions 10–12
 
 A jump pad counts toward the 100 gameplay objects. Even a disabled pad requires
-v10 or later. Versions 1–9 reject `launchpad`. Removing the last pad keeps v11 if library models remain. Otherwise AGC selects the earliest compatible version.
+v10 or later. Versions 1–9 reject `launchpad`. After removing the last jump pad, AGC saves the earliest compatible version.
 
 ```json
 {
@@ -204,14 +216,14 @@ feet are within 0.25 m of the base (`position[1] - size[1] / 2`). Leaving the
 ellipse horizontally rearms the pad. The file stores no runtime launch state.
 
 <a id="scenery-in-version-9"></a>
+<a id="scenery-in-versions-911"></a>
 
-## Scenery in versions 9–11
+## Scenery in versions 9–12
 
 Each entry holds one applied decoration on a scan. Decorations have no collision
 or gameplay rules and cannot be rule targets. The editor expands repeated designs
 into separate entries and computes their positions locally. Removing the last
-decoration omits `scenery` on save. The project stays at v10 if a jump pad
-remains. Otherwise the editor saves the earliest compatible version.
+decoration omits `scenery` on save.
 
 Built-in and custom designs require exactly the following seven fields. A library model uses one additional field, `assetId`.
 
@@ -243,7 +255,9 @@ gameplay ID. The editor moves and resizes the linked volume with the model
 and checks incoming rules before removing it. A volume with a different
 base remains independent. No extra field or new file version is required.
 
-### Library models in version 11
+<a id="library-models-in-version-11"></a>
+
+### Library models in versions 11–12
 
 ```json
 {
@@ -259,7 +273,7 @@ base remains independent. No extra field or new file version is required.
 ```
 
 `assetId` must match a versioned entry in the [combined catalog](src/asset-catalog.mjs).
-The same v11 record works for all 826 bundled [Grab3D and Kenney models](docs/asset-import.md)
+The same record works for all 826 bundled [Grab3D and Kenney models](docs/asset-import.md)
 and 1,408 [approved online Kenney models](docs/kenney-sources.md#optional-online-models).
 For example, `online-car-kit-ambulance-v1` identifies the pinned ambulance GLB.
 Only applied placements are saved. Search terms and missing models are excluded.
@@ -280,7 +294,7 @@ inside the embedded game data. This is separate from the 2 MiB project limit
 and the 16 MiB embedded scan limit. The offline player rejects missing,
 duplicate, unknown or additional files and never fetches a replacement.
 
-## Checkpoints and time limits in versions 8–11
+## Checkpoints and time limits in versions 8–12
 
 A checkpoint has the same fields as a trigger, with `type: "checkpoint"` and
 `rules: []`. Triggers and collectibles can activate or deactivate it by ID.
@@ -309,7 +323,7 @@ For a 45-second race, set `"timeLimit": 45` at the project root. Classic omits
 the field. Zero, `null`, fractions and numeric strings are invalid.
 **Change mode** in the exported player affects only that session.
 
-## Enemies and routes in versions 6–11
+## Enemies and routes in versions 6–12
 
 A v6 file must contain at least one enemy or a route. Versions 1–5 reject both
 features to prevent loading a different game by dropping data during migration.
@@ -432,7 +446,7 @@ The v4 baseline recipe (migrated to the expanded v5 schema below):
 - `offset` is a finite three-number translation in scan-root coordinates, applied after filtering.
   Auto Clean derives it from the active root pose to center world X/Z and place the lower bound on world Y=0.
   The root's editable transform and transform-reset baseline remain independent.
-- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v11), `exposure`
+- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v12), `exposure`
   (finite number 0.2–3), and `background` (`light`, `dark`). Original lighting means the previous editor rig.
 
 No triangle lists, textures, geometry buffers or local paths are saved. Opening verifies the
@@ -446,7 +460,7 @@ budget is separate from the unchanged 100,000-triangle walk budget.
 
 ## Version 5: optimization, sequential crops and collision proxies
 
-Every v5–v11 model requires the following complete `cleanup` object (algorithm 1 continues to
+Every v5–v12 model requires the following complete `cleanup` object (algorithm 1 continues to
 identify the existing Auto Clean/filter semantics; new fields extend that recipe):
 
 ```json

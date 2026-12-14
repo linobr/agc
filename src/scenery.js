@@ -214,6 +214,10 @@ function partsFit({ position, yaw, scale }, parts, walk, budget) {
   return true;
 }
 
+export function sceneryFloor(hit) {
+  return !!(hit?.triangle.regionId || hit?.triangle.staticSurface);
+}
+
 // Manual moves and resizing can use this even before a player spawn exists.
 export function scenerySupported(item, walk, budget = searchBudget()) {
   if (!walk?.support || !walk.nearby || !walk.clear || !walk.wallBetween || !walk.cameraClearance) return false;
@@ -235,7 +239,7 @@ export function scenerySupported(item, walk, budget = searchBudget()) {
     if (walk.wallBetween(p,q,budget) || budget.cells<=0) return false;
     if (--budget.probes < 0 || (budget.contacts -= walk.nearby(q).length) < 0) return false;
     const hit = walk.support(q,.06,.18);
-    if (!hit?.triangle.regionId || Math.abs(hit.height+.04-p.y) > .13) return false;
+    if (!sceneryFloor(hit) || Math.abs(hit.height+.04-p.y) > .13) return false;
     q.y = hit.height+.04;
     if (walk.cameraClearance(q,up,height) < height) return false;
   }

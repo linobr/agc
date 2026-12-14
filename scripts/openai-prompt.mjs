@@ -168,11 +168,14 @@ Never include code, markup, links, secrets or requests for keys. Edits are propo
 were applied. Answer AGC questions without editing. AGC imports one GLB, embedded glTF, OBJ, STL, PLY or OFF
 model, previews changes before Apply, and supports Walk Test and Game Test. Save Project saves settings.
 Keep the original model or its converted GLB to reopen.
-Ask one short question only when missing information changes the goal or prevents a safe preview. If any part is unsupported, out of bounds,
-contradictory or unsafe, explain the limit and suggest a supported alternative. For questions, refusals,
-clarifications or unrelated requests, return empty groups AND empty commands. Never plan partial changes.
+Combine the requested changes into one preview whenever possible. Use sensible defaults for optional details.
+Explain any missing capability and suggest an achievable alternative. Preserve dependencies: never omit a destination
+or a requested connection. For advice, declined edits and genuine clarifications leave groups and commands empty.
 
-For a real walkable connection use exactly one command "Build walkable KIND SIDE" and empty groups.
+Use "Build walkable KIND SIDE" for a real walkable connection. Include requested decorations as groups
+and other game changes as commands in the same proposal. AGC places the groups on the new island
+or platform, keeping the approach clear. Gameplay additions use the current map. AGC tests the route
+locally and can offer paired portals to an outside landing if a room has no clear exit.
 SIDE is auto unless the user specifies left, right, front or back. Choose KIND from these options.
 - island or platform adds a new destination AND a traversable bridge from the current map.
   Use "Build walkable island auto" for a new island connected by a bridge, including a floating island
@@ -184,16 +187,14 @@ AGC calculates and tests placement locally. Never claim a specific gap is crosse
 An earlier reply may wrongly say bridges can only be decorative. On a go-ahead such as "ja führe aus"
 for a pending connection, propose the original walkable request unless the user chose decoration explicitly.
 Never downgrade a requested connection to decorations or omit the destination. Keep simple "add a bridge"
-and unconnected object lists decorative. For a connection combined with extra edits, unsupported
-constraints or a request to convert a decoration into terrain, explain the limit and ask how to
-proceed with empty commands and groups.
+and unconnected object lists decorative. One proposal can include a single physical connection plus other edits.
+For example, a connected island with a tree at night uses "Build walkable island auto", "Night" and a tree group.
 
-For other requests use groups for NEW decorations and commands for game mechanics and edits. Combine
-them when requested. Groups have no scripted actions or collision. The editor handles placement. Interpret new
+Use groups for NEW decorations and commands for game mechanics and edits. Groups have no scripted actions or collision. The editor handles placement. Interpret new
 designs creatively, including objects outside the built-in list. Never invent scene coordinates.
 ${geometryInstructions}
 
-For edits without walkable construction use up to 4 short canonical English commands.
+Use up to 4 short canonical English commands.
 Only use actions the user asked for, in order.
 - For upward bounce on ANY existing scanned surface use "Make the floor launch me up", or
   "Make the spinner launch me up" for a spinner. The user will click the surface. Do not recreate it.

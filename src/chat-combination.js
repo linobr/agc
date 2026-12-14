@@ -43,6 +43,29 @@ function command(clause, counts) {
   if (game) return ['game', game];
 }
 
+// Keep unrecognised clauses intact for the appropriate placement tool.
+// It must account for each one before the commands can be previewed.
+export function splitChatCommands(clauses) {
+  const counts = { pickups: 0, enemies: 0 }, tools = new Set(), commands = [], extras = [];
+  for (const raw of clauses) {
+    const clause = raw.trim().replace(/^(?:also|auch) /, '');
+    if (!clause || invalid.test(foldScenery(clause))) return null;
+    const result = command(clause, counts);
+    if (result) {
+      const [tool, value] = result;
+      if (tool !== 'game' && tools.has(tool)) return null;
+      tools.add(tool);
+      commands.push(value);
+    } else {
+      const shared = tools.has('game') || tools.has('library') || tools.has('flag') || tools.has('pad');
+      extras.push({ clause, shared });
+      tools.add('library');
+    }
+  }
+  if (counts.pickups > 5 || counts.enemies > 4 || !validChatPlan({ reply: 'Local preview', commands, groups: [] })) return null;
+  return { tools, commands, extras };
+}
+
 // Only combine different tools. Pure model lists retain library search,
 // partial results and online lookup. Pure game lists keep their own rules.
 export function combinedChatPlan(text) {
@@ -53,29 +76,18 @@ export function combinedChatPlan(text) {
   if (text.includes('?') && !/^(?:(?:please|bitte) )?(?:(?:can|could|would|will) you|kannst du) /i.test(text.trim())) return null;
   const clauses = input.split(/, ?(?:(?:and|und) )?|[.;] | (?:and|und|plus|&|\+) /);
   if (clauses.length < 2 || clauses.length > 4 || clauses.includes('')) return null;
-  const counts = { pickups: 0, enemies: 0 };
-  const tools = new Set(), plan = { reply: 'Local preview', commands: [], groups: [] };
   try {
-    for (const raw of clauses) {
-      const clause = raw.replace(/^(?:also|auch) /, '');
+    const batch = splitChatCommands(clauses);
+    if (!batch || batch.tools.size < 2) return null;
+    const plan = { reply: 'Local preview', commands: batch.commands, groups: [] };
+    for (const { clause, shared } of batch.extras) {
       if (requiresWalkBuild(clause)) return null;
-      const result = command(clause, counts);
-      if (result) {
-        const [tool, value] = result;
-        if (tool !== 'game' && tools.has(tool)) return null;
-        tools.add(tool);
-        plan.commands.push(value);
-      } else {
-        const match = queryLibrary(clause, LIBRARY, { bare: true });
-        if (!match || match.missing.length || match.groups.length !== 1) return null;
-        // A trailing location in a list can modify the entire list.
-        if (match.groups[0].placement !== 'auto' && !add.test(foldScenery(clause)) &&
-            (tools.has('game') || tools.has('library') || tools.has('flag') || tools.has('pad'))) return null;
-        tools.add('library');
-        plan.groups.push(match.groups[0]);
-      }
+      const match = queryLibrary(clause, LIBRARY, { bare: true });
+      if (!match || match.missing.length || match.groups.length !== 1) return null;
+      // A trailing location in a list can modify the entire list.
+      if (shared && match.groups[0].placement !== 'auto' && !add.test(foldScenery(clause))) return null;
+      plan.groups.push(match.groups[0]);
     }
+    return validChatPlan(plan) ? plan : null;
   } catch { return null; }
-  if (tools.size < 2 || counts.pickups > 5 || counts.enemies > 4) return null;
-  return validChatPlan(plan) ? plan : null;
 }

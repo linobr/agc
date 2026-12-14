@@ -129,3 +129,34 @@ test('a dense off-centre map checks nearby banks before a long approach exhausts
   const plan = planWalkBuild({ kind: 'island' }, state);
   expect(plan.parts.map(part => part.name)).toContain('Island meadow');
 });
+
+test('a narrow exit beyond an offset doorway requires two actual turns in both directions', () => {
+  const wall = (x, z, w, d) => primitive({ position: [x, 1.1, z], scale: [w, 2.2, d] });
+  const entries = [
+    ...scanEntries(floorMesh(6, 6, 0, 0, 2)),
+    wall(0, -1, 6, .2), wall(0, 5, 6, .2), wall(-3, 2, .2, 6),
+    wall(3, 1.05, .2, 4.1), wall(3, 4.7, .2, .6),
+    wall(-2.75, 1.6, .5, .2), wall(.75, 1.6, 4.5, .2),
+  ];
+  const state = scene(entries, [0, .04, 0]);
+  const plan = planWalkBuild({ kind: 'island' }, state);
+  expect(plan.startKey).toBe('A');
+  expect(plan.direction).toBe('right');
+  expect(plan.waypoints).toHaveLength(4);
+  expect(plan.parts[0].scale[2]).toBeLessThan(1.3);
+  expect(plan.checkedWalk.validateSpawn(state.walk.spawn).valid).toBe(true);
+  const player = new WalkPlayer(plan.checkedWalk);
+  for (let i = 0; i < 60; i++) player.step(1 / 120);
+  for (const [x, z, steps] of [[-1, 0, 80], [0, 1, 150], [1, 0, 575]]) {
+    for (let i = 0; i < steps; i++) player.step(1 / 120, x, z);
+  }
+  expect(player.position.x).toBeGreaterThan(12);
+  expect(player.grounded).toBe(true);
+  for (const [x, z, steps] of [[-1, 0, 575], [0, -1, 150], [1, 0, 80]]) {
+    for (let i = 0; i < steps; i++) player.step(1 / 120, x, z);
+  }
+  expect(player.position.distanceTo(state.walk.spawn)).toBeLessThan(.1);
+  expect(player.respawnVersion).toBe(1);
+  const closed = scene([...entries, wall(3, 3.75, .2, 1.3)], [0, .04, 0]);
+  expect(() => planWalkBuild({ kind: 'island' }, closed)).toThrow();
+});

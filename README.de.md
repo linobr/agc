@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="Status des GitHub-Pages-Workflows" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Entwicklungsstand MVP" />
-  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v11-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v11" />
+  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v12-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v12" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Lokale Entwicklung mit Node.js ab Version 22" />
 </p>
 
@@ -166,7 +166,11 @@ Schreibe rechts im Chat **AI Prompt** einen Wunsch mit bis zu 400 Zeichen. Du ka
 2. Prüfe beide Brückenenden in der 3D-Ansicht. AGC testet den Hin- und Rückweg mit der Spielfigur. Wähle **Apply changes**, dann **Walk Test**. Folge dem Tastenhinweis im Chat. Auf der unveränderten Pine Island kommst du mit **S** hin und mit **W** zurück.
 3. Mit **Esc** kehrst du zum Editor zurück. **Undo** entfernt alle neu gebauten Teile gemeinsam. **Save Project** und **Export playable ZIP** behalten die begehbaren Flächen.
 
-«Build a walkable platform on the left» ergänzt eine Plattform mit Zugang. «Build a pier» verlängert das Ufer. «Verbinde die beiden Inseln mit einer Brücke» setzt zwei vorhandene Ufer auf annähernd gleicher Höhe voraus. Falls AGC keinen freien Übergang findet, versetze den Startpunkt an eine ebene Kante oder wähle eine andere Seite. Pro Anfrage ist eine Verbindung möglich.
+«Build a walkable platform on the left» ergänzt eine Plattform mit Zugang. «Build a pier» verlängert das Ufer. «Verbinde die beiden Inseln mit einer Brücke» setzt zwei vorhandene Ufer auf annähernd gleicher Höhe voraus. Mit **Walk Test → Follow path** folgt die Spielfigur auch einem Weg um Ecken. Mit **Walk back** geht es zurück. Eine Bewegungstaste oder **Stop walking** gibt dir die Kontrolle zurück. **Save Project** speichert die Wegführung. Wenn du den Start versetzt oder die begehbaren Flächen neu berechnest, kann die Wegführung entfallen.
+
+Probiere «Füge eine Insel mit einer Brücke und einen Baum hinzu» oder «Make it night, add an island connected with a bridge and also a tree». Du kannst eine Verbindung mit Dekorationen und weiteren Spieländerungen kombinieren. Bibliotheksmodelle stehen auf der neuen Insel oder Plattform. Spielaktionen beziehen sich auf die bisherige Karte. Bei fehlenden Modellen zeigt AGC vor der Übernahme, welche Teile verfügbar sind.
+
+Wenn AGC in einem geschlossenen Raum Platz für einen alternativen Zugang findet, bietet die Vorschau **Use portal and bridge** an. Betritt die blaue Bodenplatte, um zur Aussenplattform mit Brücke zu gelangen. Verlasse die Platte, bevor du sie für den Rückweg erneut betrittst. AGC prüft beide Richtungen und lässt die Wände des Scans intakt.
 
 «Add an island and a bridge» bestellt zwei Dekorationen aus der Bibliothek. Für einen begehbaren Weg muss die Verbindung im Auftrag stehen. Bereits platzierte Deko bleibt erhalten.
 
@@ -373,7 +377,7 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 Die Projektdatei speichert Modellkennungen samt Version. Muss AGC beim Öffnen Online-Modelle nachladen, bestätige den Download von GitHub. **Export playable ZIP** bettet jedes verwendete Modell einmal ein, einschliesslich der Online-Modelle. So läuft das Spiel auch offline.
 
-- AGC öffnet [Projektversionen 1–11](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Bibliotheksmodelle erfordern **v11**. Ohne diese Modelle verwenden Sprungfelder **v10** und andere Dekorationen **v9**. Ansonsten erfordert ein Kontrollpunkt oder Zeitlimit **v8**, Mondlicht oder besondere Sammelformen **v7**, eine Route oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
+- AGC öffnet [Projektversionen 1–12](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Portalpaare erfordern **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
 - **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Scan, Prompt und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und dem Originalmodell oder seiner GLB-Kopie kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
 - Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
 - Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.

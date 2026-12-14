@@ -1,3 +1,4 @@
+import { bridgeGuide } from './bridge-guide.js';
 import { attachedTo } from './prop-actions.js';
 import { FrameMeter } from './scan-intelligence.js';
 import { proxyForEntry } from './scan-optimize.js';
@@ -33,7 +34,7 @@ import { islandPreview } from './island-preview.js';
 import { GAME_LIMITS, GameSession } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
 import { inspectGameReadiness } from "./game-readiness.js";
-import { prepareAssets, onlineDownloadsNeeded, assetBytes, releaseUnusedAssets } from './asset-loader.js';
+import { prepareAssets, onlineDownloadsNeeded, assetBytes, releaseUnusedAssets, requirePreparedAssets } from './asset-loader.js';
 import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableGame, readPlayableData } from "./playable-export.js";
 import { DEFAULT_WALK, MAX_PROJECT_BYTES, fileName, checkImportPose, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
 
@@ -221,11 +222,20 @@ const prompts = offlineGame ? null : initPromptEditor({
     sceneryLayer.preview(proposal?.additions);
     constructionPreview.show(proposal?.construction, walkData?.spawn);
   },
-  planBuild(intent) {
-    const change = prepareBuild(intent, { walk: walkData, walkSettings, entries: objects,
-      definitions: gameplayEditor.definitions, scenery: sceneryLayer.items });
+  planBuild(intent, groups, extra) {
+    const change = prepareBuild(intent, { walk: walkData, walkSettings, entries: objects, route: gameRoute,
+      definitions: extra?.definitions || gameplayEditor.definitions, scenery: sceneryLayer.items, groups });
     const project = projectData();
     project.objects.push(...change.construction.objects);
+    project.editor.bridgePath = change.construction.waypoints;
+    if (change.scenery) project.scenery = change.scenery;
+    if (extra?.presentation) project.presentation = extra.presentation;
+    if (extra?.definitions) {
+      project.gameplay = extra.definitions;
+      project.route = extra.route || undefined;
+      if (extra.timeLimit !== undefined) project.timeLimit = extra.timeLimit || undefined;
+    }
+    project.version = projectVersion(project.gameplay, project.route, project.presentation, project.timeLimit, project.scenery, project.objects);
     serializeProject(project);
     return change;
   },
@@ -233,6 +243,7 @@ const prompts = offlineGame ? null : initPromptEditor({
   read: () => ({ walk: walkData, sceneName: objects.find(entry => entry.kind === 'model')?.name, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
     timeLimit: Number($('gameMode').value) }),
   write: state => {
+    if (state.construction && state.scenery) requirePreparedAssets(state.scenery);
     if (state.construction) applyConstruction(state.construction);
     if (state.scenery) {
       sceneryLayer.load(state.scenery);
@@ -717,7 +728,7 @@ function projectData() {
   const savedView = walkView || constructionPreview.savedView;
   const timeLimit = Number($('gameMode').value);
   return {
-    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute, presentation, timeLimit, sceneryLayer.items),
+    format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute, presentation, timeLimit, sceneryLayer.items, objects),
     ...(sceneryLayer.items.length && { scenery: structuredClone(sceneryLayer.items) }),
     ...(timeLimit ? { timeLimit } : {}),
     ...(gameRoute ? { route: gameRoute } : {}),
@@ -725,7 +736,7 @@ function projectData() {
     gameplay: structuredClone(gameplayEditor.definitions),
     walk: { ...walkSettings },
     objects: objects.map((o) => ({
-      id: o.id, name: o.name, kind: o.kind,
+      id: o.id, name: o.name, kind: o.kind, ...(o.portal && { portal: o.portal }),
       bodyType: o.bodyType, collider: o.collider,
       transform: serializePose(testMode ? o.testStart : o.root),
       initial: serializePose(o.initial),
@@ -733,6 +744,7 @@ function projectData() {
     })),
     editor: {
       selectedId: selected?.id || null, tool, collidersVisible,
+      ...(walkData?.bridgePath && { bridgePath: walkData.bridgePath }),
       camera: { position: (savedView?.position || camera.position).toArray(), target: (savedView?.target || orbit.target).toArray(), near: walkView?.near ?? camera.near, far: walkView?.far ?? camera.far },
     },
   };
@@ -1053,6 +1065,7 @@ async function applyProject(project, {
   for (const { data, root, scan } of prepared) {
     const entry = addEntry(root, data.name, data.kind);
     entry.id = data.id;
+    entry.portal = data.portal;
     entry.source = data.source;
     entry.scan = scan;
     if (!offlineGame && data.kind === "model") {
@@ -1088,6 +1101,7 @@ async function applyProject(project, {
   walkSettings = { ...project.walk };
   $("walkSlope").value = walkSettings.slope; $("walkArea").value = walkSettings.minArea; $("walkStep").value = walkSettings.stepHeight;
   rebuildWalk();
+  if (walkData?.spawn && project.editor.bridgePath) walkData.bridgePath = project.editor.bridgePath;
   setGameRoute(project.route);
   updateGameReadiness();
   showPanel('promptPanel', false);
@@ -1254,6 +1268,7 @@ function applyInput(input) {
 function setBodyType(type) {
   if (!selected || testMode || walkPlayer) return;
   selected.bodyType = type;
+  if (selected.portal) rebuildWalk();
   document
     .querySelectorAll("[data-body]")
     .forEach((b) => b.classList.toggle("selected", b.dataset.body === type));
@@ -1515,7 +1530,7 @@ canvas.addEventListener("lostpointercapture", e => {
   if (tap?.id === e.pointerId) tap = null;
 });
 function signature() {
-  return JSON.stringify(objects.map(e => [e.id, ...e.root.position.toArray(), ...e.root.quaternion.toArray(), ...e.root.scale.toArray()]));
+  return JSON.stringify(objects.map(e => [e.id, e.portal, e.portal ? e.bodyType : null, ...e.root.position.toArray(), ...e.root.quaternion.toArray(), ...e.root.scale.toArray()]));
 }
 // Extra triggers or sentries need not erase a generated path. Moving a
 // checkpoint or the start does, even when the scene still passes validation.
@@ -1819,7 +1834,7 @@ function invalidateWalk() {
 }
 // Validate the complete collision set before adding or removing any parts.
 // Rebuild once per operation, even for bridges with many rails and supports.
-function applyConstruction({ objects: parts, present }) {
+function applyConstruction({ objects: parts, present, waypoints }) {
   const ids = new Set(parts.map(o => o.id));
   const existing = objects.filter(o => ids.has(o.id));
   if ((present && (existing.length || objects.length + parts.length > 500)) ||
@@ -1833,6 +1848,7 @@ function applyConstruction({ objects: parts, present }) {
       restorePose(root, data.transform);
       const entry = createEntry(root, data.name, 'primitive', root.position);
       entry.id = data.id;
+      entry.portal = data.portal;
       additions.push(entry);
     }
     checked = analyzeWalk(objects.filter(o => !ids.has(o.id)).concat(additions), walkSettings);
@@ -1854,6 +1870,7 @@ function applyConstruction({ objects: parts, present }) {
     refreshCollider(entry);
   }
   installWalk(checked);
+  if (waypoints) checked.bridgePath = waypoints;
   setGameRoute(route);
   syncInspector();
   updateStats();
@@ -1878,6 +1895,16 @@ function rebuildWalk() {
 function installWalk(data) {
   walkData = data;
   walkSignature = signature();
+  for (const pair of data.portals) for (const at of pair) {
+    // Visual rings sit outside the collision meshes and the object picker.
+    for (const r of [.27, .45]) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r - .035, r, 48),
+        new THREE.MeshBasicMaterial({ color: 0xbfffff, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.copy(at).y += .015;
+      walkHelpers.add(ring);
+    }
+  }
   const surfaces = triangleOverlay(walkData.candidates, 0x20c777);
   surfaces.name = 'surfaces'; walkHelpers.add(surfaces);
   const colliders = triangleOverlay(walkData.triangles, 0xec803b, true);
@@ -1911,6 +1938,7 @@ function updateSpawn() {
   if (!walkData) { $('spawnStatus').textContent = 'Spawn unvalidated. Recalculate walk surfaces.'; return false; }
   const result = walkData.validateSpawn(position);
   const moved = result.valid && !walkData.spawn?.equals(position);
+  if (moved || !result.valid) delete walkData.bridgePath;
   walkData.spawn = result.valid ? position : null;
   walkData.activeRegion = result.valid ? walkData.regions.find(r=>r.id===result.regionId) : null;
   if (!offlineGame && (moved || !walkData.landmarks || !result.valid))
@@ -1941,6 +1969,32 @@ for (const id of ['spawnX','spawnY','spawnZ']) $(id).onchange = () => {
 function showWalkHelpers() {
   for (const o of walkHelpers.children) o.visible = $(o.name === 'surfaces' ? 'walkSurfaces' : o.name === 'colliders' ? 'walkColliders' : 'walkMarkers').checked && (o.name !== 'spawn' || (!!walkSettings.spawn && !walkPlayer));
 }
+const follow = $('followPath');
+let guideStep;
+function stopFollowing() {
+  guideStep = null;
+  follow.setAttribute('aria-pressed', 'false');
+}
+function updateFollow() {
+  if (follow.hidden || guideStep) return;
+  const points = walkData.bridgePath;
+  const near = ([x, y, z]) => Math.hypot(walkPlayer.position.x - x, walkPlayer.position.z - z) <= .3 &&
+    Math.abs(walkPlayer.position.y - y) < .6;
+  const returning = near(points.at(-1));
+  follow.disabled = !returning && !near(points[0]);
+  setHudText('followPath', returning ? 'Walk back' : follow.disabled ? 'Restart to follow' : 'Follow path');
+}
+follow.onclick = () => {
+  if (!walkPlayer || gameSession || !walkData?.bridgePath) return;
+  if (guideStep) stopFollowing();
+  else {
+    try { guideStep = bridgeGuide(walkData.bridgePath, follow.textContent === 'Walk back'); }
+    catch (error) { return notify(error.message); }
+    follow.textContent = 'Stop walking';
+    follow.setAttribute('aria-pressed', 'true');
+  }
+  canvas.focus({ preventScroll: true });
+};
 function startWalk(withGame = false) {
   if (withGame && reviewBeforePlay()) return;
   scanEditor.cancelPreview();
@@ -1974,6 +2028,7 @@ function startWalk(withGame = false) {
   updateGameHud();
   walkHelpers.add(makePlayer());
   showWalkHelpers();
+  follow.hidden = withGame || !walkData.bridgePath;
   $('playControls').hidden = false;
   updateGameReadiness();
   $('toast').classList.remove('show');
@@ -1999,6 +2054,7 @@ function stopWalk() {
   camera.position.copy(walkView.position); orbit.target.copy(walkView.target);
   camera.near = walkView.near; camera.far = walkView.far; camera.updateProjectionMatrix();
   walkView = null; orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
+  stopFollowing();
   $('playControls').hidden = true;
   showWalkHelpers();
   updateGameReadiness();
@@ -2044,13 +2100,24 @@ function updateWalk(dt) {
   const side = moving('d', 'arrowright') - moving('a', 'arrowleft');
   const back = moving('s', 'arrowdown') - moving('w', 'arrowup');
   const length = Math.hypot(side, back) || 1;
-  const { x, z } = rotateGround(side / length, back / length, look.yaw);
+  let { x, z } = rotateGround(side / length, back / length, look.yaw);
+  if (guideStep && (side || back || walkKeys.has('jump'))) stopFollowing();
   walkAccumulator += dt;
   while (walkAccumulator >= 1/120) {
+    if (guideStep) {
+      let input;
+      try { input = guideStep(walkPlayer); } catch (error) { notify(error.message); }
+      if (input) ({ x, z } = input);
+      else { stopFollowing(); x = z = 0; }
+    }
     const jump = walkKeys.delete('jump');
     if (jump && walkPlayer.grounded && gameSession) gameAudio.jump();
-    const launches = walkPlayer.launchVersion;
+    const launches = walkPlayer.launchVersion, portals = walkPlayer.portalVersion;
     walkPlayer.step(1/120,x,z,jump); walkAccumulator -= 1/120;
+    if (portals !== walkPlayer.portalVersion) {
+      walkView.follow = chaseCamera(walkData);
+      notify('Portal crossed. Step off the blue pad to use it again.');
+    }
     if (gameSession && launches !== walkPlayer.launchVersion) gameAudio.jump();
     if (gameSession) {
       if (gameRespawnVersion !== walkPlayer.respawnVersion) {
@@ -2080,6 +2147,7 @@ function updateWalk(dt) {
   const avatarInView = walkView.follow(camera, p, dt, look);
   visual.visible = avatarInView && $('walkMarkers').checked;
   if (gameSession) { gameplayEditor.sync(gameSession); updateGameHud(avatarInView); }
+  updateFollow();
   $("walkTelemetry").textContent = `Player: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} · ${walkPlayer.grounded ? 'grounded' : 'falling'}`;
 }
 function setHudText(id, value) {
@@ -2146,6 +2214,7 @@ $('walkBtn').onclick = () => walkPlayer ? stopWalk() : startWalk();
 function respawnWalk() {
   if (!walkPlayer) return;
   changeView();
+  stopFollowing();
   walkPlayer.respawn(); clearWalkInput(); walkAccumulator = 0;
   gameRespawnVersion = walkPlayer.respawnVersion;
   trialLost = false;

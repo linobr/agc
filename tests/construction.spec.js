@@ -209,3 +209,117 @@ test('mixed chat changes apply and undo together, even with a provider connected
   expect(undo.presentation).toEqual(before.presentation);
   expect(log).toEqual([]);
 });
+
+const withTree = 'Add an island connected with a bridge. AND also a tree';
+
+test('a connected island, a library model and lighting are one reversible local action', async ({ page }) => {
+  const log = await setup(page, []);
+  await example(page);
+  await talk(page);
+  const before = await save(page);
+  await ask(page, 'Make it night, ' + withTree);
+  await expect(page.locator('#promptStatus')).toContainText('on the new island');
+  await page.click('#applyPrompt');
+  const after = await save(page);
+  expect(after.presentation.lighting).toBe('moonlight');
+  expect(after.gameplay).toEqual(before.gameplay);
+  expect(after.editor.bridgePath).toHaveLength(2);
+  expect(after.objects.filter(o => o.name === 'Trunk')).toHaveLength(0);
+  const meadow = after.objects.find(o => o.name === 'Island meadow').transform;
+  expect(after.scenery).toMatchObject([{ kind: 'asset', assetId: 'kenney-nature-kit-tree-default-v1' }]);
+  const [x, y, z] = after.scenery[0].position;
+  expect(y).toBeCloseTo(meadow.position[1] + meadow.scale[1] / 2, 5);
+  expect(Math.abs(x - meadow.position[0])).toBeLessThan(meadow.scale[0] / 2);
+  expect(Math.abs(z - meadow.position[2])).toBeLessThan(meadow.scale[2] / 2);
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#undoPrompt');
+  const undo = await save(page);
+  expect(undo.presentation).toEqual(before.presentation);
+  expect(undo.objects).toEqual(before.objects);
+  expect(undo.scenery).toEqual(before.scenery);
+  expect(undo.editor.bridgePath).toBeUndefined();
+  await page.click('#redoPrompt');
+  expect((await save(page)).editor.bridgePath).toEqual(after.editor.bridgePath);
+  await page.reload();
+  await page.setInputFiles('#projectInput', { name: 'bridge.agc', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(after)) });
+  await page.waitForSelector('#chooseProjectScan');
+  await page.setInputFiles('#projectScanInput', 'public/examples/pine-island.glb');
+  await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await page.click('#walkBtn');
+  await page.click('#followPath');
+  await expect(page.locator('#followPath')).toHaveText('Walk back', { timeout: 30000 });
+  await page.click('#followPath');
+  await expect(page.locator('#followPath')).toHaveText('Follow path', { timeout: 30000 });
+  expect(log).toEqual([]);
+});
+
+test('a provider may combine a connection and scenery, a refusal can fall back locally', async ({ page }) => {
+  const tree = { kind: 'tree', count: 1, scale: 1, color: null, placement: 'auto', parts: [] };
+  const wrong = { ...suggest('island'), groups: [{ ...tree, kind: 'car' }] };
+  const log = await setup(page, [{ ...suggest('island'), groups: [tree] }, dummy, wrong]);
+  await example(page);
+  await talk(page);
+  await page.uncheck('#libraryFirst');
+  for (const kind of ['tree', 'asset', 'asset']) {
+    await page.fill('#gamePrompt', withTree);
+    await page.click('#previewPrompt');
+    await expect(page.locator('#promptStatus')).toContainText('on the new island');
+    await page.click('#applyPrompt');
+    const project = await save(page);
+    expect(project.objects.map(o => o.name)).toContain('Island meadow');
+    expect(project.scenery).toMatchObject([{ kind }]);
+    if (kind === 'asset') expect(project.scenery[0].assetId).toContain('tree');
+    await page.click('#undoPrompt');
+  }
+  expect(log).toHaveLength(3);
+});
+
+test('a missing decoration is named before an explicit partial preview is applied', async ({ page }) => {
+  const log = await setup(page);
+  await example(page);
+  await talk(page);
+  await ask(page, withTree + ' and a moon puppy');
+  await expect(page.locator('#promptStatus')).toContainText(/not found locally: moon puppy/i);
+  await expect(page.locator('#applyPrompt')).toHaveText('Apply available changes');
+  await page.click('#cancelPrompt');
+  await expect(page.locator('#objectCount')).toHaveText('1');
+  expect(log).toEqual([]);
+});
+
+test('a closed room offers a pair of portals and verifies the outside deck in both directions', async ({ page }) => {
+  const log = await setup(page);
+  const model = scanFile([-4,0,-4, -4,0,4, 4,0,4, 4,0,-4, -4,3,-4, -4,3,4, 4,3,4, 4,3,-4],
+    [0,1,2, 0,2,3, 0,4,1, 1,4,5, 1,5,2, 2,5,6, 2,6,3, 3,6,7, 3,7,0, 0,7,4]);
+  await page.setInputFiles('#fileInput', model);
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
+  await ask(page, withTree);
+  await expect(page.locator('#promptStatus')).toContainText('No direct exit');
+  await expect(page.locator('#applyPrompt')).toHaveText('Use portal and bridge');
+  expect((await save(page)).objects).toHaveLength(1);
+  await page.click('#applyPrompt');
+  const project = await save(page);
+  expect(project.version).toBe(12);
+  expect(project.objects.filter(o => o.portal)).toHaveLength(2);
+  expect(project.scenery).toHaveLength(1);
+  await page.reload();
+  await page.setInputFiles('#projectInput', { name: 'room.agc', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await page.waitForSelector('#chooseProjectScan');
+  await page.setInputFiles('#projectScanInput', model);
+  await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await page.click('#walkBtn');
+  await expect(page.locator('#followPath')).toBeHidden();
+  const [x, , z] = project.objects.find(o => o.name === 'Island meadow').transform.position;
+  const [sx, , sz] = project.walk.spawn;
+  const [out, back] = Math.abs(x-sx) > Math.abs(z-sz) ? (x > sx ? ['d','a'] : ['a','d']) : (z > sz ? ['s','w'] : ['w','s']);
+  for (const [key, tx, tz, uses] of [[out, x, z, 1],[back, sx, sz, 2]]) {
+    await page.keyboard.down(key);
+    try {
+      await page.waitForFunction(([tx, tz, uses]) => {
+        const p = window.agcDebug.walk.player;
+        return p.portalVersion === uses && p.grounded && Math.hypot(p.position.x-tx,p.position.z-tz)<.45;
+      }, [tx, tz, uses], { timeout: 25000 });
+    } finally { await page.keyboard.up(key); }
+  }
+  expect(await page.evaluate(() => window.agcDebug.walk.player.respawnVersion)).toBe(1);
+  expect(log).toEqual([]);
+});

@@ -26,7 +26,7 @@ Turn a 3D scan into a playable collection game in your browser. Import a GLB, em
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
-  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v11-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 11" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v12-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 12" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
@@ -93,7 +93,11 @@ Check the objects and dashed route in the scene. Collapse the chat for more spac
 2. Check the new island and both bridge ends in the 3D view. AGC tests the path in both directions with the player controller. Choose **Apply changes**, then **Walk Test**. Follow the movement hint in the chat. On a fresh Pine Island, hold **S** to cross and **W** to return.
 3. Press **Esc**. **Undo** removes the entire addition in one step. **Save Project** and **Export playable ZIP** keep the solid parts.
 
-“Build a walkable platform on the left” adds a connected platform. “Build a pier” extends the shore. “Connect the two islands with a bridge” requires two existing, reachable banks at about the same height. If AGC cannot find a clear level crossing, move the player start near the desired edge or choose another side. Request one connection per edit.
+“Build a walkable platform on the left” adds a connected platform. “Build a pier” extends the shore. “Connect the two islands with a bridge” requires two existing, reachable banks at about the same height. For routes around corners, choose **Walk Test → Follow path** and **Walk back**. Movement keys or **Stop walking** return control to you. **Save Project** keeps the guide. Moving the start or rebuilding the walk surfaces can clear it.
+
+Try “Add an island connected with a bridge and plant a tree on it” or “Make it night, add a connected island with a bridge and a tree”. The chat combines one physical connection with decorations and other supported changes. Library models go on the new island or platform. Gameplay additions use the current map. Missing models are listed before you choose whether to apply the available changes.
+
+In a closed room, AGC can offer an alternative when it finds clear space. Choose **Use portal and bridge** to link two blue pads. Walk onto the indoor pad to reach the outside landing, then cross the bridge. Step off the pad before returning to it. AGC checks both directions and keeps the original walls intact.
 
 “Add an island and a bridge” asks for two decorative library models. Specify a connection when you want to walk between them. An existing decoration stays in place unless you remove it.
 
@@ -260,7 +264,7 @@ Choose **Open Project** and select the `.agc` file. For a GLB, use **Choose orig
 
 Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
 
-AGC opens [project versions 1–11](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Library models require **v11**. Without them, jump pads use **v10** and other decorations use **v9**. Otherwise, checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
+AGC opens [project versions 1–12](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Portal pairs require **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
 
 <details>
 <summary>Recover an edit or a download</summary>

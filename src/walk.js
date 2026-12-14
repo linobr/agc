@@ -1,3 +1,4 @@
+import { portalPairs, crossPortal } from './portals.js';
 import { roomFloorRegions, roomSized, roomSpawnTriangle } from './room-scale.js';
 import { collisionRootFor } from './scan-optimize.js';
 import * as THREE from 'three';
@@ -46,6 +47,8 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
         if (t.getArea() < 1e-10) continue;
         t.walkNormal = t.getNormal(new THREE.Vector3());
         t.isScan = entry.kind === 'model';
+        // A static landing supports props but never competes with real scan regions for auto-spawn.
+        t.staticSurface = entry.kind === 'primitive' && entry.bodyType === 'static' && t.walkNormal.y > .999;
         // Quantized duplicate detection is bounded and does not alter source geometry.
         const k = points.map(v => v.toArray().map(n => Math.round(n*1000)).join(',')).sort().join('|');
         const existing = unique.get(k);
@@ -55,6 +58,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
             existing.copy(t); existing.walkNormal.copy(t.walkNormal);
           }
           existing.isScan ||= t.isScan;
+          existing.staticSurface ||= t.staticSurface;
           continue;
         }
         unique.set(k,t); triangles.push(t);
@@ -204,7 +208,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     }
     if (spawn || attempts>=512) break;
   }
-  return { triangles, candidates, regions, activeRegion, area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
+  return { triangles, candidates, regions, activeRegion, portals: portalPairs(entries, support, clear), area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
     nearby, trianglesIn: query, clear, support, validateSpawn, wallBetween, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
     timings: { walkabilityMs, regionMs, colliderMs, totalMs:performance.now()-started }, comparisons };
 }
@@ -253,6 +257,7 @@ export class WalkPlayer {
     this.isEnabled = isEnabled;
     this.latchedPads = new Set();
     this.launchVersion = 0;
+    this.portalVersion = 0;
     this.respawn();
   }
   respawn(point = this.data.spawn) {
@@ -262,6 +267,7 @@ export class WalkPlayer {
     this.grounded = false;
     this.climb = null;
     this.latchedPads.clear();
+    this.lastPortal = null;
   }
   checkPads() {
     const { x, y, z } = this.position;
@@ -361,6 +367,7 @@ export class WalkPlayer {
       if (floor && Math.abs(floor.height-this.climb.y)<0.02) this.climb=null;
     }
     if (this.position.y < this.data.spawn.y-20) this.respawn();
+    else if (moving && this.grounded && this.data.portals?.length && crossPortal(this)) return;
     else if (this.pads.length) this.checkPads();
   }
 }

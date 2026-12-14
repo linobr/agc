@@ -1,20 +1,34 @@
 import * as THREE from 'three';
+import { portalBuild } from './portal-build.js';
+import { placeOnLanding } from './landing-scenery.js';
 import { planWalkBuild } from './walk-build.js';
 
 // Keep only ordinary static scene objects in projects and undo records.
 // No mesh data, runtime walk analysis or provider-supplied coordinates.
 export function prepareBuild(intent, state) {
-  const { parts, summary, hint } = planWalkBuild(intent, state);
+  let plan;
+  try { plan = planWalkBuild(intent, state); }
+  catch (error) {
+    if (error.code !== 'NO_OPEN_EDGE' || !['island', 'platform'].includes(intent.kind)) throw error;
+    plan = portalBuild(intent, state);
+    if (!plan) throw new Error('No verified exit or clear space for a portal. Move the start to an open area with level ground.');
+  }
+  const { parts, summary, hint, waypoints, portal } = plan;
   if (!parts.length || parts.length + state.entries.length > 500)
     throw new Error('This connection needs ' + parts.length + ' parts. The scene limit is 500. Remove unused objects and try again.');
-  const objects = parts.map(({ name, position, scale, color }) => {
+  const objects = parts.map(({ name, position, scale, color, portal }) => {
     const transform = { position, scale, quaternion: [0, 0, 0, 1] };
     return {
       id: THREE.MathUtils.generateUUID(), kind: 'primitive', name, color,
-      bodyType: 'static', collider: 'box', transform, initial: transform,
+      ...(portal && { portal }), bodyType: 'static', collider: 'box', transform, initial: transform,
     };
   });
-  return { construction: { objects, present: true }, summary, hint };
+  const change = { construction: { objects, present: true, waypoints, portal }, summary, hint };
+  if (state.groups?.length) {
+    change.additions = placeOnLanding(state.groups, plan);
+    change.scenery = [...(state.scenery || []), ...change.additions];
+  }
+  return change;
 }
 
 // Show the full connection from above. The preview is never added to the

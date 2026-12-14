@@ -77,8 +77,9 @@ In AI Prompt > + > Objects, try "Add two trees and a bench" for free. Use OpenAI
 for custom shapes like "Build a windmill with red blades". You can move, turn
 or resize these decorations. They do not block players. Save the project and
 keep the model or a GLB copy with it. Decorations require v9 or newer and jump pads
-require v10 or newer. Projects with library models use v11. Keep the library
-folder in place. A playable ZIP includes each model your game uses once.
+require v10 or newer. Library models require v11 or newer. Portal pairs use v12.
+Walk onto a blue pad to travel. Step off the other pad to use it again.
+Keep the library folder in place. A playable ZIP includes each model your game uses once.
 
 Use + > 3D library to choose up to 8 models in one prompt.
 Add a lighthouse, apply it, then try "Place a boat next to the lighthouse".

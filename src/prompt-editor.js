@@ -9,6 +9,7 @@ import { libraryPreview } from './library-preview.js';
 import { prepareAssets, onlineDownloadsNeeded } from './asset-loader.js';
 import { initLibrary } from './library-ui.js';
 import { objectFollowup, changeObject, withLaunch, conversationPreview } from './conversation.js';
+import { matchBuild } from './build-combination.js';
 import { combinedChatPlan } from './chat-combination.js';
 import { initPromptChat } from './prompt-chat.js';
 import { initOpenAiSettings } from './openai-settings.js';
@@ -451,14 +452,41 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     const { sceneName } = read();
     const intent = parseBuildRequest(brief, sceneName);
     if (intent) return { intent, brief };
+    const combined = matchBuild(brief, sceneName);
+    if (combined) {
+      const provider = mode === 'talk' && !confirmed && !libraryFirst.checked && openAi.active && !openAi.limited;
+      return { brief, combined, intent: !provider && combined.intent, fallback: combined.intent };
+    }
     if (!requiresWalkBuild(brief, sceneName)) return;
     const fallback = unambiguousBuild(brief, sceneName);
     const local = confirmed || !openAi.active || openAi.limited;
     return { intent: local && fallback, fallback, brief };
   }
-  function stageBuild(intent) {
-    proposal = { ...snapshot(), ...planBuild(intent) };
-    message(proposal.summary);
+  async function stageBuild(intent, request, combined, fromModel = false) {
+    const state = read();
+    const signal = request.controller.signal;
+    const { commands = [], decoration, models } = combined || {};
+    let matches = models;
+    if (!fromModel && models?.missing.length && mode === 'talk' && libraryFirst.checked && searchOnline.checked) {
+      message('Checking the Kenney catalog on GitHub…');
+      matches = await resolveOnline({ ...models, lookupText: decoration }, signal);
+      if (pending !== request) return;
+      if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+    }
+    const { groups = [], missing = [], allowOnline, onlineUnavailable } = matches || {};
+    checkCapacity({ groups }, state);
+    const extra = commands.length > 0 && conversationPreview({ reply: 'Preview', commands, groups: [] },
+      state, controls.selectionId, { lightingPreview, checkCapacity, describeScenery });
+    const change = planBuild(intent, groups, extra);
+    if (change.additions?.some(o => o.kind === 'asset') && !await loadModels(change.additions, request, allowOnline)) return;
+    const notes = [change.summary];
+    if (groups.length) notes.push(describeScenery(groups, true).slice(0, -1) + ' on the new ' + intent.kind + '.');
+    if (extra) notes.push(extra.summary);
+    if (missing.length) notes.push((onlineUnavailable ? 'Online library unavailable. ' : '') +
+      (allowOnline ? 'Not found in the 3D libraries: ' : 'Not found locally: ') + missing.join(', ') + '.');
+    proposal = { ...snapshot(), ...extra, ...change, summary: notes.join(' '), partial: !!missing.length };
+    if (proposal.launch) describeLaunch();
+    else message(proposal.summary, proposal.partial || !!change.construction.portal);
   }
   // Reuse the existing game tools in the default chat, including their
   // own validation, map picking and local preview. Never discard a clause
@@ -540,7 +568,7 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     const localTool = !build && !pinned && !preview.hidden && useGameTools(text);
     let cloud = false, custom = false, localLaunch = false, target = mode;
     let unknown = false;
-    let searching = false, missingModels = false;
+    let searching = false, missingModels = !!build?.combined?.models.missing.length;
     if (ready && !build && !localTool && !role && !createRole && !followup && !preview.hidden) {
       try {
         const result = findModels(text);
@@ -592,8 +620,10 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     const online = missingModels && searchOnline.checked;
     const downloads = pinned && onlineDownloadsNeeded(pinned.groups);
     $('libraryOption').title = 'Search ' + LIBRARY.length + ' local models from Grab3D and Kenney. Uncheck for custom designs.';
-    if (build?.intent) help.textContent = 'Local preview · Checks the path in both directions before you apply. No API credits.';
-    else if (build) help.textContent = 'Ask for one connection at a time. Try “Add an island connected by a bridge”.';
+    if (build?.intent && online) help.textContent = 'Check missing models on GitHub and test the route locally. Your scan stays here.';
+    else if (build?.intent) help.textContent = 'Local preview · Checks the path in both directions before you apply. No API credits.';
+    else if (build) help.textContent = cloud ? 'Preview with OpenAI can use API credits. AGC tests the route locally.' :
+      'Describe a destination and how to reach it. You can include objects on the new landing.';
     else if (localTool) help.textContent = 'Free local edit · Preview the change before applying it.';
     else if (downloads) help.textContent = 'Online selection · Confirm the GitHub download when you preview. No API credits.';
     else if (mode === 'talk' && searching) help.textContent = online ?
@@ -622,7 +652,8 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     syncPicker();
     apply.disabled = blocked || needsSpot();
     undo.disabled = redo.disabled = blocked;
-    apply.textContent = proposal?.replace ? 'Replace gameplay' : 'Apply changes';
+    apply.textContent = proposal?.construction?.portal ? 'Use portal and bridge' :
+      proposal?.partial ? 'Apply available changes' : proposal?.replace ? 'Replace gameplay' : 'Apply changes';
     cancel.hidden = !proposal && !pending;
     cancel.textContent = pending ? 'Cancel' : 'Discard';
     undo.hidden = !past.length || !!pending || !!proposal;
@@ -719,9 +750,9 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
   // eligibility at dispatch so stale UI cannot turn a local click into a paid one.
   preview.onclick = event => runPreview(preview.hasAttribute('data-cloud'), event);
   localPreview.onclick = () => runPreview(false);
-  async function loadModels(items, request) {
+  async function loadModels(items, request, allowOnline = false) {
     message('Loading 3D models…');
-    await prepareAssets(items, { signal: request.controller.signal });
+    await prepareAssets(items, { signal: request.controller.signal, allowOnline });
     if (pending !== request) return false;
     if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
     return true;
@@ -751,10 +782,10 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
       const asking = openAi.linked ? 'Confirm this prompt in AGC Local…' : 'Asking OpenAI for a game edit…';
       const pinned = mode !== 'mission' && library.selection(text);
       const build = connection(text);
-      if (build?.intent) return stageBuild(build.intent);
+      if (build?.intent) return await stageBuild(build.intent, request, build.combined);
       const localTool = !build && !pinned && useGameTools(text);
       if (localTool?.commands) return await stageCombination(localTool, request);
-      if (build?.fallback && !allowCloud) return stageBuild(build.fallback);
+      if (build?.fallback && !allowCloud) return await stageBuild(build.fallback, request, build.combined);
       if (build && !allowCloud)
         throw new Error('I could not verify the full connection. Try “Add a new island connected by a bridge” or “Build a walkable platform on the left”.');
       const role = !build && !pinned && mode !== 'mission' && propCommand(text);
@@ -813,12 +844,46 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
           const construction = buildFromChat(plan);
           if (construction) {
             const brief = build?.brief || chat.confirmedBrief(text) || text;
-            if (isQuestion(brief) || !matchesBuildIntent(brief, construction, read().sceneName))
+            const commands = plan.commands.filter(command => !command.startsWith('Build walkable '));
+            if (build?.combined) {
+              // A provider can choose a custom design. It cannot erase a
+              // requested object, invent an action or change the destination.
+              const { intent: wanted, commands: expected, models, decoration } = build.combined;
+              // Library IDs and free designs have different schemas. A model may
+              // use either, provided the requested identities and sizes survive.
+              let designMatches = !decoration && !plan.groups.length;
+              if (decoration && plan.groups.length && plan.groups.every(g => g.placement === 'auto')) {
+                const accepted = request => {
+                  try { return !!verifySceneryIntent(request, { groups: plan.groups }); }
+                  catch { return false; }
+                };
+                designMatches = !models.missing.length && accepted({ expected: models.groups });
+                if (!designMatches) {
+                  try { designMatches = accepted(objectRequest('Add ' + decoration.replace(/^add /i, ''))); }
+                  catch { /* Keep the verified library result. */ }
+                }
+              }
+              const same = wanted.kind === construction.kind && wanted.direction === construction.direction &&
+                !!wanted.existing === !!construction.existing && JSON.stringify(commands) === JSON.stringify(expected);
+              if (!same || !designMatches) {
+                await stageBuild(wanted, request, build.combined);
+                if (proposal) message('Local alternative · ' + proposal.summary, true);
+                return;
+              }
+              return await stageBuild(construction, request, { commands, models: { groups: plan.groups } }, true);
+            }
+            if (isQuestion(brief) || commands.length || plan.groups.length ||
+                !matchesBuildIntent(brief, construction, read().sceneName))
               throw new Error('The proposed connection did not match the request. Nothing was added.');
-            return stageBuild(construction);
+            return await stageBuild(construction, request);
           }
-          if (build?.fallback && !plan.groups.length && !plan.commands.length && !/[?？]\s*$/.test(plan.reply)) {
-            stageBuild(build.fallback);
+          if (build?.combined && !build.combined.models.missing.length) {
+            await stageBuild(build.combined.intent, request, build.combined);
+            if (proposal) message('Local alternative · ' + proposal.summary, true);
+            return;
+          }
+          if (build?.fallback && !build.combined && !plan.groups.length && !plan.commands.length && !/[?？]\s*$/.test(plan.reply)) {
+            await stageBuild(build.fallback, request);
             message('Local alternative · ' + proposal.summary);
             return;
           }
@@ -989,7 +1054,7 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
   function capture(change, after = false) {
     const { definitions, route, starter, presentation, timeLimit } = read();
     return {
-      ...(change.construction && { construction: { ...change.construction, present: after } }),
+      ...(change.construction && { construction: { ...change.construction, present: after, waypoints: read().walk?.bridgePath } }),
       ...(change.scenery && { scenery: read().scenery, selectedProp: controls.selectionId }),
       ...(change.presentation && { presentation: { ...presentation } }),
       ...(change.definitions && { ...structuredClone({ definitions, route, timeLimit }), starter }),
@@ -1017,14 +1082,15 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     const launched = !!proposal.pad;
     const answer = proposal.answer;
     const onlyObjects = proposal.scenery && !proposal.definitions && !proposal.presentation;
-    const added = mode !== 'talk' && !!proposal.scenery && !launched && !answer && !proposal.followup;
+    const added = mode !== 'talk' && !proposal.construction && !!proposal.scenery && !launched && !answer && !proposal.followup;
     const question = direct ? '' : input.value.trim(), summary = status.textContent;
     const result = proposal.libraryResult;
     const built = proposal.construction && proposal.hint;
+    const guided = !!proposal.construction?.waypoints;
     try { record(proposal); }
     catch (error) { message(error.message, true); refresh(); return; }
     if (question && !containsKey(question)) chat.append(question, result || summary, answer);
-    message(built ? 'Connection built. Start Walk Test and use ' + built + ' from the initial view.' : result ? '' : launched ? 'Changes applied. Step on the marker in Walk Test.' : behavior ? 'Object behavior updated.' : added ? 'Objects added.' : onlyObjects ? 'Objects updated.' : 'Changes applied. Try Game Test.');
+    message(built ? 'Connection built. ' + (guided ? 'Choose Walk Test → Follow path, or use ' + built + '.' : 'Start Walk Test and use ' + built + '.') : result ? '' : launched ? 'Changes applied. Step on the marker in Walk Test.' : behavior ? 'Object behavior updated.' : added ? 'Objects added.' : onlyObjects ? 'Objects updated.' : 'Changes applied. Try Game Test.');
     if (direct) {
       refresh();
       $('propAction').focus({ preventScroll: true });

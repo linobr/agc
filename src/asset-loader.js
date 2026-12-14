@@ -107,6 +107,10 @@ function prepared(id) {
   return record;
 }
 
+export function requirePreparedAssets(items) {
+  for (const { id } of entries(items)) prepared(id);
+}
+
 export function assetBytes(items) {
   const result = new Map();
   for (const { id } of entries(items)) result.set(id, prepared(id).bytes.slice());

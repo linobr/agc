@@ -23,10 +23,16 @@ test('chat only requests a construction type and a side, leaving the route to th
   }
 });
 
-test('a connection cannot be smuggled into another action or carry unchecked parameters', () => {
+test('a single connection can share a preview with scenery and gameplay', () => {
+  const mixed = { ...plan('Night', island, 'Add a guard'), groups: [tree] };
+  expect(validChatPlan(mixed)).toBe(true);
+  expect(buildFromChat(mixed)).toEqual({ kind: 'island', direction: 'auto' });
+});
+
+test('a connection cannot be duplicated or carry unchecked parameters', () => {
   for (const bad of [
-    plan(island, island), plan('Night', island), plan(island, 'Add a checkpoint'),
-    { ...plan(island), groups: [tree] }, { ...plan(island), position: [0, 0, 0] },
+    plan(island, island), plan('Build walkable pier auto', island),
+    { ...plan(island), groups: [{ ...tree, count: 0 }] }, { ...plan(island), position: [0, 0, 0] },
     plan({ kind: 'island', direction: 'auto' }), plan('Build walkable island'),
     plan('Build walkable custom auto'), plan('Build walkable bridge 0 1 2'),
     plan(island + ' left'), plan(island + '\n'), plan(island + ';run()'),
@@ -37,7 +43,8 @@ test('a connection cannot be smuggled into another action or carry unchecked par
 });
 
 test('the chat transport preserves a pending connection and rejects partial or injected replies', async () => {
-  const inputs = [], responses = [plan(island), plan(island, 'Night'), { ...plan(island), groups: [tree] }];
+  const mixed = { ...plan(island, 'Night'), groups: [tree] };
+  const inputs = [], responses = [plan(island), mixed, plan(island, island), { ...plan(island), groups: [{ ...tree, count: -1 }] }];
   const handler = createOpenAiHandler({ fetch: async (_, options) => {
     inputs.push(JSON.parse(options.body));
     const content = [{ type: 'output_text', text: JSON.stringify(responses.shift()) }];
@@ -67,7 +74,9 @@ test('the chat transport preserves a pending connection and rejects partial or i
   expect(command.test(island + ' at (3, 5, 7)')).toBe(false);
   expect(body.instructions).toContain(island);
   expect(body.instructions).toContain('ja führe aus');
+  expect(await post({ ...request, prompt: 'Add an island connected by a bridge, a tree and make it night' }))
+    .toEqual({ status: 200, plan: mixed });
   for (let i = 0; i < 2; i++) expect(await post(request)).toEqual({ status: 422 });
-  expect(inputs).toHaveLength(3);
+  expect(inputs).toHaveLength(4);
   await post({ token, disconnect: true });
 });

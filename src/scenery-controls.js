@@ -1,3 +1,4 @@
+import { sceneryFloor } from './scenery.js';
 import { propAction } from './prop-actions.js';
 import { sceneryName } from './scenery-layer.js';
 const $ = id => document.getElementById(id);
@@ -113,7 +114,7 @@ export function sceneryControls({ read, change, highlight, notify, showTool, pre
       if (!visible || !moving) return;
       const { walk } = read();
       const floor = point && walk?.support(point, .1, .15);
-      if (!floor?.triangle.regionId) return notify('Choose a point on the walkable ground.');
+      if (!sceneryFloor(floor)) return notify('Choose a point on the walkable ground.');
       edit({ position: [point.x, floor.height, point.z] });
       if (smallScreen()) returnToControls();
     },
