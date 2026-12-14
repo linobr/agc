@@ -1,0 +1,35 @@
+name: Verify AGC Local for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Use Chromium if the runner has no Edge installation
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe")) {
+            .\node_modules\.bin\playwright.cmd install chromium --only-shell
+            "AGC_TEST_CHROMIUM=1" >> $env:GITHUB_ENV
+          }
+      - name: Test the packaged Windows starter, loopback API and editor
+        run: node scripts/verify-windows.mjs
+        env:
+          AGC_REQUIRE_DEFAULT_PORT: '1'
