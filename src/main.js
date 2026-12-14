@@ -309,6 +309,7 @@ for (const button of document.querySelectorAll('[data-key]')) {
     if (!walkPlayer || gameSession?.won || gameSession?.paused || trialLost || event.button !== 0) return;
     event.preventDefault();
     if (event.pointerId !== undefined) button.setPointerCapture(event.pointerId);
+    if (guideStep) stopFollowing();
     if (button.dataset.key === 'jump') walkKeys.add('jump');
     else touches.set(event.pointerId ?? 'mouse', button.dataset.key);
   }
@@ -2254,6 +2255,7 @@ window.addEventListener('keydown', e => {
   }
   if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) {
     e.preventDefault();
+    if (guideStep) stopFollowing();
     if (!gameSession?.won && !trialLost && (!e.repeat || walkKeys.has(k))) walkKeys.add(k);
   }
   if (k==='r') respawnWalk();

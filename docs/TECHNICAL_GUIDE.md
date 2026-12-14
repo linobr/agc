@@ -194,6 +194,24 @@ Playwright tests cover the local editor flow with generated GLBs and primitives.
 
 With the production preview running on port 4189, run `node scripts/verify-playable-export.js` with `unzip` installed. The script exports the example and completes the game from disk and from a static URL.
 
+### Check chat quality before changing the model
+
+AGC Local uses the [Responses request in the local relay](../scripts/openai-prompt.mjs). Compare model or instruction changes against the same starting scene, with the same library setting and the same previous exchange. Start with the simulated provider. These tests spend no API credits.
+
+```sh
+npx playwright test tests/build-model.spec.js tests/construction.spec.js tests/chat-context.spec.js tests/chat-combination.spec.js
+```
+
+| Request or situation | Expected outcome |
+| --- | --- |
+| “Add an island connected with a bridge. AND also a tree” | On Pine Island, one preview includes the bridge, a reachable island and a tree on the landing. With library search enabled this needs no model request. |
+| “Make it night, add a guard and build a lighthouse” | One preview covers lighting, gameplay and scenery. One undo restores the original state. |
+| “You decide” after a request for design details | Keep pending items and counts. A fresh request starts a separate task. |
+| The provider replies with the wrong model or a refusal | Preserve the requested objects in a verified local draft where available. Show any missing model before applying. |
+| A room lacks a clear exit | Preview the tested portal alternative where possible. Leave the scan and spawn untouched. |
+
+For an optional paid comparison, use synthetic prompts and change one variable at a time. Track complete previews, omitted items, unnecessary questions, round-trip time, and actual request counts. Compare input, cached input and output token counts only when reported by the provider. Record aggregate numbers without saving credentials, conversation text or scan data. Keep the shared instructions stable within each mode and put changing text in the input. A simulated response does not measure model quality, cache hits, latency or cost.
+
 ## Prototype preview
 
 The checked-in captures show the local-only start screen, the palm scan with its coarse collider, and the primitive physics test:

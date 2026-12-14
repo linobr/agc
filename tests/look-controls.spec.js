@@ -133,10 +133,13 @@ test.describe('touch look controls', () => {
 
   test('the camera, HUD and movement buttons stay reachable in both orientations', async ({ page }) => {
     await start(page, true);
+    // The walk guide is intentionally absent during a game. Check the
+    // actual camera and movement controls even if another button is hidden.
+    await expect(page.locator('#followPath')).toBeHidden();
     for (const [width, height] of [[320, 568], [667, 375], [812, 320]]) {
       await page.setViewportSize({ width, height });
       const blocked = await page.evaluate(() => {
-        const buttons = [...document.querySelectorAll('#cameraActions button, [data-key]')];
+        const buttons = [...document.querySelectorAll('#lookView, #lookReset, [data-key]')];
         const hud = document.querySelector('#gameHud').getBoundingClientRect();
         return buttons.filter(button => {
           const { left, top, width, height, right, bottom } = button.getBoundingClientRect();
@@ -147,6 +150,32 @@ test.describe('touch look controls', () => {
       });
       expect(blocked, width + ' × ' + height).toEqual([]);
     }
+  });
+
+  test('the walk guide and camera can be tapped on a phone without covering movement', async ({ page }) => {
+    await page.goto('./');
+    await page.click('#tryIslandBtn');
+    await page.fill('#gamePrompt', 'Add an island connected with a bridge and a tree');
+    await page.press('#gamePrompt', 'Enter');
+    await page.click('#applyPrompt');
+    await page.click('#walkBtn');
+    const guide = page.locator('#followPath');
+    await expect(guide).toBeVisible();
+    for (const [width, height] of [[320, 568], [667, 375], [812, 320]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator('.viewport').evaluate(el => el.scrollIntoView({ block: 'center' }));
+      const blocked = await page.evaluate(() =>
+        [...document.querySelectorAll('#cameraActions button, [data-key]')].filter(button => {
+          const { left, top, width, height, right, bottom } = button.getBoundingClientRect();
+          return left < 0 || top < 0 || right > innerWidth || bottom > innerHeight ||
+            document.elementFromPoint(left + width / 2, top + height / 2) !== button;
+        }).map(button => button.id || button.dataset.key));
+      expect(blocked, width + ' × ' + height).toEqual([]);
+    }
+    await guide.tap();
+    await expect(guide).toHaveText('Stop walking');
+    await page.locator('[data-key="a"]').tap();
+    await expect(guide).not.toHaveText('Stop walking');
   });
 
   test('the camera buttons and simultaneous movement and look use separate pointers', async ({ page, browserName }) => {
