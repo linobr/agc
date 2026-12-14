@@ -1,8 +1,7 @@
-import { resolveScenery } from './scenery-reference.js';
+import { customName, resolveScenery } from './scenery-reference.js';
 import { propCommand, previewPropAction, syncPropActions } from './prop-actions.js';
 import { chatIntent, checkChatObjects, newObjectRole, placeRequested, resolveAnchor } from './prompt-objects.js';
 import { assetById } from './asset-catalog.mjs';
-import { isRiverDesign } from './river.js';
 import { prepareAssets } from './asset-loader.js';
 import { initLibrary } from './library-ui.js';
 import { objectFollowup, changeObject, withLaunch, conversationPreview } from './conversation.js';
@@ -112,16 +111,16 @@ function checkCapacity(plan, state) {
 }
 
 function describeScenery(groups, combined = false) {
-  const river = groups.some(group => isRiverDesign(group.parts));
   const labels = groups.map(({ count, kind, assetId, scale, parts }) => {
     if (kind === 'asset') {
       const entry = assetById(assetId);
       return count + ' ' + (count === 1 ? entry.name.toLowerCase() : entry.plural) +
         (scale === 1 ? '' : ' (' + scale + '×)');
     }
-    const word = kind === 'custom' ? (isRiverDesign(parts) ? 'decorative river' : 'custom object') : kind;
+    const name = kind === 'custom' ? customName(parts).toLowerCase() : kind;
+    const word = ['river', 'bridge'].includes(name) ? 'decorative ' + name : name;
     const plural = kind === 'bench' || kind === 'bush' ? 'es' : 's';
-    return count + ' ' + word + (count === 1 ? '' : plural) + (river && scale !== 1 ? ' (' + scale + '×)' : '');
+    return count + ' ' + word + (count === 1 ? '' : plural) + (scale !== 1 ? ' (' + scale + '×)' : '');
   });
   return 'Add ' + labels.join(', ') + (combined ? '.' : '. Decorative only. Your game stays the same.');
 }
@@ -377,6 +376,20 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     proposal = null;
     message(text);
   }
+  // A complete, standalone scenery request can also be previewed locally in
+  // chat. Never infer a design from a question or drop the actions of a mixed edit.
+  function localChatDesign(text, intent) {
+    if (mode !== 'talk' || !text || isQuestion(text) || containsKey(text)) return;
+    const affirmed = chat.affirmedRequest(text);
+    if ($('includeContext').checked && !affirmed) return;
+    if (!intent) {
+      try { intent = chatIntent(text, affirmed); }
+      catch { return; }
+    }
+    const objects = intent.request;
+    if (objects?.plan && objects.expected.length && !intent.launch && !objects.localTower)
+      return objects.plan.groups;
+  }
   function refresh(playing = false) {
     if (playing) chat.close();
     if (choice && (playing || !current(choice))) {
@@ -419,7 +432,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     let unknown = false;
     if (talking && !role && !createRole && (!followup || contextual && !followup.reference) && ready && !preview.hidden) {
       cloud = openAi.active && !openAi.limited;
-      custom = true;
+      custom = !localChatDesign(text);
     } else if (ready && !role && !followup && text && !preview.hidden && !containsKey(text)) {
       try {
         const state = read();
@@ -432,7 +445,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
           if (objects.launch && state.definitions.length >= GAME_LIMITS.objects) throw new Error('A game supports up to 100 objects.');
         }
         if (openAi.active && !openAi.limited) {
-          cloud = designing ? !localMission(text) : objects ? !!objects.expected.length && !(objects.plan && (createRole || objects.localRiver || objects.plan.groups.some(g => g.kind === 'asset'))) :
+          cloud = designing ? !localMission(text) : objects ? !!objects.expected.length && !(objects.plan && (createRole || objects.localRiver || objects.localBridge || objects.plan.groups.some(g => g.kind === 'asset'))) :
             !isRuleRequest(text) && !lightingPreview(text, state.presentation) &&
             !landmarkRequest(text, state) && !challengeRequest(text) && !previewPlan(text, state).local;
         }
@@ -545,6 +558,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     },
   });
   $('trySmallHouse').onclick = () => {
+    chat.forgetSelection();
     input.value = 'Add a small house';
     input.oninput();
     input.focus();
@@ -561,7 +575,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
   cancel.onclick = () => { discard(); refresh(); input.focus(); };
   // Only the explicitly labelled action can spend credits. Re-evaluate
   // eligibility at dispatch so stale UI cannot turn a local click into a paid one.
-  preview.onclick = () => runPreview(preview.hasAttribute('data-cloud'));
+  preview.onclick = event => runPreview(preview.hasAttribute('data-cloud'), event);
   localPreview.onclick = () => runPreview(false);
   async function loadModels(items, request) {
     message('Loading 3D models…');
@@ -570,7 +584,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
     return true;
   }
-  async function runPreview(allowCloud) {
+  async function runPreview(allowCloud, event) {
     const text = input.value.trim();
     if (busy() || pending || proposal || !text || text.length > 400 || !read().walk?.spawn || $('promptPanel').hidden) return;
     if (containsKey(text)) return input.oninput();
@@ -600,17 +614,35 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
         return;
       }
       if (!createRole && (mode === 'talk' || mode === 'edit' && isQuestion(text))) {
-        if (!allowCloud || !openAi.active || openAi.limited) throw new Error('Connect OpenAI first, then choose Preview with OpenAI.');
         const prompt = mode === 'talk' ? chat.request(text) : text;
-        if (prompt.length > 400 || containsKey(prompt))
+        if (allowCloud && (prompt.length > 400 || containsKey(prompt)))
           throw new Error('Uncheck the previous exchange or shorten the message. The total limit is 400 characters.');
         const intent = isQuestion(text) ? {} : chatIntent(text, mode === 'talk' && chat.affirmedRequest(text));
         const relative = resolveAnchor(intent.relative, read(), chosenId);
-        message(openAi.linked ? asking : 'Asking OpenAI…');
-        const { plan } = await openAi.plan(prompt, request.controller.signal, 'chat');
-        if (pending !== request) return;
-        if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
-        checkChatObjects(intent, plan);
+        const defaults = localChatDesign(text, intent);
+        let plan, localReason = '';
+        if (allowCloud && openAi.active && !openAi.limited) {
+          message(openAi.linked && !openAi.quickChat ? asking : 'Asking OpenAI…');
+          ({ plan } = await openAi.plan(prompt, request.controller.signal, 'chat', event));
+          if (pending !== request) return;
+          if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+          // Discard the entire provider proposal on mismatch. Only a separate
+          // deterministic draft of the complete, recognized brief is eligible.
+          if (defaults && plan.commands.length) localReason = 'The reply added other actions. Local draft';
+          else if (defaults && !plan.groups.length && (chat.affirmedRequest(text) ||
+              /\b(?:no questions|keine (?:rück)?fragen)\b/i.test(text) ||
+              (intent.request.localBridge && /\b(?:unsupported|unavailable|isn.t|can.t|cannot|not|nicht|keine)\b/i.test(plan.reply))))
+            localReason = 'Using local defaults';
+          else {
+            try { checkChatObjects(intent, plan); }
+            catch (error) {
+              if (!defaults) throw error;
+              localReason = 'The reply differed from your request. Local draft';
+            }
+          }
+        } else if (defaults) localReason = 'Local preview';
+        else throw new Error('Connect OpenAI first, then choose Preview with OpenAI.');
+        if (localReason) plan = { reply: localReason, groups: defaults, commands: [] };
         const changes = conversationPreview(plan, read(), controls.selectionId, { lightingPreview, checkCapacity, describeScenery, relative, objects: intent.request });
         if (!changes) {
           chat.append(text, '', plan.reply);
@@ -626,7 +658,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
           return;
         }
         if (changes.additions?.some(o => o.kind === 'asset') && !await loadModels(changes.additions, request)) return;
-        proposal = { ...snapshot(), ...changes, answer: plan.reply, summary: plan.reply + ' · ' + changes.summary };
+        proposal = { ...snapshot(), ...changes, answer: localReason ? '' : plan.reply, summary: plan.reply + ' · ' + changes.summary };
         if (proposal.launch) describeLaunch();
         else message(proposal.summary);
         return;
@@ -786,7 +818,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     const launched = !!proposal.pad;
     const answer = proposal.answer;
     const onlyObjects = proposal.scenery && !proposal.definitions && !proposal.presentation;
-    const added = !!proposal.scenery && !launched && !answer && !proposal.followup;
+    const added = mode !== 'talk' && !!proposal.scenery && !launched && !answer && !proposal.followup;
     const question = direct ? '' : input.value.trim(), summary = status.textContent;
     record(proposal);
     if (question && !containsKey(question)) chat.append(question, summary, answer);
@@ -810,6 +842,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     const step = from.at(-1);
     const change = step[direction];
     commit(change);
+    chat.forgetContext();
     if (change.scenery) controls.choose(change.selectedProp || '');
     to.push(from.pop());
     message(direction === 'before' ? (step.before.scenery ? 'Object edit undone.' : 'Restored your previous game.') : 'Reapplied the change.');

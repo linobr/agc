@@ -29,7 +29,7 @@ export function resolveAnchor(relative, state, chosenId) {
 export function chatIntent(text, affirmed) {
   if (affirmed) {
     const previous = chatIntent(affirmed);
-    if (previous.request?.localRiver) return previous;
+    if (previous.request?.plan && previous.request.expected.length) return previous;
   }
   let request, launch;
   try { request = objectRequest(text, false); } catch { /* Mixed descriptions are allowed in chat. */ }
@@ -50,10 +50,10 @@ export function checkChatObjects({ request, launch, relative }, plan) {
     throw new Error('The reply missed your chosen location. Nothing changed. Try placing the object in Objects.');
 }
 
-// A plain river has a portable local design. Use it in chat too, only
+// Plain rivers and bridges have portable designs. Use them in chat only
 // after checking the provider's plan against the original request.
 export function placeRequested(groups, state, relative, request) {
-  if (!request?.localRiver) return { groups, additions: placeScenery(groups, state, relative) };
+  if (!request?.localRiver && !request?.localBridge) return { groups, additions: placeScenery(groups, state, relative) };
   if (groups !== request.plan.groups) verifySceneryIntent(request, { groups });
   const local = request.plan.groups;
   try {

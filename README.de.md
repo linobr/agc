@@ -171,7 +171,7 @@ Verbinde OpenAI über die [aktuelle Version von AGC Local](#openai-mit-eigenem-s
 
 AGC prüft bis zu vier unterstützte Aktionen und zusätzliche Dekorationen gemeinsam vor **Apply changes**. **AI chat** kann keinen beliebigen Code ausführen und kein bestehendes Spiel ersetzen. Einen vollständigen Ersatz kannst du unter **Edit game** prüfen.
 
-Antwortest du auf eine Rückfrage kurz mit «ja», «yes» oder «die erste», setzt AGC **Include previous exchange** automatisch. Prüfe den angezeigten Text. Entferne den Haken, um nur deine Antwort zu senden. Bei anderen Nachrichten kannst du den vorherigen Austausch selbst hinzufügen. Zusammen gilt ein Limit von 400 Zeichen. **Clear chat** löscht den Verlauf der aktuellen Szene aus dem Arbeitsspeicher.
+Auf eine Rückfrage kannst du «u decide», «du entscheidest», «die erste» oder kurze Gestaltungswünsche antworten. Unter **Include previous exchange** siehst du den ursprünglichen Wunsch und die Rückfrage. Entferne den Haken, um nur deine Antwort zu senden. AGC zeigt an, wenn wegen der Grenze von 400 Zeichen Zwischenschritte fehlen. «Add a small house» beginnt einen neuen Auftrag. **Clear chat** löscht den Verlauf der aktuellen Szene aus dem Arbeitsspeicher.
 
 ### Ein Spiel Schritt für Schritt ändern
 
@@ -223,7 +223,9 @@ Unter **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 1
 
 ![AGC-Modellbibliothek mit ausgewähltem Leuchtturm, einer Palme und einer Feuerstelle](docs/assets/agc-library.png)
 
-Probiere «Add a house and a river with trees» in **Edit game** für eine kostenlose Vorschau. Der Fluss ist eine kurze dekorative Wasserfläche auf begehbarem Boden. Das Gelände bleibt erhalten. Strömung und Schwimmen werden nicht simuliert. Prüfe die Grösse und Platzierung vor dem Übernehmen.
+Probiere «Add a house, a river, trees and a bridge» in **Edit game** für eine kostenlose Vorschau. Erkennt AGC die gesamte Beschreibung, kannst du auch in **AI chat** auf **Preview locally** klicken. Weicht ein OpenAI-Vorschlag bei Objekten oder Grössen ab, kann AGC ihn verwerfen und einen gekennzeichneten lokalen Entwurf ohne zweiten API-Aufruf anzeigen. Prüfe die Vorschau vor dem Übernehmen.
+
+Fluss und Holzbrücke sind getrennte Dekorationen auf dem Boden. Die Brücke überspannt den Fluss nicht automatisch. Beide lassen das Gelände unverändert. Sie fügen keine begehbare Fläche, Strömung oder Schwimmfunktion hinzu. Über **Bridge** und **River** kannst du die Objekte verschieben. «Make the bridge red» färbt eine platzierte Brücke um. «Near the bridge» bezeichnet eine erkannte Stelle im Scan. «Near Bridge 6» bezieht sich auf ein nummeriertes Objekt.
 
 Die Bibliothek enthält 24 [CC0-Modelle von Grab3D](https://grab3d.com/license/). AGC lädt die benötigten Dateien aus der eigenen Installation. Es gibt keine Live-Suche bei externen Anbietern. Die Projektdatei speichert die Modellkennungen samt Version. **Export playable ZIP** enthält jedes verwendete Modell einmal und funktioniert offline. Die [Quellen](scripts/library-sources.json) und die [Importanleitung](docs/asset-import.md) stehen im Projekt.
 
@@ -279,8 +281,9 @@ Das Limit gilt für die aktuelle Sitzung und zählt auch abgebrochene oder fehlg
 
 1. Starte die neueste Version von [AGC Local](https://linobr.github.io/agc/agc-local.zip). Zeigt sie `http://127.0.0.1:41683/agc/` an, wähle im Web-Editor **AI setup → Use AGC Local for this tab**. Bei einer anderen Portnummer oder blockierten Pop-ups kannst du direkt im lokalen Editor weiterarbeiten.
 2. Wähle **+ → AI chat**, gib deinen Wunsch ein und klicke auf **Preview with OpenAI**. Prüfe im lokalen Fenster die Adresse und den Text. Gib den Schlüssel nur dort ein.
-3. Für mehrere Anfragen aktiviere vor der ersten Bestätigung **Keep key for this tab**. Lass das lokale Fenster offen. Jede weitere Anfrage bestätigst du einzeln. Ohne Haken gilt der Schlüssel für eine Anfrage.
-4. Mit **Disconnect** beendest du die Sitzung. Sie endet auch beim Schliessen des lokalen Fensters, beim Neuladen des Editors oder nach 30 Minuten ohne Anfrage. Die Website erhält die geprüfte Antwort und den Vorschlag. Schlüssel und Sitzungskennung bleiben lokal.
+3. Für mehrere Anfragen aktiviere **Keep key for this tab** im lokalen Fenster und lass es offen. Ohne Haken gilt der Schlüssel für eine Anfrage.
+4. In **AI chat** kannst du zusätzlich **Send the next 5 chats from the editor** aktivieren. Wähle das nur für einen vertrauenswürdigen Tab. Bestätige die erste Anfrage lokal. Für bis zu fünf weitere Chat-Anfragen genügt jeweils ein Klick auf **Preview with OpenAI** im Webeditor. Diese Klicks können API-Guthaben verbrauchen. Fehlversuche zählen mit. Danach bestätigst du erneut lokal. Die anderen Modi benötigen weiterhin für jede Anfrage eine lokale Bestätigung.
+5. Mit **Disconnect** beendest du die Sitzung. Sie endet auch beim Schliessen des lokalen Fensters, beim Neuladen des Editors oder nach 30 Minuten ohne Anfrage. Die Website erhält die geprüfte Antwort und den Vorschlag. Schlüssel und Sitzungskennung bleiben lokal.
 
 #### Daten und Kosten
 

@@ -1,60 +1,120 @@
+import { normalizeRequest } from './prompt-language.js';
+
 const $ = id => document.getElementById(id);
 
-// Match complete short replies only. “No enemies” and “Yes, add a guard”
-// are independent requests, even if the assistant just asked a question.
-function replyType(text) {
-  const reply = text.toLowerCase().replace(/[.!]+$/, '').replace(/,?\s+/g, ' ');
-  if (/^(?:yes|yeah|yep|sure|ok(?:ay)?|absolutely|go ahead|do it|please do|sounds good)(?: please| do it| go ahead)?$/.test(reply) ||
-      /^(?:ja|gerne?|genau|klar|mach das|mach es|bitte mach das)(?: bitte| gerne?| mach das)?$/.test(reply))
+// A clarification can be answered with a decision, a choice or a few
+// details. Never treat a new instruction like “Yes, add a guard” as assent.
+function replyType(text, question) {
+  if (question === null || !text) return '';
+  const reply = normalizeRequest(text).replace(/,?\s+/g, ' ');
+  // An explicit reference can also follow an explanation or suggestion.
+  if (/^(?:do that|let['’]?s do that|that sounds good|what do you mean(?: by that)?|how does that work|tell me more(?: about (?:it|that))?)$/.test(reply) ||
+      /^(?:was meinst du damit|wie meinst du das|wie geht das|das klingt gut|klingt gut|erzähl mir mehr(?: darüber)?|mach das so)$/.test(reply)) return 'reference';
+  if (!question) return '';
+  if (/^(?:(?:no questions )?just (?:add|build|do) it|mach einfach|entscheide? einfach)$/.test(reply) ||
+      /^(?:(?:you|u) (?:can )?(?:decide|choose|pick)|(?:decide|choose|pick) for me|(?:it['’]?s )?up to (?:you|u)|your (?:call|choice))$/.test(reply) ||
+      /^(?:use your (?:best )?judg(?:e)?ment|surprise me|whatever (?:works|you think)|any (?:one|style)|either|doesn['’]?t matter)$/.test(reply) ||
+      /^(?:(?:ist )?(?:mir )?egal|du (?:entscheidest|wählst|waehlst|kannst entscheiden)|entscheide? (?:du|selbst)|wie du (?:willst|magst)|überrasch(?:e)? mich|such (?:du )?(?:es |dir (?:was|etwas) )?aus)$/.test(reply))
+    return 'delegate';
+  if (/^please do[.!]?$/i.test(text) || /^(?:yes|yeah|yep|sure|ok(?:ay)?|absolutely|go ahead|do it|sounds good)(?: do it| go ahead)?$/.test(reply) ||
+      /^(?:ja|gerne?|genau|klar|mach das|mach es)(?: gerne?| mach das)?$/.test(reply))
     return 'yes';
   if (/^(?:no|no thanks|no thank you|nein|nein danke|lieber nicht|both|beide|(?:the )?(?:first|second|third)(?: one| option)?|(?:die |das )?(?:erste|zweite|dritte)(?: option)?)$/.test(reply))
-    return 'other';
+    return 'choice';
+
+  // Style, count, location and material questions often get free-form
+  // fragments. Limit automatic inclusion to short answers to those questions.
+  if (text.length > 120 || /[?？\n]/.test(text)) return '';
+  if (/^(?:make (?:it|them)|with|instead of|mach(?:e)? (?:es|sie|ihn)|mit) /.test(reply)) return 'detail';
+  if (/^(?:undo|redo|rückgängig|wiederholen)$|^(?:no|nein|yes|ja) |\b(?:add|place|create|build|spawn|make|set|remove|delete|reset|replace|move|turn|change|füge?|fuege?|baue?|erstelle?|platziere?|mach(?:e)?|lösche?|entferne?|ändere?)\b/.test(reply)) return '';
+  if (/^(?:what|which|where|how (?:many|large|big|small|tall)|welche\w*|was für|wie (?:viele?|groß|gross|klein|hoch)|wo)(?:\s|[?？])|\b(?:or|oder)\b/i.test(question))
+    return 'detail';
+  return '';
 }
 
 export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, contextChanged }) {
   const menu = $('promptMenu'), feed = $('chatFeed'), history = $('chatHistory');
   const triggers = [$('ideaPlus'), $('promptPlus'), $('chatMode')];
-  let opener, previous = '', followQuestion = false, offered = '';
+  let opener, original = '', lastAnswer = '', question = null, exchanges = [], manual;
   const include = $('includeContext'), context = $('contextPreview');
   const note = document.createElement('span');
   note.id = 'contextNotice';
   note.setAttribute('role', 'status');
   context.before(note);
+  context.tabIndex = 0;
   include.setAttribute('aria-describedby', 'contextNotice contextPreview');
 
-  function request(text) {
-    return previous && include.checked ? previous + '\nCurrent request: ' + text : text;
+  function compose(text) {
+    if (!original || !include.checked) return { body: text, omitted: false };
+    // Keep the initial request and the latest question intact. Include as
+    // many whole clarification pairs as fit, most recent first.
+    const first = 'Previous request: ' + original;
+    let tail = (lastAnswer ? '\nAssistant: ' + lastAnswer : '') + '\nCurrent request: ' + text;
+    for (let i = exchanges.length - 1; i >= 0; --i) {
+      if (first.length + exchanges[i].length + tail.length > 400)
+        return { body: first + tail, omitted: true };
+      tail = exchanges[i] + tail;
+    }
+    return { body: first + tail, omitted: false };
   }
   function reviewContext(text) {
-    if (followQuestion) include.checked = !!replyType(text);
-    const body = include.checked ? request(text) : '';
+    const type = replyType(text, question);
+    // Keep an explicit opt-out on retries. Don't let a manually selected
+    // follow-up remain attached when the field is replaced by a fresh edit.
+    if (manual?.include && text !== manual.text) {
+      const typing = !question && text.startsWith(manual.text);
+      if (!type && !typing) manual = null;
+      else manual.text = text;
+    }
+    include.checked = manual?.include ?? !!type;
+    const { body, omitted } = include.checked ? compose(text) : { body: '' };
     const over = body.length > 400;
     const notice = over ? 'Over 400 characters. Shorten your reply or uncheck the box to send only your message.' :
-      body && followQuestion ? 'Replying to the last question. Uncheck to send only your message.' : '';
+      omitted ? 'Earlier replies omitted to fit 400 characters. Review the text below.' :
+      body && !manual ? 'Replying to OpenAI. Uncheck to start fresh.' : '';
     if (notice !== note.textContent) note.textContent = notice;
     note.hidden = !notice;
-    note.classList.toggle('warning', over);
+    note.classList.toggle('warning', over || !!omitted);
     if (body !== context.textContent) context.textContent = body;
     context.hidden = !body;
     return over;
   }
   function forgetSelection() {
-    include.checked = false;
+    manual = null;
     reviewContext('');
   }
   function remember(text, answer = '', applied = false) {
-    // Summaries can contain private scene labels, so never attach them.
-    previous = text ? 'Previous request: ' + text + (answer ? '\nAssistant: ' + answer : '') : '';
-    followQuestion = !applied && answer.trimEnd().endsWith('?');
-    offered = followQuestion && !/\b(?:or|oder)\b/i.test(answer) ? text : '';
+    // Only continue a clarification thread the user actually included.
+    // Never attach generated summaries, which may contain scene labels.
+    if (!applied && include.checked && replyType(text, question)) {
+      exchanges.push('\nAssistant: ' + lastAnswer + '\nReply: ' + text);
+      if (exchanges.length > 19) exchanges.shift();
+    } else {
+      original = text;
+      exchanges = [];
+    }
+    lastAnswer = answer;
+    // null means no active AI exchange. An empty string means a statement.
+    question = applied || !answer ? null : /[?？]\s*$/.test(answer) ?
+      answer.trim().split(/[.!?]\s+/).at(-1) : '';
     forgetSelection();
   }
   function affirmedRequest(text) {
-    return include.checked && replyType(text) === 'yes' ? offered : '';
+    if (!include.checked) return '';
+    const type = replyType(text, question);
+    // An alternative may deliberately omit one of the original objects.
+    // Keep it in context, but don't force the old list into the new preview.
+    if (/\b(?:only|just|without|fewer|omit|skip|nur|ohne|weglassen)\b/i.test(question)) return '';
+    const alternative = /\b(?:instead|rather than|stattdessen|statt|anstatt)\b/i.test(question);
+    const water = /\b(?:river|stream|brook|fluss|bach)\b/i.test(original) &&
+      /\b(?:water|wasser)\b/i.test(question);
+    if (alternative && !water) return '';
+    if (type === 'delegate') return original;
+    const multiple = /\b(?:or|oder)\b|^(?:what|which|where|how|was|welche\w*|wo|wie)\b/i.test(question);
+    return type === 'yes' && !multiple ? original : '';
   }
   include.onchange = () => {
-    // A manual decision wins until the next exchange, including on retries.
-    followQuestion = false;
+    manual = { include: include.checked, text: input.value.trim() };
     contextChanged();
   };
   const field = () => $('welcomeGuide').hidden ? input : firstIdea;
@@ -151,9 +211,12 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
     $('chatTools').hidden = empty && $('undoPrompt').hidden && $('redoPrompt').hidden;
     $('sendIdea').disabled = !firstIdea.value.trim();
   }
+  function forgetContext() {
+    remember('');
+  }
   function clear() {
     history.replaceChildren();
-    remember('');
+    forgetContext();
     $('contextOption').hidden = true;
     sync();
   }
@@ -179,7 +242,7 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
   }
   sync();
   return { close, clear, append, field, sync, resize,
-    get hasPrevious() { return !!previous; },
-    request, reviewContext, forgetSelection, affirmedRequest,
+    get hasPrevious() { return !!original; },
+    request: text => compose(text).body, reviewContext, forgetSelection, forgetContext, affirmedRequest,
   };
 }

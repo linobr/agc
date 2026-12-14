@@ -39,29 +39,44 @@ function validResult(plan, mode) {
   catch { return false; }
 }
 
-// Only the popup owns a session. The hosted tab retains a WindowProxy, never
-// a key or a token. Older versions of either side still use one request.
-let companion = null;
+// The key and server token stay in AGC Local. An optional, limited chat
+// grant uses a private MessagePort bound to this document. A WindowProxy
+// alone would survive navigation to a different project on the same origin.
+const quickLimit = 5;
+let companion = null, chatPort = null, remaining = 0;
+export const quickPreviewsLeft = () => companion && !companion.closed && chatPort ? remaining : 0;
+function clearGrant() {
+  chatPort?.close();
+  chatPort = null;
+  remaining = 0;
+}
 export function disconnectLocalPreview() {
+  clearGrant();
   const popup = companion;
   companion = null;
   if (popup && !popup.closed) popup.postMessage({ type: 'agc:disconnect' }, loopback);
 }
 
-export function requestLocalPreview(prompt, signal, mode) {
+export function requestLocalPreview(prompt, signal, mode, event) {
   if (!canLink || !validText(prompt) || signal.aborted || ![false, true, 'scenery', 'chat'].includes(mode))
     throw new Error(errors.cancelled);
   const id = crypto.randomUUID();
   const resume = companion && !companion.closed;
+  if (!resume) clearGrant();
+  const direct = mode === 'chat' && quickPreviewsLeft() > 0;
+  if (direct && !(event instanceof MouseEvent && event.type === 'click' && event.isTrusted &&
+      event.currentTarget === $('previewPrompt') && !event.currentTarget.disabled))
+    throw new Error('Click Preview with OpenAI to send this chat.');
   let popup = resume ? companion : null;
   try {
-    if (resume) popup.focus();
-    else popup = window.open(popupUrl, '_blank', 'popup,width=510,height=720');
+    if (resume && !direct) popup.focus();
+    if (!resume) popup = window.open(popupUrl, '_blank', 'popup,width=510,height=720');
   }
   catch { /* Some browsers throw instead of returning null when pop-ups are blocked. */ }
   if (!popup) throw new Error('Allow pop-ups for this site to confirm a preview in AGC Local.');
   return new Promise((resolve, reject) => {
     let sent = false, checking = false, supportsReuse = false, finished = false;
+    let offered = null;
     let timer = setTimeout(() => finish('unavailable'), 15000);
     const closed = setInterval(() => {
       if (popup.closed) finish(sent ? 'cancelled' : 'unavailable');
@@ -74,7 +89,7 @@ export function requestLocalPreview(prompt, signal, mode) {
       popup.postMessage({ type: 'agc:cancel', id }, loopback);
       timer = setTimeout(() => finish('cancelled'), cleanupMs);
     };
-    function finish(code, plan, keep = false) {
+    function finish(code, plan, keep = false, left = 0) {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
@@ -83,11 +98,19 @@ export function requestLocalPreview(prompt, signal, mode) {
       signal.removeEventListener('abort', cancel);
       if (keep && supportsReuse && !signal.aborted && !popup.closed) {
         companion = popup;
-        try { window.focus(); } catch { /* The popup also has a Back button. */ }
+        if (offered && left === quickLimit) {
+          clearGrant();
+          chatPort = offered;
+          offered = null;
+        }
+        remaining = chatPort && Number.isInteger(left) && left > 0 && left <= quickLimit ? left : 0;
+        if (!remaining) clearGrant();
+        if (!direct) try { window.focus(); } catch { /* The popup also has a Back button. */ }
       } else {
-        if (popup === companion) companion = null;
+        if (popup === companion) disconnectLocalPreview();
         popup.close();
       }
+      offered?.close();
       if (plan) resolve({ plan, source: 'OpenAI via AGC Local' });
       else if (mode === 'chat' && code === 'outdated') reject(new Error(chatUpdate));
       else if (mode === 'chat' && code === 'invalid') reject(new Error(chatHelp));
@@ -110,7 +133,9 @@ export function requestLocalPreview(prompt, signal, mode) {
           checking = true;
           clearTimeout(timer);
           timer = setTimeout(() => finish('outdated'), 5000);
-          popup.postMessage({ type: 'agc:' + mode + '-check', id }, loopback);
+          const channel = mode === 'chat' && supportsReuse && typeof MessageChannel === 'function' ? new MessageChannel() : null;
+          offered = channel?.port1;
+          popup.postMessage({ type: 'agc:' + mode + '-check', id }, loopback, channel ? [channel.port2] : []);
           return;
         }
         sent = true;
@@ -123,26 +148,34 @@ export function requestLocalPreview(prompt, signal, mode) {
         popup.postMessage({ type: 'agc:preview', id, prompt, ...option }, loopback);
       } else if (data.id === id) {
         if (signal.aborted) return finish('cancelled');
-        if (data.type === 'agc:error') finish(data.code, null, data.keep === true);
+        if (data.type === 'agc:error') finish(data.code, null, data.keep === true, data.remaining);
         if (data.type === 'agc:plan') {
-          if (validResult(data.plan, mode)) finish(null, data.plan, data.keep === true);
+          if (validResult(data.plan, mode)) finish(null, data.plan, data.keep === true, data.remaining);
           else finish('invalid');
         }
       }
     }
     window.addEventListener('message', receive);
     signal.addEventListener('abort', cancel, { once: true });
-    if (resume) popup.postMessage({ type: 'agc:resume', id }, loopback);
+    if (direct) {
+      sent = supportsReuse = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => finish('timeout'), requestMs + cleanupMs);
+      chatPort.postMessage({ type: 'agc:quick', id, prompt });
+    } else if (resume) popup.postMessage({ type: 'agc:resume', id }, loopback);
   });
 }
 
-// A reusable session stays inside this local window. Each prompt still needs
-// a trusted click on its own review, including after a cancellation or error.
+// Each regular preview needs its own local approval. A separate, explicit
+// approval can delegate five subsequent chat submissions to the linked page.
 export function confirmLocalPreview({ prepareImport, clear, showError, post, submit, revoke }) {
   const owner = window.opener;
   const dialog = $('aiDialog'), key = $('aiKey'), enable = $('aiEnable');
   const remember = $('aiRemember'), single = $('aiSingle'), review = $('aiReviewPrompt');
   const disconnect = $('aiDisconnect'), back = $('aiDone'), cancel = $('aiLater');
+  const quick = $('aiQuick');
+  let offer = null, granted = null, left = 0, idleDeadline = 0;
+  const used = new Set();
   const idleMs = 30 * 60 * 1000;
   let request = null, session = null, opening = null, ended = false, idle, reviewDeadline, timer;
   let resumedId = null;
@@ -170,7 +203,18 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
   }
   deadline();
 
+  function showQuickOption() {
+    const available = request?.mode === 'chat' && offer?.id === request.id &&
+      (session || (!remember.parentElement.hidden && remember.checked)) && !request.sent && !left;
+    quick.checked = false;
+    $('aiQuickOption').hidden = $('aiQuickNote').hidden = !available;
+  }
+  remember.onchange = showQuickOption;
   function resetReview() {
+    offer?.port.close();
+    offer = null;
+    quick.checked = false;
+    $('aiQuickOption').hidden = $('aiQuickNote').hidden = true;
     clearTimeout(timer);
     clear();
     review.textContent = '';
@@ -183,11 +227,15 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     if (!id || !owner || owner.closed) return;
     const message = plan ? { type: 'agc:plan', id, plan } : { type: 'agc:error', id, code };
     if (keep) message.keep = true;
+    if (keep && left) message.remaining = left;
     owner.postMessage(message, site);
   }
   async function end(code, plan) {
     if (ended) return;
     ended = true;
+    granted?.close();
+    granted = null;
+    left = 0;
     clearTimeout(idle);
     clearInterval(closed);
     window.removeEventListener('message', receive);
@@ -207,12 +255,14 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       return end(code, plan);
     resetReview();
     $('aiTitle').textContent = 'Ready for your next prompt';
-    $('aiPrivacy').textContent = 'Keep this window open. Return to the editor to write your next prompt. Each paid request needs your confirmation here.';
+    $('aiPrivacy').textContent = left
+      ? 'Keep this window open. Chat previews left without another local confirmation: ' + left + '. Each can use API credits.'
+      : 'Keep this window open. Return to the editor to write your next prompt. Confirm the next request here.';
     $('aiUsage').textContent = 'Disconnect here or in the editor. Your key expires after 30 minutes of inactivity.';
     $('aiUsage').hidden = disconnect.hidden = back.hidden = false;
     cancel.hidden = true;
     reply(current.id, code, plan, true);
-    try { owner.focus(); } catch { /* Browser focus preferences apply. */ }
+    if (!current.direct) try { owner.focus(); } catch { /* Browser focus preferences apply. */ }
   }
   function cancelReview() {
     if (request && !request.sent && session) finish(request, 'cancelled');
@@ -223,7 +273,7 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
   cancel.onclick = cancelReview;
   dialog.oncancel = event => { event.preventDefault(); cancelReview(); };
 
-  async function receive({ origin, source, data }) {
+  async function receive({ origin, source, data, ports }) {
     if (origin !== site || !owner || source !== owner || ended || !data) return;
     if (data.type === 'agc:disconnect') return end('cancelled');
     if (request && data.type === 'agc:cancel' && data.id === request.id) return end('cancelled');
@@ -235,6 +285,8 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     }
     if (session && resumedId !== data.id) return;
     if (data.type === 'agc:chat-check' || data.type === 'agc:scenery-check') {
+      offer?.port.close();
+      offer = data.type === 'agc:chat-check' && ports?.length === 1 ? { id: data.id, port: ports[0] } : null;
       owner.postMessage({ type: data.type.replace('-check', '-ready'), id: data.id }, site);
       return;
     }
@@ -257,6 +309,7 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     back.hidden = true;
     enable.textContent = 'Confirm and preview with OpenAI';
     if (session) {
+      showQuickOption();
       $('aiUsage').textContent = 'Your key is active in this window. Confirm only this request.';
       enable.hidden = enable.disabled = false;
       // A repeated Enter press must not authorize a newly arrived prompt.
@@ -266,14 +319,38 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     single.parentElement.hidden = allowed;
     remember.parentElement.hidden = !allowed;
     $('aiNote').textContent = allowed ?
-      'Optional. Keep this window open to reuse your key. Confirm each request. Disconnect or wait 30 minutes without a request to clear it.' :
+      'Keep this window open to reuse your key. Disconnect or wait 30 minutes without a request to clear it.' :
       'Your key stays in AGC Local for this request. Reload the updated web editor to enable key reuse.';
     await prepareImport();
     single.disabled = true;
     if (!ended && current === request && key.disabled) end('unavailable');
   }
 
-  enable.onclick = async event => {
+  function grant(port) {
+    granted = port;
+    left = quickLimit;
+    used.clear();
+    port.onmessage = ({ data }) => {
+      if (ended || granted !== port || !left || !session || request || resumedId ||
+          data?.type !== 'agc:quick' || typeof data.id !== 'string' || data.id.length !== 36 ||
+          used.has(data.id) || !validText(data.prompt)) return;
+      if (!owner || owner.closed || Date.now() >= idleDeadline) return end('expired');
+      // A failed or cancelled request may have been billed. Spend the slot
+      // before dispatch, never on receipt of a successful response.
+      used.add(data.id);
+      if (!--left) {
+        port.close();
+        granted = null;
+      }
+      const current = request = { id: data.id, prompt: data.prompt, mode: 'chat',
+        direct: true, reuse: true, controller: new AbortController() };
+      $('aiTitle').textContent = 'Requesting chat preview…';
+      $('aiPrivacy').textContent = 'Sent from the linked editor. This request may use API credits.';
+      $('aiUsage').hidden = true;
+      void send(current);
+    };
+  }
+  enable.onclick = event => {
     const current = request;
     if (!event.isTrusted || !current || current.sent || ended || (!session && key.disabled)) return;
     if (Date.now() >= reviewDeadline) return expireReview();
@@ -282,7 +359,17 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       key.select();
       return;
     }
+    if (session && Date.now() >= idleDeadline) return end('expired');
+    if (!$('aiQuickOption').hidden && quick.checked && current.mode === 'chat' &&
+        offer?.id === current.id && (session || remember.checked)) {
+      grant(offer.port);
+      offer = null;
+    }
+    void send(current);
+  };
+  async function send(current) {
     current.sent = true;
+    $('aiQuickOption').hidden = $('aiQuickNote').hidden = true;
     clearTimeout(timer);
     timer = setTimeout(() => end('timeout'), requestMs);
     if (!session) {
@@ -307,6 +394,7 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       if (owner.closed) return end('cancelled');
       if (!session) return end('unavailable');
       clearTimeout(idle);
+      idleDeadline = Date.now() + idleMs;
       idle = setTimeout(() => end('expired'), idleMs);
       const response = await submit(session, current.prompt, current.controller.signal, current.mode);
       if (ended) return;
@@ -320,7 +408,7 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       if (validResult(plan, current.mode)) finish(current, null, plan);
       else finish(current, 'invalid');
     } catch { finish(current, 'failed'); }
-  };
+  }
   window.addEventListener('message', receive);
   owner?.postMessage({ type: 'agc:ready', supportsReuse: true }, site);
 }

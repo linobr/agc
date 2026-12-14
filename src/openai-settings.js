@@ -1,5 +1,5 @@
 import { missionHelp, sceneryHelp, unsupported, validKey, validSceneryPlan, validChatPlan, chatHelp } from './prompt-plan.mjs';
-import { canLink, inPopup, requestLocalPreview, confirmLocalPreview, disconnectLocalPreview, sceneryUpdate, chatUpdate } from './local-preview.js';
+import { canLink, inPopup, quickPreviewsLeft, requestLocalPreview, confirmLocalPreview, disconnectLocalPreview, sceneryUpdate, chatUpdate } from './local-preview.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/openai';
@@ -34,7 +34,8 @@ export function initOpenAiSettings(onChange) {
   const timeoutMessage = () => linked ? 'AGC Local timed out. Open a new preview and confirm it in the local window.'
     : retry('OpenAI timed out.', 'Try a shorter prompt.');
   function usage() {
-    if (linked) return 'Confirm each OpenAI request in AGC Local. Your key stays off this site.';
+    if (linked && quickPreviewsLeft()) return 'Chat previews left in this tab: ' + quickPreviewsLeft() + ' · Uses API credits. Other previews need local confirmation.';
+    if (linked) return 'Confirm in AGC Local. For fewer prompts, enable up to 5 chat previews there.';
     if (limited()) return 'One-request limit reached. Use local previews or reconnect in AI settings.';
     if (single) return 'One OpenAI request available in this session.';
     return 'OpenAI requests in this session · ' + attempts;
@@ -240,9 +241,9 @@ export function initOpenAiSettings(onChange) {
   if (inPopup) confirmLocalPreview({ prepareImport, clear, showError, post, submit, revoke });
   else window.addEventListener('pagehide', disconnect);
 
-  async function plan(prompt, signal, mode = false) {
+  async function plan(prompt, signal, mode = false, event) {
     if (![false, true, 'scenery', 'chat'].includes(mode)) throw new Error(unsupported);
-    if (linked) return requestLocalPreview(prompt, signal, mode);
+    if (linked) return requestLocalPreview(prompt, signal, mode, event);
     const id = token;
     if (!id || limited()) throw new Error('Reconnect in AI settings to send another request.');
     attempts++;
@@ -306,6 +307,7 @@ export function initOpenAiSettings(onChange) {
   return {
     get active() { return !!token || linked; },
     get linked() { return linked; },
+    get quickChat() { return linked && quickPreviewsLeft() > 0; },
     get limited() { return !!token && limited(); },
     usage, plan, timeoutMessage,
   };

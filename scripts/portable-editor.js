@@ -29,9 +29,9 @@ Press Enter for a local preview or Shift+Enter for a new line. Review each
 change before applying or discarding it. You can collapse the chat and
 reopen it with AI Prompt. Recent messages stay in memory for this scene.
 Choose + then AI chat to ask questions or combine changes. Preview with
-OpenAI can use API credits. For short answers such as "yes" after a question,
+OpenAI can use API credits. For replies such as "you decide" after a question,
 Include previous exchange is checked automatically. Review what will be sent
-or uncheck it to send just the current message.
+or uncheck it to send just the current message. A new command starts fresh.
 Your scan and the rest of the conversation stay on this device.
 
 For a free preview try "Add a lighthouse and make the floor launch me up".
@@ -71,8 +71,11 @@ window. Choose Preview with OpenAI explicitly to request a preview that can
 use API credits. Keep key files outside this folder.
 If you are editing on linobr.github.io/agc/ and this launch shows port
 41683, choose AI setup > Use AGC Local for this tab on the website. Check the
-prompt and confirm each preview in the local window. For multiple requests,
-check Keep key for this tab before confirming and leave the window open.
+prompt and check Keep key for this tab to reuse the key. Leave the window open.
+In AI chat you can also check Send the next 5 chats from the editor. Only
+allow this for a tab you trust. After confirming once locally, up to five more
+clicks on Preview with OpenAI can spend credits without a local prompt.
+Failed attempts count. After five, confirm locally again.
 Use Disconnect to finish. Reuse expires after 30 minutes of inactivity.
 On another port, work directly in the local editor.
 `;

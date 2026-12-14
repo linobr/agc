@@ -96,7 +96,7 @@ Connect OpenAI using the [current AGC Local package](#connect-your-own-openai-ke
 
 AGC checks up to four supported actions plus scenery together before **Apply changes**. AI chat cannot run arbitrary code or replace an existing game. Use **Edit game** to review a replacement.
 
-When you reply “yes”, “ja” or “the first one” to a question, **Include previous exchange** is checked automatically. Review the displayed text or uncheck it to send just your reply. Other messages start without that context. You can include the last exchange manually. The combined text must fit within 400 characters. **Clear chat** removes the context. History stays in memory for this scene.
+Answer a clarification with “u decide”, “you choose”, “the first one” or a short design detail. **Include previous exchange** shows the original request and the question. Uncheck it to send just your reply. Follow-up details are included as space allows. If the 400-character limit leaves out intermediate replies, the editor tells you. A fresh instruction such as “Add a small house” starts a new request. **Clear chat** removes the history held in memory for this scene.
 
 ![Pine Island with a treasure hunt applied and the next prompt in the sidebar](docs/assets/agc-prompt-en.png)
 
@@ -121,7 +121,9 @@ The library includes 24 [Grab3D CC0 models](https://grab3d.com/license/). The ed
 
 Choose **Try example** and type “Add two trees and a bench” in the chat. Browse 16 free presets under **+ → Objects → All object presets**. If OpenAI is connected, choose **Preview locally** for a free preview. Check the placement and select **Apply changes**.
 
-Try “Add a house and a river with trees” in **Edit game** for a free preview. The river is a short blue strip on walkable ground. It leaves the scan intact and has no current or swimming physics. Check the sizes and placement before applying.
+Try “Add a house, a river, trees and a bridge” in **Edit game** for a free preview. You can also choose **Preview locally** in AI chat for a fully recognized design. If OpenAI proposes the wrong objects or size for such a request, AGC can discard that proposal and show a labelled local draft without a second request. Review the object list and sizes before applying.
+
+The short river and wooden bridge are separate decorations on supported ground. Placement does not guarantee that the bridge spans the water. They add no walking surface, current, swimming or terrain changes. Select **Bridge** or **River** in the scene to move it. “Make the bridge red” edits a placed bridge. “Near the bridge” refers to a detected landmark. Use a numbered reference such as “near Bridge 6” for a particular placed object.
 
 For a custom design, choose **+ → Objects → Windmill · AI** or type “Build a small lighthouse with a red roof”. Choose **Preview with OpenAI** to request a design made from simple 3D shapes. This can use API credits even if you discard the result. If prompted to update, quit AGC Local, download the current package and start that copy.
 
@@ -283,8 +285,9 @@ In **Edit game** or **Objects**, the same two library models can be previewed lo
 
 1. Start the latest [AGC Local](https://linobr.github.io/agc/agc-local.zip). If it shows `http://127.0.0.1:41683/agc/`, choose **AI setup → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). If the port differs or your browser blocks pop-ups, use AGC Local directly.
 2. Choose **+ → AI chat**, enter a prompt and click **Preview with OpenAI**. In the local window, check the address and prompt. Enter or import your key there.
-3. For a conversation, check **Keep key for this tab** before confirming the first request. Leave the local window open. Each follow-up still requires a separate confirmation. Without the check, the key expires after one request.
-4. Choose **Disconnect** to end the session. Closing the local window, reloading the editor or 30 minutes without a request also ends reuse. The hosted editor receives the validated reply and proposal. The key and session token stay off the website.
+3. For a conversation, check **Keep key for this tab** in the local window and leave it open. Without this choice the key expires after one request.
+4. In AI chat, optionally check **Send the next 5 chats from the editor** before confirming locally. Enable this only for a tab you trust. After this first confirmation, click **Preview with OpenAI** in the editor for each additional chat request. These clicks may spend credits without another local prompt. Failed attempts count too. After five requests, confirm locally again. Other modes always require local confirmation.
+5. Choose **Disconnect** to end the session. Closing the local window, reloading the editor or 30 minutes without a request also ends reuse. The hosted editor receives the validated reply and proposal. The key and session token stay off the website.
 
 #### Costs and limits
 
@@ -417,7 +420,7 @@ The preview normally runs at [127.0.0.1:4173/agc/](http://127.0.0.1:4173/agc/). 
 | `src/launchpad.js`, `src/prop-actions.js` | Scanned jump spots and gameplay attached to models |
 | `src/inspector.js` | AI Prompt, advanced tools and keyboard focus |
 | `scripts/mac/`, `scripts/build-mac.mjs` | Universal Mac launcher, embedded Node.js and release verification |
-| `src/local-preview.js` | One-request confirmation between the hosted editor and AGC Local |
+| `src/local-preview.js` | Local confirmation and optional limited chat access for the hosted tab |
 | `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optional on-device model on macOS |
 | `src/openai-settings.js`, `scripts/openai-prompt.mjs` | Optional OpenAI sessions on localhost |
 | `scripts/portable-editor.js`, `scripts/portable-server.mjs` | Packaged local editor |

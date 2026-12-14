@@ -246,11 +246,18 @@
 }
 #tryChat, #contextOption { margin: 6px auto 0; font-size: 12px; }
 #contextOption label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+#contextOption:has(:checked) label { color: #15553e; font-weight: 600; }
+#includeContext { accent-color: #126747; }
 #contextNotice { display: block; color: #196c4f; margin-top: 3px; line-height: 1.4; }
 #contextNotice.warning { color: #93490f; }
 #contextPreview {
   margin: 6px 0 0; padding: 7px 9px; border-radius: 8px; background: #eef5f0;
-  white-space: pre-wrap; text-align: left; overflow-wrap: anywhere; max-height: 9em; overflow: auto;
+  white-space: pre-wrap; text-align: left; overflow-wrap: anywhere;
+  font-size: 12px; line-height: 1.45; max-height: 6em; overflow: auto;
+  scrollbar-width: thin; overscroll-behavior: contain;
+}
+#contextPreview:focus {
+  outline: 2px solid #28825d; outline-offset: 1px; max-height: 12em;
 }
 
 /* Keep the photographic previews inside the picker until a model is requested. */

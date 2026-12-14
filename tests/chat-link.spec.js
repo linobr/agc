@@ -11,17 +11,26 @@ const dialog = read('index.html').match(/<dialog id="aiDialog"[\s\S]+?<\/dialog>
 const fixture = `<!doctype html><button id="aiSettings"><span id="aiSettingsLabel"></span></button>
   <div id="aiWelcome"><button id="aiSkip"></button></div><button id="aiSetup"></button>
   <button id="promptMode"></button><div id="promptUsage"></div>
-  <input id="brief" value="${prompt}"><button id="run">Chat</button><output></output>
+  <input id="brief" value="${prompt}"><button id="previewPrompt">Chat</button><output></output>
   ${dialog}<script type="module">
     import { initOpenAiSettings } from './src/openai-settings.js';
     window.messages = [];
-    window.onmessage = event => messages.push(event.data);
+    window.channelMessages = [];
+    const send = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (...args) {
+      channelMessages.push(args[0]);
+      return send.apply(this, args);
+    };
+    window.onmessage = event => {
+      messages.push(event.data);
+      window.peer = event.source;
+    };
     const ai = initOpenAiSettings(() => {});
-    document.querySelector('#run').onclick = async () => {
+    document.querySelector('#previewPrompt').onclick = async event => {
       const out = document.querySelector('output');
       out.textContent = 'Waiting';
       const text = document.querySelector('#brief').value;
-      try { out.textContent = JSON.stringify((await ai.plan(text, new AbortController().signal, 'chat')).plan); }
+      try { out.textContent = JSON.stringify((await ai.plan(text, new AbortController().signal, 'chat', event)).plan); }
       catch (e) { out.textContent = e.message; }
     };
   </script>`;
@@ -56,7 +65,7 @@ async function openChat(page) {
   await page.click('#aiSettings');
   await page.click('#aiLink');
   const opening = page.waitForEvent('popup');
-  await page.click('#run');
+  await page.click('#previewPrompt');
   return opening;
 }
 
@@ -76,6 +85,7 @@ test('linked chat checks compatibility before sharing text and confirms one requ
   expect(await page.evaluate(() => window.messages)).toContainEqual({ type: 'agc:chat-ready', id });
   await expect(popup.locator('#aiRemember')).toBeVisible();
   await expect(popup.locator('#aiRemember')).not.toBeChecked();
+  await expect(popup.locator('#aiQuick')).toBeHidden();
   await expect(popup.locator('#aiSingle')).toBeChecked();
   await expect(popup.locator('#aiSingle')).toBeDisabled();
   await popup.fill('#aiKey', key);
@@ -132,9 +142,12 @@ test('an older chat backend disconnects without retrying as an ordinary edit', a
 
 const firstRequest = [{ key }, { token, prompt, chat: true }];
 
-async function remember(page) {
+async function remember(page, quick = false) {
   const popup = await openChat(page);
   await popup.check('#aiRemember');
+  await expect(popup.locator('#aiQuick')).toBeVisible();
+  await expect(popup.locator('#aiQuick')).not.toBeChecked();
+  if (quick) await popup.check('#aiQuick');
   await popup.fill('#aiKey', key);
   await popup.click('#aiEnable');
   return popup;
@@ -150,11 +163,19 @@ async function ready(page, popup) {
 
 async function reviewAgain(page, popup, text) {
   await page.fill('#brief', text);
-  await page.click('#run');
+  await page.click('#previewPrompt');
   await expect(popup.locator('#aiReviewPrompt')).toHaveText(text);
   await expect(popup.locator('#aiEnable')).toBeEnabled();
   await expect(popup.locator('#aiKey')).toBeHidden();
   await expect(page.locator('output')).toHaveText('Waiting');
+}
+
+async function expectNoSecrets(page, popup) {
+  for (const tab of [page, popup]) {
+    const state = await tab.evaluate(() => JSON.stringify([window.messages, window.channelMessages, localStorage, sessionStorage,
+      location.href, window.name, document.body.innerHTML]));
+    for (const secret of [key, token]) expect(state).not.toContain(secret);
+  }
 }
 
 test('an opted-in key survives cancellation, requires fresh local consent and disconnects with the web editor', async ({ context, page }) => {
@@ -178,41 +199,160 @@ test('an opted-in key survives cancellation, requires fresh local consent and di
   await ready(page, popup);
   const both = [...firstRequest, { token, prompt: next, chat: true }];
   expect(posts).toEqual(both);
-  for (const tab of [page, popup]) {
-    const state = await tab.evaluate(() => JSON.stringify([window.messages, localStorage, sessionStorage,
-      location.href, window.name, document.body.innerHTML]));
-    for (const secret of [key, token]) expect(state).not.toContain(secret);
-  }
+  await expectNoSecrets(page, popup);
   await page.click('#aiSettings');
   await page.click('#aiDisconnect');
   await expect.poll(() => posts).toEqual([...both, { token, disconnect: true }]);
   await expect.poll(() => popup.isClosed()).toBe(true);
 });
 
-for (const action of ['Closing', 'Disconnecting']) {
-  test(action + ' the local window removes consent for the next preview', async ({ context, page }) => {
-    const posts = await setup(context);
-    const popup = await remember(page);
+test('quick chat grants five additional clicks in one tab and then requires fresh local approval', async ({ context, page }) => {
+  const posts = await setup(context);
+  const popup = await remember(page, true);
+  await ready(page, popup);
+  const expected = [...firstRequest];
+  expect(posts).toEqual(expected);
+
+  for (const text of ['Add a house and a bridge', 'u decide', 'Try red', 'Make it taller', 'A tree too']) {
+    await page.fill('#brief', text);
+    await page.click('#previewPrompt');
     await ready(page, popup);
-    if (action === 'Closing') {
-      // Browser teardown can detach Playwright routes before the pagehide keepalive reaches them.
-      await popup.evaluate(() => window.close());
-    } else {
-      await popup.click('#aiDisconnect');
-      await expect.poll(() => posts).toEqual([...firstRequest, { token, disconnect: true }]);
-    }
+    expected.push({ token, prompt: text, chat: true });
+    expect(posts).toEqual(expected);
+  }
+  expect(context.pages()).toHaveLength(2);
+  await expectNoSecrets(page, popup);
+
+  await reviewAgain(page, popup, 'Add a small house');
+  await expect(popup.locator('#aiQuick')).toBeVisible();
+  await expect(popup.locator('#aiQuick')).not.toBeChecked();
+  expect(posts).toEqual(expected);
+  await popup.click('#aiEnable');
+  await ready(page, popup);
+  expected.push({ token, prompt: 'Add a small house', chat: true });
+  // Confirming just one more preview does not replenish the allowance.
+  await reviewAgain(page, popup, 'Try a small tree');
+  expect(posts).toEqual(expected);
+  await popup.click('#aiLater');
+  await expect(page.locator('output')).toContainText('cancelled');
+});
+
+test('a failed quick preview counts once and is never retried without a click', async ({ context, page }) => {
+  await page.clock.install();
+  const response = { json: { plan } };
+  const posts = await setup(context, response);
+  const popup = await remember(page, true);
+  await ready(page, popup);
+  const left = () => page.evaluate(async () => (await import('./src/local-preview.js')).quickPreviewsLeft());
+  expect(await left()).toBe(5);
+
+  Object.assign(response, { status: 429, json: { error: 'busy' } });
+  const text = 'Choose a bridge for me';
+  await page.fill('#brief', text);
+  await page.click('#previewPrompt');
+  await expect(page.locator('output')).toContainText('busy');
+  await page.clock.fastForward(61000);
+  const once = [...firstRequest, { token, prompt: text, chat: true }];
+  expect(posts).toEqual(once);
+  expect(await left()).toBe(4);
+
+  Object.assign(response, { status: 200, json: { plan } });
+  await page.click('#previewPrompt');
+  await ready(page, popup);
+  expect(posts).toEqual([...once, { token, prompt: text, chat: true }]);
+  expect(await left()).toBe(3);
+});
+
+test('quick chat stays in its linked tab and disconnecting there revokes the session', async ({ context, page }) => {
+  const posts = await setup(context);
+  const popup = await remember(page, true);
+  await ready(page, popup);
+  const secondTab = await context.newPage();
+  const secondPopup = await openChat(secondTab);
+  await expect(secondPopup.locator('#aiKey')).toBeEnabled();
+  await expect(secondPopup.locator('#aiKey')).toHaveValue('');
+  await expect(secondPopup.locator('#aiRemember')).not.toBeChecked();
+  await secondPopup.click('#aiLater');
+  await expect(secondTab.locator('output')).toContainText('cancelled');
+  expect(posts).toEqual(firstRequest);
+  await page.click('#aiSettings');
+  await page.click('#aiDisconnect');
+  await expect.poll(() => posts).toEqual([...firstRequest, { token, disconnect: true }]);
+  await expect.poll(() => popup.isClosed()).toBe(true);
+});
+
+test('quick chat cannot be triggered by a window message or a synthetic click', async ({ context, page }) => {
+  const posts = await setup(context);
+  const popup = await remember(page, true);
+  await ready(page, popup);
+  const text = 'Add a house';
+  // A normal postMessage from the right tab and origin still lacks the private channel.
+  await page.evaluate(({ local, text }) => {
+    window.peer.postMessage({ type: 'agc:quick', id: crypto.randomUUID(), prompt: text, chat: true }, local);
+  }, { local, text });
+  await expect.poll(() => popup.evaluate(() => window.messages.at(-1).type)).toBe('agc:quick');
+  await page.fill('#brief', text);
+  await page.evaluate(() => document.querySelector('#previewPrompt').click());
+  await expect(page.locator('output')).toContainText('Click Preview with OpenAI');
+  await expect(popup.locator('#aiReviewPrompt')).toBeHidden();
+  expect(await page.evaluate(() => window.channelMessages)).toEqual([]);
+  expect(posts).toEqual(firstRequest);
+  await expectNoSecrets(page, popup);
+});
+
+test('quick chat also requires a real click in the local window for the initial request', async ({ context, page }) => {
+  const posts = await setup(context);
+  const popup = await openChat(page);
+  await popup.check('#aiRemember');
+  await popup.check('#aiQuick');
+  await popup.fill('#aiKey', key);
+  await popup.evaluate(() => document.querySelector('#aiEnable').click());
+  await expect(popup.locator('#aiEnable')).toBeEnabled();
+  await popup.click('#aiLater');
+  await expect(page.locator('output')).toContainText('cancelled');
+  expect(posts).toEqual([]);
+});
+
+for (const quick of [false, true]) test.describe(quick ? 'quick chat' : 'manual approval', () => {
+  for (const action of ['Closing', 'Disconnecting']) {
+    test(action + ' the local window removes consent for the next preview', async ({ context, page }) => {
+      const posts = await setup(context);
+      const popup = await remember(page, quick);
+      await ready(page, popup);
+      if (action === 'Closing') {
+        // Browser teardown can detach Playwright routes before the pagehide keepalive reaches them.
+        await popup.evaluate(() => window.close());
+      } else {
+        await popup.click('#aiDisconnect');
+        await expect.poll(() => posts).toEqual([...firstRequest, { token, disconnect: true }]);
+      }
+      await expect.poll(() => popup.isClosed()).toBe(true);
+      const opening = page.waitForEvent('popup');
+      await page.click('#previewPrompt');
+      const fresh = await opening;
+      await expect(fresh.locator('#aiRemember')).not.toBeChecked();
+      await expect(fresh.locator('#aiQuick')).toBeHidden();
+      await expect(fresh.locator('#aiKey')).toBeEnabled();
+      await expect(fresh.locator('#aiKey')).toHaveValue('');
+      await fresh.click('#aiLater');
+      await expect(page.locator('output')).toContainText('cancelled');
+      expect(posts.filter(body => !body.disconnect)).toEqual(firstRequest);
+    });
+  }
+
+  test('thirty idle minutes revoke the session without another provider request', async ({ context, page }) => {
+    await page.clock.install();
+    const posts = await setup(context);
+    const popup = await remember(page, quick);
+    await ready(page, popup);
+    await page.clock.fastForward(29 * 60 * 1000);
+    expect(posts).toEqual(firstRequest);
+    expect(popup.isClosed()).toBe(false);
+    await page.clock.fastForward(61 * 1000);
+    await expect.poll(() => posts).toEqual([...firstRequest, { token, disconnect: true }]);
     await expect.poll(() => popup.isClosed()).toBe(true);
-    const opening = page.waitForEvent('popup');
-    await page.click('#run');
-    const fresh = await opening;
-    await expect(fresh.locator('#aiRemember')).not.toBeChecked();
-    await expect(fresh.locator('#aiKey')).toBeEnabled();
-    await expect(fresh.locator('#aiKey')).toHaveValue('');
-    await fresh.click('#aiLater');
-    await expect(page.locator('output')).toContainText('cancelled');
-    expect(posts.filter(body => !body.disconnect)).toEqual(firstRequest);
   });
-}
+});
 
 test('a rejected key is forgotten and the linked chat never automatically retries', async ({ context, page }) => {
   const posts = await setup(context, { status: 401, json: { error: 'key' } });
@@ -239,6 +379,7 @@ test('a legacy hosted editor cannot silently opt into a reusable session', async
   await expect(popup.locator('#aiReviewPrompt')).toHaveText(prompt);
   await expect(popup.locator('#aiKey')).toBeEnabled();
   await expect(popup.locator('#aiRemember')).toBeHidden();
+  await expect(popup.locator('#aiQuick')).toBeHidden();
   await popup.fill('#aiKey', key);
   await popup.click('#aiEnable');
   await expect.poll(() => posts).toEqual(confirmed);
@@ -278,17 +419,4 @@ test('an expired follow-up review sends nothing and keeps the opted-in session u
   await popup.click('#aiEnable');
   await ready(page, popup);
   expect(posts).toEqual([...firstRequest, { token, prompt: 'Add a house', chat: true }]);
-});
-
-test('thirty idle minutes revoke a reusable local session without another provider request', async ({ context, page }) => {
-  await page.clock.install();
-  const posts = await setup(context);
-  const popup = await remember(page);
-  await ready(page, popup);
-  await page.clock.fastForward(29 * 60 * 1000);
-  expect(posts).toEqual(firstRequest);
-  expect(popup.isClosed()).toBe(false);
-  await page.clock.fastForward(61 * 1000);
-  await expect.poll(() => posts).toEqual([...firstRequest, { token, disconnect: true }]);
-  await expect.poll(() => popup.isClosed()).toBe(true);
 });

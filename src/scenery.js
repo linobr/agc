@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { resolveScenery } from './scenery-reference.js';
 import { makeAsset } from './asset-loader.js';
+import { isBridgeDesign } from './bridge.js';
+import { isRiverDesign } from './river.js';
 import { placementParts, routeGap, scenerySize, sceneryHitsObject, sceneryHitsRoute, sceneryHitsScenery } from './scenery-clearance.js';
 export { scenerySize, sceneryHitsObject, sceneryHitsRoute, sceneryHitsScenery };
 
@@ -330,6 +332,11 @@ function layout(groups, { walk, definitions = [], scenery = [], route }, neighbo
       }
     }
     candidates.sort((a,b) => a.score-b.score);
+    // Long narrow designs can follow the bank even when they cannot face
+    // the player. Try a bounded set of angles with the same support checks.
+    let turns = [0];
+    if (isBridgeDesign(parts) || isRiverDesign(parts)) turns = [0,Math.PI/4,-Math.PI/4,Math.PI/2];
+    else if ((bases[kind] || kind === 'asset') && radius > 1) turns = [0,Math.PI/6,-Math.PI/6];
     let placed = 0;
     for (const { x,z } of candidates) {
       if (budget.probes<=0 || budget.contacts<=0 || budget.cells<=0) break;
@@ -345,9 +352,6 @@ function layout(groups, { walk, definitions = [], scenery = [], route }, neighbo
       if (sceneryHitsObject(item,startGoal) || sceneryHitsRoute(item,path) ||
           visible.some(o => sceneryHitsObject(item,o)) ||
           taken.some(o => sceneryHitsScenery(item,o,.23))) continue;
-      // Wide rectangular bases can straddle the shore when facing the
-      // player directly. Try a slight turn before rejecting a good site.
-      const turns = (bases[kind] || kind === 'asset') && radius > 1 ? [0,Math.PI/6,-Math.PI/6] : [0];
       if (!turns.some(turn => {
         item.yaw = yaw+turn;
         return scenerySupported(item,walk,budget);
@@ -367,6 +371,15 @@ export function placeScenery(groups, state, relative) {
     throw new Error('Choose one location for these objects. You can add more in a second preview.');
   const first = layout(groups, state, neighbour);
   if (first) return first;
+  // On dense scans the probe budget can run out before reaching enough
+  // flat ground for a house. Try each flank without changing its size.
+  if (!neighbour && groups.length === 1 && groups[0].kind === 'house' &&
+      groups[0].placement === 'auto' && groups[0].count === 1) {
+    for (const placement of ['left', 'right']) {
+      const retry = layout([{ ...groups[0], placement }], state);
+      if (retry) return retry;
+    }
+  }
   // One alternate pass reserves space for larger objects. Restore the
   // designer's original order for selection, undo and subsequent edits.
   if (groups.length > 1) {

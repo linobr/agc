@@ -1,6 +1,7 @@
 import { normalizeRequest, normalizeGameRequest } from './prompt-language.js';
 import { presetNames as names, foldScenery as fold } from './scenery-reference.js';
 import { ASSETS } from './asset-catalog.mjs';
+import { bridgeCount, bridgeParts } from './bridge.js';
 import { riverCount, riverParts } from './river.js';
 import { hasPickupCondition } from './pickup-rule.js';
 import { containsKey, sceneryColors, sceneryHelp, validSceneryPlan } from './prompt-plan.mjs';
@@ -78,6 +79,17 @@ function placement(text) {
     : /^(goal|finish|ziel)/.test(near[1]) ? 'goal' : 'spawn' };
 }
 
+// Accept missing commas in lists like “a house a tree and a bridge”
+// only between recognisable objects. Keep custom briefs and details intact.
+function implicitList(text, catalog) {
+  if (detailStart.test(text)) return [text];
+  const items = text.split(/ (?=(?:a|an|one|another|ein|eine|einen|[1-8]) )/);
+  return items.every(item => {
+    const noun = item.split(' ').at(-1);
+    return names.has(noun) || riverCount(noun) || bridgeCount(noun) || catalog && standaloneModel(item);
+  }) ? items : [text];
+}
+
 // A list introduced by "with" stays inside the same design. Separate
 // objects start with an explicit action, a plus sign or a recognizable
 // standalone preset. This works for new details without a parts dictionary.
@@ -85,13 +97,14 @@ function splitObjects(list, catalog) {
   const groups = [];
   for (const segment of list.split(/ plus |\s*\+\s*/)) {
     let previous;
-    for (const piece of segment.split(/\s*,\s*(?:(?:and|und) )?| (?:and|und) /)) {
+    const pieces = segment.split(/\s*,\s*(?:(?:and|und) )?| (?:and|und) /);
+    for (const piece of pieces.flatMap(item => implicitList(item, catalog))) {
       const another = groups.length > 0 && add.test(piece);
       const next = placement(another ? piece.replace(add, '') : piece);
       const head = next.text.split(detailStart, 1)[0];
       const colorPair = previous && colorOf(previous.text.split(' ').at(-1)) && colorOf(head.split(' ')[0]);
       const lastWord = head.split(' ').at(-1);
-      const standalone = riverCount(lastWord) || presetNoun(lastWord) || names.has(lastWord) && counted(head) || catalog && standaloneModel(head);
+      const standalone = riverCount(lastWord) || bridgeCount(lastWord) || presetNoun(lastWord) || names.has(lastWord) && counted(head) || catalog && standaloneModel(head);
       const component = previous && detailStart.test(previous.text) && !standalone &&
         !gameplay(next) && !/^another /.test(head);
       if (!another && (colorPair || component) && !(previous.placement && next.placement)) {
@@ -124,8 +137,9 @@ function parseGroup({ text, placement }, allowCustom, catalog) {
   if (additional.test(words[0])) words.shift();
   const noun = asset ? words.splice(-asset.words).at(-1) : words.pop();
   if (!noun || quantities.has(noun)) throw new Error(sceneryHelp);
-  const water = riverCount(noun);
-  const match = asset || names.get(noun) || (water && { kind: 'custom', count: water });
+  const water = riverCount(noun), bridge = bridgeCount(noun);
+  const designCount = water || bridge;
+  const match = asset || names.get(noun) || (designCount && { kind: 'custom', count: designCount });
   const attributes = { kind: match?.kind ?? 'custom', count: amount ?? match?.count ?? (/s$/.test(noun) ? 3 : 1) };
   if (placement) attributes.placement = placement;
   const description = [];
@@ -136,7 +150,7 @@ function parseGroup({ text, placement }, allowCustom, catalog) {
     else if (color) (attributes.detailColors ??= [attributes.color]).push(color);
     else if (sizes.has(word) && !attributes.scale) attributes.scale = sizes.get(word);
     else if (sizes.has(word) || presetNoun(word)) throw new Error(sceneryHelp);
-    else description.push(word);
+    else if (!(bridge && /^(?:wooden|decorative|dekorativ(?:e|en|er|es)?)$/.test(word))) description.push(word);
   }
   if (/\b(?:near|beside|around|next|on|in|by|at|to|behind|above|below|left|right|links|rechts|am|an|beim|bei|neben|auf|hinter|vor|unter|ueber)\b/.test(text.replace(/(?:^| (?:with|featuring) )an /g, ' ')))
     throw new Error(placeHelp);
@@ -164,6 +178,7 @@ function parseGroup({ text, placement }, allowCustom, catalog) {
       attributes.detailColors = [...(attributes.detailColors || []), ...accents];
     }
   } else if (water) attributes.river = true;
+  else if (bridge) attributes.bridge = true;
   if (attributes.kind === 'asset') attributes.assetId = asset.assetId;
   return attributes;
 }
@@ -192,6 +207,8 @@ export function sceneryRequest(text, explicit = false, { catalog = false } = {})
   const requested = /^(?:(?:please|bitte),? )?(?:i(?:['’]?d| would) like|i want|ich m(?:ö|oe?)chte|ich h(?:ä|ae)tte gerne?) /i.test(text.trim());
   const normalized = fold(normalizeGameRequest(normalizeRequest(text)))
     .replace(/^ich haette gerne /, '')
+    .replace(/,? (?:no questions(?:,? just (?:add|build|do) it)?|keine (?:rueck)?fragen(?:,? einfach (?:hinzufuegen|machen|bauen))?)$/, '')
+    .replace(/ and also /g, ' and ').replace(/ und auch /g, ' und ')
     .replace(/\b[a-z]+(?:-[a-z]+)+\b/g, word => {
       const words = word.split(/-(?:(?:and|und)-)?/);
       return words.every(part => colors.has(part)) ? words.join(' ') : word;
@@ -213,7 +230,7 @@ export function sceneryRequest(text, explicit = false, { catalog = false } = {})
   const landmark = /^(?:add|place|create|set) (?:a |an |another |one )?(?:checkpoint|guard|sentry|gem|gold gem|crystal|coin|star) (?:at|by|near|on|beside|next to) /.test(normalized);
   const list = normalized.replace(add, '');
   const groups = splitObjects(landmark ? list.replace(/["“][^"”]+["”]/g, 'landmark') : list, catalog);
-  const known = group => group.text.split(' ').some(word => names.has(word) || riverCount(word)) ||
+  const known = group => group.text.split(' ').some(word => names.has(word) || riverCount(word) || bridgeCount(word)) ||
     catalog && libraryNoun(group.text.split(detailStart, 1)[0]);
   if (groups.some(gameplay)) {
     if (groups.some(group => !gameplay(group) && (counted(group.text) || !landmark && known(group))))
@@ -234,7 +251,7 @@ export function sceneryRequest(text, explicit = false, { catalog = false } = {})
     const item = parseGroup(group, custom, catalog);
     // Don't let a leading article silently turn a second instruction into
     // a paid design, e.g. “Add a tree and reset my score”.
-    if (index && item.kind === 'custom' && !item.river && !counted(group.text)) throw new Error(sceneryHelp);
+    if (index && item.kind === 'custom' && !item.river && !item.bridge && !counted(group.text)) throw new Error(sceneryHelp);
     return item;
   });
   if (parsed.reduce((sum, group) => sum + group.count, 0) > 8) throw new Error(countHelp);
@@ -243,14 +260,16 @@ export function sceneryRequest(text, explicit = false, { catalog = false } = {})
   if (last.placement && parsed.slice(0, -1).every(group => !group.placement))
     for (const group of parsed) group.placement = last.placement;
   const expected = combine(groups, parsed);
-  if (expected.some(group => group.kind === 'custom' && !group.river)) return { plan: null, expected };
+  if (expected.some(group => group.kind === 'custom' && !group.river && !group.bridge)) return { plan: null, expected };
   const rivers = expected.filter(group => group.river).length;
-  const plan = { groups: expected.map(({ river, ...group }) => ({
+  const bridges = expected.filter(group => group.bridge).length;
+  const budget = Math.floor(32 / (rivers + bridges || 1));
+  const plan = { groups: expected.map(({ river, bridge, ...group }) => ({
     scale: 1, color: null, placement: 'auto', ...group,
-    parts: river ? riverParts(group.color, Math.floor(32 / rivers)) : [],
+    parts: river ? riverParts(group.color, budget) : bridge ? bridgeParts(group.color, budget) : [],
   })) };
   if (!validSceneryPlan(plan)) throw new Error(sceneryHelp);
-  return { plan, expected, ...(rivers && { localRiver: true }) };
+  return { plan, expected, ...(rivers && { localRiver: true }), ...(bridges && { localBridge: true }) };
 }
 
 // Schema validation bounds the geometry. These checks separately bind the

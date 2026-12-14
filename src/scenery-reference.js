@@ -1,3 +1,5 @@
+import { bridgeCount, isBridgeDesign } from './bridge.js';
+import { riverCount, isRiverDesign } from './river.js';
 import { ASSETS, assetById } from './asset-catalog.mjs';
 import { containsKey, sceneryKinds } from './prompt-plan.mjs';
 
@@ -25,9 +27,15 @@ const fold = text => text.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/
   .replace(/['’]/g, '').normalize('NFD').replace(/\p{M}/gu, '').replace(/[‐‑]/g, '-');
 export { names as presetNames, fold as foldScenery };
 
+export function customName(parts) {
+  if (isBridgeDesign(parts)) return 'Bridge';
+  if (isRiverDesign(parts)) return 'River';
+  return 'Custom object';
+}
+
 export function sceneryName(item, index) {
   const kind = item.kind === 'asset' ? assetById(item.assetId).name :
-    item.kind === 'custom' ? 'Custom object' : item.kind[0].toUpperCase() + item.kind.slice(1);
+    item.kind === 'custom' ? customName(item.parts) : item.kind[0].toUpperCase() + item.kind.slice(1);
   return kind + ' ' + (index + 1);
 }
 
@@ -50,6 +58,7 @@ export function sceneryReference(text) {
   const noun = fold(match[1])
     .replace(/^(?:park bench|street lamp|pine tree)(?:es|s)?$/, word => word.split(' ')[1])
     .replace(/^(?:lamp posts?|street lights?)$/, word => word.replace(' ', ''));
+  const design = bridgeCount(noun) ? 'Bridge' : riverCount(noun) ? 'River' : null;
   const kind = names.get(noun)?.kind ??
     (['custom object', 'eigenes objekt', 'eigenen objekt'].includes(noun) ? 'custom' : null);
   const exact = models.filter(model => model.aliases.includes(noun)).map(model => model.id);
@@ -57,8 +66,8 @@ export function sceneryReference(text) {
   const related = models.filter(model => category.some(word => model.tags.includes(word) ||
     model.aliases.some(alias => alias.endsWith(' ' + word) ||
       (['baum', 'turm', 'boot'].includes(word) && alias.endsWith(word))))).map(model => model.id);
-  if (!kind && !exact.length && !related.length) return null;
-  return { label, number: match[2] === undefined ? undefined : Number(match[2]), kind, exact, related };
+  if (!design && !kind && !exact.length && !related.length) return null;
+  return { label, number: match[2] === undefined ? undefined : Number(match[2]), kind, exact, related, ...(design && { design }) };
 }
 
 export function resolveScenery(reference, scenery = [], chosenId) {
@@ -67,6 +76,7 @@ export function resolveScenery(reference, scenery = [], chosenId) {
   // A precise name wins over a category. Never move the palm when a plain
   // Tree is present, even if the palm was the last object selected.
   let candidates = scenery.filter(item => item.kind === ref.kind ||
+    item.kind === 'custom' && ref.design === customName(item.parts) ||
     item.kind === 'asset' && ref.exact.includes(item.assetId));
   if (!candidates.length)
     candidates = scenery.filter(item => item.kind === 'asset' && ref.related.includes(item.assetId));
@@ -112,6 +122,8 @@ function relativeTail(text) {
   if (/\b(?:guards?|sentr(?:y|ies)|enemies|enemy|chasers?|patrols?|checkpoints?|gems?|coins?|stars?|chests?|goals?|jump[ -]?pads?|launch[ -]?pads?|bounce[ -]?pads?|(?:launch|bounce|boost|catapult)\w*|gegn\w*|wachen?|wae?chter|kontrollpunkt\w*|sterne?|muenzen?|kristall\w*|ziel\w*|sprung\w*|katapultier\w*)\b/.test(tail))
     return null;
   const relative = sceneryReference(match[1].replace(/^(?:a|an|ein(?:e[nmrs]?)?) /i, ''));
-  if (!relative) return null;
+  // An unnumbered bridge is an existing scan landmark. “Bridge 3”
+  // instead refers to the third item in the placed object list.
+  if (!relative || relative.design === 'Bridge' && relative.number === undefined) return null;
   return { design, relative };
 }

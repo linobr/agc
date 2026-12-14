@@ -406,3 +406,62 @@ test('pasted blockquotes become visible plain prompts and quoted keys never ente
   await expect(page.locator('#launchTip')).toBeVisible();
   expect(posts).toEqual([]);
 });
+
+test('a delegated design can recover from a lost question without billing again or applying a partial draft', async ({ page }) => {
+  const brief = 'add a house a river and trees and also a bridge';
+  const style = 'I can propose a house, decorative river, three trees, and a bridge. What kind of house and bridge would you like?';
+  const posts = await openChat(page, [answer(style), answer('What would you like me to add or change in your game?')]);
+  const initial = await authored(page);
+  await ask(page, posts, brief);
+  await expect(page.locator('#chatHistory')).toContainText(style);
+  await ask(page, posts, 'u decide');
+  expect(posts.at(-1)).toEqual(request('Previous request: ' + brief + '\nAssistant: ' + style + '\nCurrent request: u decide'));
+  await expect(page.locator('#promptStatus')).toContainText('Using local defaults');
+  await expect(page.locator('#promptStatus')).toContainText('1 decorative river, 3 trees, 1 decorative bridge');
+  expect(await authored(page)).toEqual(initial);
+  await page.click('#applyPrompt');
+  expect((await authored(page)).scenery.map(o => o.kind)).toEqual(['house', 'custom', 'tree', 'tree', 'tree', 'custom']);
+  await expect(page.locator('.scenery-chip')).toHaveText(['House 1', 'River 2', 'Tree 3', 'Tree 4', 'Tree 5', 'Bridge 6']);
+  await page.click('#undoPrompt');
+  expect(await authored(page)).toEqual(initial);
+  expect(posts).toHaveLength(3);
+});
+
+test('a supported bridge and a fresh small house survive unsupported and mismatched provider answers', async ({ page }) => {
+  const brief = 'add a house a tree and a bridge no questions just add it';
+  const posts = await openChat(page, [
+    answer('I can propose the house and tree, but a bridge isn’t available as a supported decoration. Would you like a decorative house and tree instead?'),
+    answer('Would you like a decorative house and tree instead?'),
+    { reply: 'Here are both.', groups: [{ ...tree, kind: 'house' }, tree], commands: ['Night'] },
+    { reply: 'Here is the house.', groups: [{ ...tree, kind: 'house' }], commands: [] },
+  ]);
+  const before = await authored(page);
+  await ask(page, posts, brief);
+  await expect(page.locator('#promptStatus')).toContainText('1 decorative bridge');
+  await page.click('#applyPrompt');
+  await expect(page.locator('.scenery-chip')).toHaveText(['House 1', 'Tree 2', 'Bridge 3']);
+  await page.click('#undoPrompt');
+  await ask(page, posts, 'What could you add instead?');
+  await expect(page.locator('#chatHistory')).toContainText('Would you like a decorative house');
+  await page.fill('#gamePrompt', 'u decide');
+  await expect(page.locator('#includeContext')).toBeChecked();
+  const tiny = 'Add a small house';
+  for (const reason of ['other actions', 'differed from your request']) {
+    await ask(page, posts, tiny);
+    await expect(page.locator('#promptStatus')).toContainText(reason);
+    expect(posts.at(-1)).toEqual(request(tiny));
+    await page.click('#applyPrompt');
+    const after = await authored(page);
+    expect(after.scenery).toMatchObject([{ kind: 'house', scale: .7 }]);
+    expect(after.lighting).toEqual(before.lighting);
+    await page.click('#undoPrompt');
+  }
+  await page.fill('#gamePrompt', brief);
+  await page.click('#localPreview');
+  await page.click('#applyPrompt');
+  await page.fill('#gamePrompt', 'Make the bridge red');
+  await page.click('#previewPrompt');
+  await page.click('#applyPrompt');
+  expect((await authored(page)).scenery[2].color).toBe('#ff0000');
+  expect(posts).toHaveLength(5);
+});
