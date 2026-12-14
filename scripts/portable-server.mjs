@@ -67,6 +67,6 @@ server.on('error', error => {
 server.once('listening', () => {
   const url = 'http://127.0.0.1:' + server.address().port + '/agc/';
   console.log('Open ' + url + ' in your browser. Press Ctrl+C to stop.');
-  if (process.argv.slice(2).includes('--open')) openBrowser(url);
+  if (process.env.AGC_NO_BROWSER !== '1' && process.argv.slice(2).includes('--open')) openBrowser(url);
 });
 server.listen(41683, '127.0.0.1');
