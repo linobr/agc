@@ -204,7 +204,11 @@ test('the direction and distance remain visible under a 2.25 m ceiling', async (
   await expect(page.locator('#gameMessage')).toContainText('Press S');
   await expect(page.locator('#routeCue')).toBeInViewport();
   await expect(page.locator('#routeCue')).toHaveText(/↓\s+2\.\d m/);
-  await holdUntil(page, 's', () => expect(page.locator('#gameHudCount')).toContainText('1 / 1'));
+  // Release on the pickup frame. Retrying a text assertion at increasing
+  // intervals can keep S held until the player walks off this short route.
+  await holdUntil(page, 's', () => page.waitForFunction(() =>
+    document.getElementById('gameHudCount').textContent.includes('1 / 1')));
+  await expect(page.locator('#gameHudCount')).toContainText('1 / 1');
   await expect(page.locator('#gameMessage')).toContainText('Press W');
   await holdUntil(page, 'w', () => page.waitForSelector('#gameWin'));
   await expect(page.locator('#routeCue')).toBeHidden();

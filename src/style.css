@@ -1454,7 +1454,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .touch-controls [data-key=w] { grid-area: 1 / 2; }
   .touch-controls [data-key=jump] { grid-column: 5; font-size: 14px; }
 }
-@container scene (max-width: 650px) {
+@container scene (max-width: 650px) or (max-height: 365px) {
   .game-hud {
     display: flex;
     gap: 5px 10px;
@@ -1653,4 +1653,27 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 }
 @container scene (max-width: 510px) {
   #pauseGuide { display: none; }
+}
+
+#scanSize {
+  margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+}
+#scanSize summary { cursor: pointer; font-size: 12px; font-weight: 650; line-height: 1.4; }
+#scanSize .size-actions { display: flex; gap: 6px; margin-top: 8px; }
+#scaleNotice:empty { display: none; }
+#cameraActions {
+  position: absolute; top: 14px; right: 14px; display: flex; gap: 5px;
+}
+#cameraActions button {
+  pointer-events: auto; touch-action: manipulation; border: 1px solid #ffffff50; border-radius: 9px;
+  background: #102e29eb; color: white; padding: 9px 11px; font-size: 12px; font-weight: 600;
+}
+#cameraActions button:hover { background: #245a4c; }
+#cameraActions button[aria-pressed="true"] { background: #c5f6d5; color: #174832; border-color: #174832; }
+@media (max-width: 760px), (any-pointer: coarse) {
+  #cameraActions { top: auto; bottom: 75px; right: 14px; }
+  #cameraActions button { min-height: 42px; padding: 7px 9px; }
+}
+@container scene (max-width: 490px) {
+  #cameraActions { flex-direction: column; }
 }

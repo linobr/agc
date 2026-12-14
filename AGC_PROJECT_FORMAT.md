@@ -88,9 +88,9 @@ Versions 2–11 require the complete `walk` object. Invalid numeric types, missi
 fields, out-of-range values or malformed spawn vectors are rejected before the
 current scene is replaced. Coordinates must be finite and each component within
 ±1,000,000. Manual mode requires a non-null position. Extra walk fields are ignored
-and removed on export. Editor camera values saved during Walk Test refer to the
-pre-test view, not the chase camera. Player movement and respawn do not overwrite
-the saved spawn.
+and removed on export. Saving during Walk Test or Game Test keeps the pre-test editor camera. Follow view, first person (**V**), look direction and view reset (**C**) are runtime controls. Movement is camera-relative. Looking around, moving and respawning leave the saved spawn unchanged.
+
+**Advanced → Walk → Scan size** updates the model transform and recalculates Auto Spawn before other objects are placed. The project stores the resulting transform, without a separate unit field. Metric rooms use 1:1 scale by default. The automatic 40 m trial for new sub-metre miniatures without a start never runs on project restore.
 
 Auto mode saves the latest computed spawn, but recomputes it deterministically
 from geometry/settings on opening or recalculation. Manual mode preserves its
@@ -367,20 +367,23 @@ This route runs 2.25 metres along the negative Z axis and returns.
 
 ## Local scan reference
 
-The original GLB is selected explicitly when reopening. No filesystem paths,
-object URLs, mesh data or textures are written into the project. Source filenames
-must be basenames ending in `.glb`, up to 255 characters without colons. The GLB must contain its resources. External
+A model stores a GLB reference in `source`. The project contains no filesystem paths, object URLs, mesh data or textures. The basename ends in `.glb` and allows up to 255 characters without colons.
+
+| Imported file | Saved `source.fileName` | Accepted when reopening |
+| --- | --- | --- |
+| `room.glb` | `room.glb` | Original GLB |
+| `room.obj` | `room.obj.glb` | Unchanged `room.obj` or **Download GLB copy** output `room.obj.glb` |
+
+The second rule applies to embedded glTF 2.0, OBJ, STL, PLY and OFF. AGC converts one source file up to 32 MiB locally and appends `.glb`, leaving up to 251 characters for the original filename. The stored `byteLength` and `sha256` describe the resulting GLB. **Choose model or GLB copy** reconverts a matching source or reads the saved GLB directly. Both paths require an identical GLB name, size and any stored SHA-256 digest. The project version stays unchanged. See [import formats and scale](docs/TECHNICAL_GUIDE.md#import-formats-and-scale).
+
+The GLB must contain its resources. External
 buffer and image URLs are blocked both during preflight and in the loader.
 Preflight rejects malformed or duplicate container chunks, out-of-range buffer
 views and cyclic scene trees before decoding. The importer accepts up to 32 MiB
 of JSON metadata, 8,192 nodes and 128 levels of nesting. Declared buffers,
 buffer views and decoded accessor data each have a 256 MiB aggregate budget.
 
-The editor accepts scans up to 250 MiB. Keep the original GLB with the `.agc`
-file to reopen a project. For scans up to 16 MiB the editor keeps the original
-bytes in memory for embedding in the playable HTML. For larger scans it retains
-the original File for a ZIP containing index.html and scan.glb. The exported
-player requires the user to select scan.glb and checks its size and SHA-256.
+The editor accepts GLBs up to 250 MiB. Keep the source model or GLB copy with the `.agc` file. The playable HTML embeds a GLB up to 16 MiB after conversion. Larger GLBs ship as `scan.glb` beside `index.html` in the ZIP. The player asks for `scan.glb` and checks its size and SHA-256.
 The editable project retains its original filename. The exported player starts
 with the project’s default play mode. Sound preference stays local to the session.
 
@@ -433,7 +436,7 @@ The v4 baseline recipe (migrated to the expanded v5 schema below):
   (finite number 0.2–3), and `background` (`light`, `dark`). Original lighting means the previous editor rig.
 
 No triangle lists, textures, geometry buffers or local paths are saved. Opening verifies the
-original GLB and deterministically rebuilds derived geometry before replacing the current scene.
+imported GLB and deterministically rebuilds derived geometry before replacing the current scene.
 Original mode still retains the recipe for comparison; Reset Cleanup clears it. Unsupported
 recipes, numeric strings, invalid bounds and unknown modes are rejected. The previous scene
 is retained if rebuilding fails. Walkability, spawn validation and collider bounds are rebuilt
@@ -476,7 +479,7 @@ crop and all previous cleanup/lighting settings remain intact. Unknown modes, in
 types/ranges and excessive crop steps are rejected before replacing the current scene.
 `presentation`, objects, transforms, gameplay and walk settings retain their existing schema.
 No optimized buffers or proxy triangles are serialized. Reopening uses the pinned simplifier
-and original GLB to rebuild them; Original remains byte-for-byte separate on disk. Source
+and verified GLB to rebuild them. Original remains byte-for-byte separate on disk. Source
 metadata/checksum requirements are unchanged. Preview, proxy debug visibility and the bounded
 20-step undo stack are session-only; all applied crop operations are persisted.
 

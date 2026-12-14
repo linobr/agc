@@ -1,3 +1,4 @@
+import { scanScale } from './room-scale.js';
 import * as THREE from 'three';
 import { buildCollisionProxy, disposeProxy, proxyForEntry } from './scan-optimize.js';
 import { analyzeWalk } from './walk.js';
@@ -18,7 +19,7 @@ export function presetSettings(cleanup, name) {
 }
 export function recommendPreset(analysis) {
   const size=Math.max(...analysis.bounds.dimensions);
-  return size>30 ? 'Outdoor' : size>6 ? 'Room' : analysis.triangles>100000 ? 'Vegetation' : 'Object';
+  return size>30 ? 'Outdoor' : size>6 || scanScale(analysis.bounds.dimensions).room ? 'Room' : analysis.triangles>100000 ? 'Vegetation' : 'Object';
 }
 export function scanHealth(entry,state={}) {
   const scan=entry.scan,render=entry.triangleCount ?? scan.analysis.triangles,proxy=proxyForEntry(entry);

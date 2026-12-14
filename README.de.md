@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Vom 3D-Scan zum spielbaren Level im Browser.</strong><br />
-  Lade eine GLB-Datei, beschreibe dein Spiel auf Deutsch oder Englisch und teste es auf deiner Karte. Der Einstieg funktioniert ohne Konto und ohne API-Schlüssel.
+  Lade einen 3D-Scan, beschreibe dein Spiel auf Deutsch oder Englisch und teste es auf deiner Karte. Der Einstieg funktioniert ohne Konto und ohne API-Schlüssel.
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@
 
 <table>
   <tr>
-    <td width="33%" valign="top"><strong>01 · Original erhalten</strong><br /><br />Bereinige, beschneide oder vereinfache deinen Scan. Die ursprüngliche GLB-Datei bleibt unverändert.</td>
+    <td width="33%" valign="top"><strong>01 · Original erhalten</strong><br /><br />Bereinige, beschneide oder vereinfache deinen Scan. Die Quelldatei bleibt unverändert.</td>
     <td width="33%" valign="top"><strong>02 · Szene gestalten</strong><br /><br />Wähle aus 826 mitgelieferten Modellen oder beschreibe deine Idee im Chat. Prüfe jede Änderung vor dem Übernehmen.</td>
     <td width="33%" valign="top"><strong>03 · Spiel testen</strong><br /><br />Lege ein Ziel fest, setze Sprungfelder und exportiere das fertige Spiel als ZIP für den Offlinebetrieb.</td>
   </tr>
@@ -60,7 +60,7 @@ Diese beiden Aufnahmen stammen aus einer früheren Version. Die private GLB-Quel
 
 | Bereich | Was du damit machen kannst |
 | --- | --- |
-| **Import und Ausrichtung** | Eine GLB-Datei laden, verschieben, drehen, skalieren und am Boden ausrichten. |
+| **Import und Ausrichtung** | Ein 3D-Modell laden, verschieben, drehen, skalieren und am Boden ausrichten. |
 | **Scan-Aufbereitung** | Komponenten analysieren, getrennte Fragmente bereinigen und Crop-Schritte mit Vorschau und Undo anwenden. |
 | **Optimierung** | Original, Cleaned und Optimized vergleichen und eine vereinfachte Geometrie für die Kollision erzeugen. |
 | **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
@@ -71,7 +71,7 @@ Diese beiden Aufnahmen stammen aus einer früheren Version. Die private GLB-Quel
 | **Gegner** | Bis zu acht Gegner einzeln einstellen. Sie können Wache halten, patrouillieren oder die Spielfigur verfolgen. |
 | **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
 | **Physics Test** | Statische und dynamische Objekte mit vereinfachten Cannon-Kollisionskörpern ausprobieren. |
-| **Projekte** | Einstellungen als `.agc` speichern und mit der ursprünglichen GLB-Datei wieder öffnen. |
+| **Projekte** | Einstellungen als `.agc` speichern und mit dem Originalmodell oder seiner GLB-Kopie wieder öffnen. |
 
 Dein Scan bleibt auf deinem Gerät. Standardmässig verarbeitet AGC Befehle lokal. Nur wenn du **Preview with OpenAI** wählst, kann AGC deinen Text über AGC Local an OpenAI senden und API-Guthaben verbrauchen. Ein exportiertes Spiel enthält den vollständigen Originalscan mit Geometrie und Texturen. Prüfe vor dem Teilen auch ausgeblendete Bereiche.
 
@@ -111,8 +111,10 @@ npm run dev
 
 Öffne den [lokalen Editor](http://127.0.0.1:5173/agc/). Wenn du einen anderen Port verwendest, folge der von Vite angezeigten Adresse mit dem Pfad `/agc/`.
 
-1. Wähle **Import GLB** oder ziehe eine eigenständige `.glb` in die Ansicht.
-2. Prüfe Grösse, Ausrichtung und Bodenlage. AGC behandelt eine Szeneneinheit als einen Meter.
+Verwende eine einzelne Datei mit Flächen. AGC öffnet **GLB bis 250 MiB** und konvertiert **eingebettetes glTF 2.0, OBJ, STL, PLY und OFF bis 32 MiB** lokal. Externe Texturen, Begleitdateien und reine Punktwolken werden nicht unterstützt. Verwende für Texturen eine GLB oder glTF mit eingebetteten Daten.
+
+1. Wähle **Import 3D model** oder ziehe die Datei in die Ansicht.
+2. Prüfe vor dem Platzieren von Objekten **Advanced → Walk → Scan size**. Raumscans in Metern behalten den Massstab 1:1. Bei unklaren Einheiten vergleiche die Anzeige mit einem bekannten Mass. Gib unter **Longest side (m)** die längere horizontale Seite in Metern ein und wähle **Set size**. Mit **Undo size** machst du die Änderung rückgängig.
 3. Vergleiche unter **Advanced → Scan** das Original mit der bereinigten und der optimierten Variante.
 4. Prüfe Boden und Startpunkt mit **Walk Test**. Unter **Advanced → Walk** kannst du einen anderen Startpunkt setzen.
 5. [Erstelle ein Minispiel](#dein-erstes-minispiel) und teste es mit **Game Test**.
@@ -138,8 +140,8 @@ Die Daten stehen im [Messprotokoll](AGC_PROGRESS.md) und in der [JSON-Datei mit 
 
 ### Automatisch starten
 
-1. Importiere einen GLB-Scan mit begehbarem Boden. AGC prüft die Oberflächen und sucht einen Startpunkt.
-2. Ist ein einzeln importierter Scan in beiden horizontalen Richtungen kleiner als 4 m und fehlt der Startpunkt, probiert AGC automatisch eine Kartengrösse von 40 m. Nur bei einem gültigen Start bleibt die Änderung bestehen. **Undo map scale** stellt den bisherigen Massstab vor dem Bearbeiten des Spiels wieder her. Die GLB bleibt unverändert.
+1. Importiere einen Scan mit begehbarem Boden. AGC prüft die Oberflächen und sucht einen Startpunkt.
+2. Prüfe den Massstab mit **Walk Test**. Nur bei einem neuen, einzeln importierten Scan unter 1 m in allen drei Dimensionen ohne gültigen Startpunkt probiert AGC automatisch eine Kartengrösse von 40 m. Nur wenn AGC dabei einen Startpunkt findet, bleibt die Änderung bestehen.
 3. Wähle unter **Gems on route** die Anzahl der Kristalle und klicke auf **Create starter game**. AGC sucht einen Weg, der bei Bedarf abbiegt, und simuliert Hin- und Rückweg mit der Spielfigur.
 4. Folge den Richtungshinweisen zu den Kristallen und zurück zum grünen Ziel. **Esc** öffnet den Editor. Dort kannst du die Objekte bearbeiten oder sie vor der ersten Spieländerung oder dem Neuladen mit **Undo starter game** entfernen.
 
@@ -274,7 +276,7 @@ Kostenlose Befehle funktionieren direkt auf der Website. Für OpenAI brauchst du
 
 #### AGC Local starten
 
-1. Speichere eine offene Szene mit **Save Project** und behalte die Original-GLB. Beende ältere Versionen von AGC Local. Bei einem aktuellen Start mit `npm run dev` oder `npm run preview` kannst du direkt mit dem Test beginnen.
+1. Speichere eine offene Szene mit **Save Project** und behalte das Originalmodell oder seine GLB-Kopie. Beende ältere Versionen von AGC Local. Bei einem aktuellen Start mit `npm run dev` oder `npm run preview` kannst du direkt mit dem Test beginnen.
 2. Öffne **AI setup → Download AGC Local** oder lade das [portable ZIP](https://linobr.github.io/agc/agc-local.zip) herunter. Installiere [Node.js 22 oder neuer](https://nodejs.org/) und entpacke das gesamte ZIP.
 3. Öffne **Start AGC.cmd** unter Windows oder **Start AGC.command** auf dem Mac. macOS kann das unsignierte Startskript blockieren. Wenn du der Quelle vertraust, öffne ein Terminal im entpackten Ordner und führe `node agc.mjs --open` aus. Halte das Fenster beim Bearbeiten offen.
 
@@ -338,7 +340,10 @@ Die [Gameplay-Referenz](docs/TECHNICAL_GUIDE.md#make-a-small-game-without-code) 
 | --- | --- | --- |
 | Editor | Move / Rotate / Scale | Gewähltes Objekt bearbeiten |
 | Editor | Focus / Ground / Reset | Kamera fokussieren, Objekt absetzen oder Import-Transform wiederherstellen |
-| Walk / Game Test | WASD oder Pfeiltasten | Auf der X/Z-Ebene bewegen |
+| Walk / Game Test | WASD oder Pfeiltasten | Relativ zur Kamera bewegen. W führt vorwärts. |
+| Walk / Game Test | Mit der Maus ziehen, auf dem Trackpad scrollen oder auf dem Touchscreen wischen | Umsehen |
+| Walk / Game Test | V / First person | Zwischen Verfolgerkamera und Ich-Perspektive wechseln |
+| Walk / Game Test | C / Reset view | Startansicht wiederherstellen |
 | Walk / Game Test | Pfeile und Jump auf dem Touchscreen | Bewegen und springen |
 | Walk / Game Test | Leertaste | Vom Boden abspringen |
 | Game Test / Export | P / Pause | Spiel und Uhr anhalten oder fortsetzen |
@@ -350,14 +355,14 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 ## Projekte speichern
 
-**Save Project** lädt `scene.agc` herunter. Das Projekt enthält Einstellungen, Bearbeitungsschritte und Verweise auf Bibliotheksmodelle. Die GLB-Geometrie ist **nicht eingebettet**. Bewahre `.agc` und die ursprüngliche `.glb` gemeinsam auf.
+**Save Project** lädt `scene.agc` herunter. Das Projekt enthält Einstellungen, Bearbeitungsschritte und Verweise auf Bibliotheksmodelle. Bewahre die `.agc` zusammen mit der unveränderten Quelldatei auf. Bei konvertierten Scans kannst du stattdessen über **Download GLB copy** eine GLB-Kopie sichern.
 
-**Open Project** prüft zuerst die Einstellungen und verlangt bei Scans die ursprüngliche GLB-Datei. Dateiname und Grösse müssen passen. Über HTTPS oder auf dem lokalen Rechner prüft AGC zusätzlich den gespeicherten SHA-256-Wert, sofern vorhanden.
+**Open Project** prüft zuerst die Einstellungen. Bei einer GLB wählst du **Choose original GLB**. Bei einem konvertierten Scan wählst du über **Choose model or GLB copy** die unveränderte Quelldatei (etwa `raum.obj`) oder die gespeicherte Kopie (`raum.obj.glb`). Behalte beide Dateinamen bei. Name, Grösse und ein gespeicherter SHA-256-Wert müssen zur resultierenden GLB passen. Für den Prüfsummenvergleich braucht AGC HTTPS oder localhost.
 
 Die Projektdatei speichert Modellkennungen samt Version. Muss AGC beim Öffnen Online-Modelle nachladen, bestätige den Download von GitHub. **Export playable ZIP** bettet jedes verwendete Modell einmal ein, einschliesslich der Online-Modelle. So läuft das Spiel auch offline.
 
 - AGC öffnet [Projektversionen 1–11](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Bibliotheksmodelle erfordern **v11**. Ohne diese Modelle verwenden Sprungfelder **v10** und andere Dekorationen **v9**. Ansonsten erfordert ein Kontrollpunkt oder Zeitlimit **v8**, Mondlicht oder besondere Sammelformen **v7**, eine Route oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
-- **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Scan, Prompt und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und der Original-GLB kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
+- **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Scan, Prompt und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und dem Originalmodell oder seiner GLB-Kopie kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
 - Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
 - Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.
 - Ein anderer Tab kann einen Entwurf als eigene Kopie wiederherstellen. Ändert sich die Vorlage während der Dateiauswahl, bricht AGC die Wiederherstellung ab. Öffne **Drafts** erneut und wähle die aktuelle Version.
@@ -372,7 +377,7 @@ Die [Formatbeschreibung](AGC_PROJECT_FORMAT.md) erklärt alle Felder und Version
 
 | Baustein | Aufgabe | Version im Projekt |
 | --- | --- | --- |
-| Three.js | Darstellung, GLB-Import und Editor-Werkzeuge | `0.180.0` |
+| Three.js | Darstellung, Modellimport und Editor-Werkzeuge | `0.180.0` |
 | cannon-es | Separater Physiktest | `0.20.0` |
 | meshoptimizer | Fehlerbegrenzte Geometrievereinfachung | `1.3.0` |
 | Vite | Entwicklung und statischer Build | `8.4.0` |
@@ -443,7 +448,7 @@ AGC ist ein **MVP für spielbare 3D-Scans**. Die folgenden Grenzen gelten für d
 
 | Grenze | Bedeutung |
 | --- | --- |
-| Ein Scan pro Projekt | Eine eigenständige GLB-Datei mit maximal 250 MiB |
+| Ein Scan pro Projekt | GLB bis 250 MiB. Eingebettetes glTF, OBJ, STL, PLY oder OFF bis 32 MiB. Für OBJ, STL, PLY und OFF gelten maximal 600’000 Dreiecke. |
 | Cleanup bis 600’000 Dreiecke | Für unterstützte statische Meshes. Dichtere Scans können die Bearbeitung einschränken. |
 | Walk-Eingabe bis 100’000 Dreiecke | Weitere Dichte-, Regions- und Spawn-Grenzen gelten zusätzlich |
 | Chat | 400 Zeichen einschliesslich optionalem Kontext, bis zu vier unterstützte Aktionen plus Dekorationen pro KI-Vorschlag |
@@ -451,7 +456,7 @@ AGC ist ein **MVP für spielbare 3D-Scans**. Die folgenden Grenzen gelten für d
 | Eigene 3D-Entwürfe | 1–16 einfache Formen je Entwurf, maximal 32 Formen pro Vorschlag vor der Vervielfältigung |
 | Spielobjekte | Bis zu 100 pro Spiel, davon maximal 8 Gegner. Eine zugewiesene Spielaktion zählt als eigenes Spielobjekt. |
 | `.agc` bis 2 MiB | Einstellungen und Rezepte, kein eingebetteter Scan |
-| Spielbares ZIP | Bei einer Original-GLB bis 16 MiB genügt die entpackte `index.html`. Bei grösseren Scans bis 250 MiB beide Dateien entpacken, `index.html` öffnen und die mitgelieferte `scan.glb` wählen. Die Grenze bezieht sich auf den Scan. |
+| Spielbares ZIP | Bei einer GLB bis 16 MiB genügt die entpackte `index.html`. Bei grösseren Scans bis 250 MiB beide Dateien entpacken, `index.html` öffnen und die mitgelieferte `scan.glb` wählen. Massgeblich ist die GLB-Grösse nach einer allfälligen Konvertierung. |
 | Keine vollständige Scan-Reparatur | Löcher, Texturen und fehlerhafte Geometrie benötigen eigene Prüfung |
 
 Animierte oder instanzierte Meshes, dünne Flächen, falsche Skalierung und dichte Vegetation können Analyse oder Begehbarkeit begrenzen. Die Zielzahlen der Optimierung sind keine garantierten Ergebnisse. Die tatsächliche Bildrate hängt von Gerät, Browser und Szene ab.
@@ -462,7 +467,7 @@ Während des Spiels bleiben eigene Meldungen und Richtungshinweise getrennt sich
 
 **Export playable ZIP** enthält den vollständigen Originalscan. Bei separat enthaltener GLB prüft der Spieler die Datei mit SHA-256, bevor das Spiel startet. [Pine Island](https://linobr.github.io/agc/play/example/) ist direkt spielbar.
 
-Auch ausgeblendete und zugeschnittene Bereiche bleiben im Originalscan enthalten. Entferne private Bereiche vor dem Import dauerhaft aus der GLB, bevor du das Spiel teilst. Übernimm oder verwirf offene Vorschauen vor dem Export. **Cancel export** stoppt die Vorbereitung. Wenn du währenddessen die Szene wechselst oder Spielregeln bearbeitest, verwirft AGC die veraltete Ausgabe.
+Auch ausgeblendete und zugeschnittene Bereiche bleiben im Originalscan enthalten. Entferne private Bereiche vor dem Import dauerhaft aus der Quelldatei, bevor du das Spiel teilst. Übernimm oder verwirf offene Vorschauen vor dem Export. **Cancel export** stoppt die Vorbereitung. Wenn du währenddessen die Szene wechselst oder Spielregeln bearbeitest, verwirft AGC die veraltete Ausgabe.
 
 Beim Scanimport und Projektöffnen zeigt AGC den Fortschritt der Analyse. **Cancel analysis** bricht die Analyse ab und behält die aktuelle Szene. Die [technische Referenz](docs/TECHNICAL_GUIDE.md#share-a-playable-zip) beschreibt den Export.
 

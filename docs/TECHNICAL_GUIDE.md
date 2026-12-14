@@ -19,17 +19,33 @@ This guide covers editor controls, game rules, project files and testing. Run co
 
 **Try example** opens Pine Island. Rebuild its model and project from source with `node scripts/build-island.js`. The two generated files in `public/examples/` must stay together because the project includes the scan checksum. The smaller room fixture remains available for manual import checks.
 
-- **Import GLB** or drop a `.glb` into the viewport.
+- Select **Import 3D model**, use **Import model** in the editor or drop one mesh file into the viewport.
 - Use Move / Rotate / Scale to edit the selected object's transform. Focus recenters the camera; Ground rests its bounds on the floor; Reset restores its import transform.
 - Choose Static or Physics, then **Physics Test**. In test mode, click an object and drag it; release to let it fall. **Reset test** restores the exact edited transforms.
 - Show collider overlays to inspect the current simplified bounds. Colliders are deliberately coarse boxes; they are not a repaired scan surface or a walkable-surface guarantee.
 - The included primitives make repeatable physics checks possible without the private scan.
 
+### Import formats and scale
+
+GLB files up to 250 MiB use the original loader. AGC converts the following single-file formats locally, up to 32 MiB each. A mesh needs faces. Point clouds and external resources are unsupported.
+
+| Format | Import details |
+| --- | --- |
+| glTF 2.0 | Embedded base64 buffers and PNG, JPEG or WebP images. Data is repacked into one binary chunk. |
+| OBJ | Polygon faces with local vertex positions, normals, UVs and vertex colors. Groups are combined. No companion MTL or texture files are loaded. |
+| STL | ASCII and binary triangles |
+| PLY | ASCII or binary, either byte order. Vertex properties followed by triangle or quad faces with a single index list. |
+| OFF | ASCII OFF or COFF polygon meshes |
+
+OBJ, STL, PLY and OFF conversion allows up to 600,000 triangles. OBJ, PLY and OFF also allow up to 600,000 source vertices. Walk and cleanup budgets apply separately.
+
+AGC treats one scene unit as one metre. Align Y up and compare a known length with **Advanced → Walk → Scan size** before adding primitives, decorations or gameplay. Metric room scans retain their 1:1 scale. Unit hints are estimates. If needed, enter the longer horizontal side of the bounding box in metres under **Longest side (m)** and choose **Set size**. AGC scales all axes around the floor center and recalculates Auto Spawn. Verify the result in **Walk Test**. **Undo size** restores the prior scale and walk settings while the fitted transform is intact.
+
+Only a new standalone scan smaller than 1 m in all three dimensions without a valid start triggers an automatic 40 m trial. AGC rolls back if the trial fails. Projects and recovered drafts skip this step. **Fit scan to 40 m** is also available manually for eligible non-room scans with a horizontal extent under 4 m.
+
 ## Make a small game without code
 
-During a new standalone import, AGC tries a uniform 40 m scale about the floor center if both horizontal extents are below 4 m and no valid start was found after analysis. Failure rolls back the transform and walk settings. Existing starts, projects, recovered drafts and retained game objects are exempt. **Fit scan to 40 m** appears for a single small scan with no gameplay objects and less than 4 m of horizontal extent. It scales the scene uniformly and recalculates Auto Spawn. **Undo map scale** restores the previous scale and walk settings while the fitted transform is intact and the game is empty. Original GLB bytes are preserved.
-
-**Create starter game** requires a valid spawn and an empty gameplay list. Pick 1–5 gems. AGC checks straight paths first and can turn at right angles in the same walkable region. It takes steps of 0.75 m, up to 20 outward steps. The first pickup is at least 2.25 m from the start. Each candidate needs floor support and player clearance. The controller replays the outward and return directions at 120 Hz. The search limits probes, physics contacts and replay attempts. Failure leaves the scene untouched. A verified route covers the base game before adding enemies. Tight corridors, jumps and disconnected floors can require manual placement.
+**Create starter game** requires a valid spawn and a gameplay list that is empty or contains only jump pads. Pick 1–5 gems. AGC checks straight paths first and can turn at right angles in the same walkable region. It takes steps of 0.75 m, up to 20 outward steps. The first pickup is at least 2.25 m from the start. Each candidate needs floor support and player clearance. The controller replays the outward and return directions at 120 Hz. The search limits probes, physics contacts and replay attempts. Failure leaves the scene untouched. A verified route covers the base game before adding enemies. Tight corridors, jumps and disconnected floors can require manual placement.
 
 **Undo starter game** remains available until a gameplay edit or reload. A generated route stores foot positions. The editor discards guidance when the spawn, terrain or checkpoint layout changes. A plain one-gem game can use direct guidance. Rule messages have priority over directions.
 
@@ -115,10 +131,7 @@ The game editor supports the rule actions listed above. Trigger volumes remain a
 
 ## Save and reopen a project
 
-**Save Project** downloads `scene.agc`, a versioned JSON settings file. Keep the
-original GLB alongside it: the scan is **not embedded**. **Open Project** reads
-these settings, then **Choose original GLB** asks for the same filename and byte
-size. On HTTPS/localhost a stored SHA-256 checksum also verifies the content.
+**Save Project** downloads `scene.agc` with settings only. Keep the source model or use **Download GLB copy** after conversion. **Open Project** asks for the original GLB or, for converted scans, **Choose model or GLB copy**. Select the unchanged source (for example `room.obj`) or its saved copy (`room.obj.glb`). AGC reconverts a source before comparing the GLB filename, size and any stored SHA-256 digest. A stored digest requires HTTPS or localhost.
 Opening replaces the scene only after validation; a failed load or **Cancel
 opening** keeps the current scene. Empty and primitive-only projects open directly.
 
@@ -131,25 +144,25 @@ never saved; opening always restores the authored starting state.
 Export during a physics test saves the edited starting transforms, not a transient
 simulation position. Opening always returns to editor mode. Leaving the physics test restores the edited start. Reset Transform restores the imported pose.
 
-Browser drafts recover unsaved settings and keep the last download per working scene, up to eight copies per origin across all tabs. The browser cannot confirm delivery, so check the downloaded file before replacing the scene. Restoring another tab's draft creates an independent working copy. Disabling autosave removes download copies and the active drafts across open tabs for the same origin. Older drafts remain available for individual deletion. Keep both `.agc` and the GLB as
+Browser drafts recover unsaved settings and keep the last download per working scene, up to eight copies per origin across all tabs. The browser cannot confirm delivery, so check the downloaded file before replacing the scene. Restoring another tab's draft creates an independent working copy. Disabling autosave removes download copies and the active drafts across open tabs for the same origin. Older drafts remain available for individual deletion. Keep the `.agc` and source model or GLB copy as
 your backup. See [the project format specification](../AGC_PROJECT_FORMAT.md) for limits,
 validation and the decision against embedding large scans.
 
 ### Share a playable ZIP
 
-Apply or discard prompt and crop previews first. Cropping changes the displayed geometry. The ZIP still includes the entire original GLB. Remove private geometry and textures from the source file before importing it. **Cancel export** stops preparation. Changing scenes or editing the game during preparation prevents the older ZIP from downloading. Changing tools or moving the camera keeps the export running.
+Apply or discard prompt and crop previews first. Cropping changes the displayed geometry. The ZIP still includes the entire imported GLB, including geometry hidden by cropping. Remove private geometry and textures from the source file before importing it. **Cancel export** stops preparation. Changing scenes or editing the game during preparation prevents the older ZIP from downloading. Changing tools or moving the camera keeps the export running.
 
-In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP embeds scans up to 16 MiB in `index.html`. For larger scans up to 250 MiB it bundles `scan.glb` next to the HTML. Export requires a valid spawn and a possible win condition. Browser checksums require a secure context when exporting.
+In the production editor, select **Export playable ZIP** below **Game Test**. The ZIP embeds GLBs up to 16 MiB after conversion in `index.html`. For larger scans up to 250 MiB it bundles `scan.glb` next to the HTML. Export requires a valid spawn and a possible win condition. Browser checksums require a secure context when exporting.
 
 Unzip the archive and open `index.html` directly in a current WebGL 2 browser on a desktop, or place the file on static HTTPS hosting and share its URL. For larger exports, extract both files and select the bundled `scan.glb` when prompted. Choose a play mode, select **Play**, then use WASD or the arrow keys to move and Space to jump. On touch devices, hold the on-screen arrows and tap **Jump**. The game runs offline. Share the ZIP only when you have permission to share the scan. Save the separate `.agc` and GLB for future editing.
 
 ## Prototype limits
 
-This is an editor MVP, not a game engine. It handles one GLB at a time and uses Three.js rendering plus Cannon.js rigid-body boxes. The separate Physics Test retains its box/segment approximations. Walk Test uses static scan triangles; inspect its dedicated overlay. GLB material and texture data are preserved by the loader. Source and optimized assets can be compared later; this MVP does not silently downscale the source. WebGL speed depends on the user's GPU and scan complexity.
+This is an editor MVP, not a game engine. It handles one imported model at a time and uses Three.js rendering plus Cannon.js rigid-body boxes. The separate Physics Test retains its box/segment approximations. Walk Test uses static scan triangles; inspect its dedicated overlay. GLB material and texture data are preserved by the loader. Source and optimized assets can be compared later; this MVP does not silently downscale the source. WebGL speed depends on the user's GPU and scan complexity.
 
 The user's Scaniverse palm is a local-only test file and is not included in this repository. Do not commit private uploads, derived assets, credentials, browser recordings or runtime data.
 
-AGC checks the GLB container, resource references, declared buffer and accessor sizes, and node hierarchy before decoding. A scan must carry its own textures and buffers. The production page restricts browser connections to its own origin and the `data:` and `blob:` URLs used for local assets. Development and preview servers listen on loopback by default.
+AGC checks the GLB container, resource references, declared buffer and accessor sizes, and node hierarchy before decoding. A scan must carry its own textures and buffers. The production page allows local resources and access to the pinned GitHub library. Importing a scan makes no external requests. Development and preview servers listen on loopback by default.
 
 **Game readiness** follows activation chains and checks the final action on each target per event. A required pickup that permanently disables the only finish blocks export. Reaching another finish or reactivating the goal can restore a win path. The editor samples standing positions inside contact areas and checks short approaches for walls. The limited obstacle checks can miss longer routes or complex geometry. Select a warning to locate its object. Use **Game Test** to verify the full route, collisions and rule order.
 
@@ -187,7 +200,9 @@ The private source GLB is intentionally absent. See [AGC_PROGRESS.md](../AGC_PRO
 
 Import and project opening analyze the scene once. Slope, step-height and region-area input changes recalculate when committed (blur/Enter); no scan analysis runs per frame. Move/Rotate/Scale and added objects invalidate the derived data; click **Recalculate walk surfaces** afterwards. Original GLB geometry and the separate Cannon Physics Test remain unchanged.
 
-**WASD / arrows** move along world X/Z (W = −Z, D = +X). **Space** jumps when grounded, **R / Respawn** resets, and **Esc / Back to Editor** restores the editor camera. One scene unit is assumed to be one metre; align Y up and scale the scan before analysis. The camera follows a fixed world direction. A ray from the player to the desired camera position shortens the viewing distance at walls or ceilings in the collision mesh. The avatar hides at close range. The check covers the centre of the view, so edges and differences between a simplified proxy and the original scan may still clip.
+In Walk Test, Game Test and exported games, **WASD / arrows** move relative to the camera on the horizontal plane. Drag with the mouse, scroll on a trackpad or swipe on touch to look around. **V** switches between the default follow camera and first person. **C** restores the starting view. **Space** jumps when grounded and **R / Respawn** resets the player. In the editor, **Esc / Back to Editor** restores the pre-test view.
+
+A ray from the player to the desired camera position shortens the viewing distance at walls or ceilings in the collision mesh. The avatar hides at close range. The check covers the centre of the view, so edges and differences between a simplified proxy and the original scan may still clip.
 
 ### Connected regions and slope
 
@@ -197,7 +212,7 @@ Shared edges are joined using union/find and a 1 mm coordinate key. Unmatched bo
 
 Very small triangles can contribute to a large floor: the old per-triangle area filter has been replaced by **Minimum region area**, default **0.1 m²**. Smaller isolated components are omitted from walkability, while their collision remains. Triangles with the same three vertices after 1 mm quantization are deduplicated in derived data; if duplicate winding disagrees, the more upward orientation wins. Nearby arbitrary overlapping surfaces are not merged. Area is therefore still an estimate.
 
-Each region has summed area, triangle count, area-weighted center and minimum/maximum height. The inspector displays region count, active region, area and height range using a fixed number of elements. Auto Spawn prefers the largest region with a valid spawn, trying up to 512 distributed candidates across at most 16 regions. A smaller region can win if larger ones have no tested usable spawn. Regions are geometric components, not a navigation mesh or a guarantee of reachability.
+Each region has summed area, triangle count, area-weighted center and minimum/maximum height. The inspector displays region count, active region, area and height range using a fixed number of elements. Auto Spawn tries up to 512 distributed candidates across at most 16 regions, usually largest first. A broad, flat floor beneath a likely roof can take priority in a room. A smaller region can win if larger ones have no tested usable spawn. Regions are geometric components, not a navigation mesh or a guarantee of reachability.
 
 ### Spawn editing and validation
 
@@ -335,7 +350,7 @@ The comparison displays all four triangle counts, active mode, achieved vs reque
 estimated errors and generation timings. Cached variants are reused on view switches;
 recipe changes regenerate affected data and revalidate walkability/spawn. Crop preview and
 undo history are intentionally session-only; saved crop steps and optimization/proxy settings
-are rebuilt from the separately retained original GLB when opening a v5 project.
+are rebuilt from the verified GLB when opening a v5 project.
 
 Representative local scan check (448,567 triangles): default Optimized produced 199,999
 triangles without a pronounced degradation in the inspected overview/detail screenshots.

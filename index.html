@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f4f3ef" />
     <title>AGC · Automatic Game Creator</title>
-    <meta name="description" content="Turn a local GLB scan into a playable 3D scene. Build a game, test it and export a standalone ZIP in your browser." />
+    <meta name="description" content="Turn a local 3D scan into a playable 3D scene. Build a game, test it and export a standalone ZIP in your browser." />
   </head>
   <body>
     <div class="shell">
@@ -29,14 +29,14 @@
           <button id="openExampleBtn" class="quiet-button" hidden>Try example</button>
           <button id="openProjectBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Open Project</button>
           <input id="projectInput" type="file" accept=".agc,.json,application/json" hidden />
-          <button id="exportBtn" class="quiet-button" title="Save editor settings as .agc and keep the original GLB to reopen"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Save Project</button>
+          <button id="exportBtn" class="quiet-button" title="Save editor settings as .agc and keep your source model to reopen"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Save Project</button>
           <button id="promptShortcut" class="quiet-button" aria-label="Jump to AI Prompt" aria-controls="createTools">AI Prompt ↓</button>
           <button id="aiSettings" class="icon-button" aria-labelledby="aiSettingsLabel" aria-haspopup="dialog" title="AI settings"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg><span id="aiSettingsLabel">AI setup</span></button>
           <button id="helpBtn" class="icon-button" aria-label="Help" aria-haspopup="dialog">?</button>
         </div>
       </header>
       <div class="project-notice">
-        <span id="projectStatus" role="status">Drafts save settings locally. Keep your original GLB to reopen a scene.</span>
+        <span id="projectStatus" role="status">Drafts save settings locally. Keep the source model to reopen a scene.</span>
         <button id="recoverDraft" aria-haspopup="dialog" hidden>Recover draft</button>
         <button id="draftsBtn" aria-haspopup="dialog" aria-label="Local drafts" title="Local drafts and autosave settings">Drafts</button>
         <button id="chooseProjectScan" hidden>Choose original GLB</button>
@@ -98,10 +98,10 @@
                 <h1>Bring a scan<br /><span>into play.</span></h1>
                 <p>Import a 3D scan, describe your game in AI Prompt and play it in your browser.</p>
                 <div class="intro-actions">
-                  <button id="importEmptyBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Import a GLB</button>
+                  <button id="importEmptyBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Import 3D model</button>
                   <button id="tryIslandBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Try example</button>
                 </div>
-                <small>Or drop a GLB here · Up to 250 MB</small>
+                <small>Drop a GLB (250 MiB) or glTF, OBJ, STL, PLY or OFF (32 MiB)</small>
                 <div id="aiWelcome" hidden>
                   <button id="aiSetup" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="m10 4 2 6 6 2-6 2-2 6-2-6-6-2 6-2Zm9-2v6m-3-3h6"/></svg> Set up OpenAI</button>
                   <span>Optional</span>
@@ -114,7 +114,7 @@
               </div>
             </div>
             <div id="dropOverlay" class="drop-overlay">
-              <span>＋</span><b>Drop GLB to import</b
+              <span>＋</span><b>Drop a 3D model here</b
               ><small>File stays on this device</small>
             </div>
             <div id="loadingOverlay" class="loading-overlay" hidden>
@@ -130,8 +130,12 @@
               ><span class="axis-z">Z</span><i></i>
             </div>
             <div id="playControls" hidden>
+              <div id="cameraActions" role="group" aria-label="Play camera">
+                <button id="lookView" type="button" aria-pressed="false" aria-keyshortcuts="V" title="Switch between follow view and first person (V)">First person</button>
+                <button id="lookReset" type="button" aria-keyshortcuts="C" title="Restore the starting camera (C)">Reset view</button>
+              </div>
               <div id="routeCue" aria-hidden="true" hidden></div>
-              <span class="key-guide"><kbd>WASD</kbd> Move <kbd>Space</kbd> Jump <span id="pauseGuide"><kbd>P</kbd> Pause</span> <kbd>R</kbd> Restart <span id="escapeGuide"><kbd>Esc</kbd> Exit</span></span>
+              <span class="key-guide"><kbd>WASD</kbd> Move <span>· Drag to look</span> <kbd>Space</kbd> Jump <span id="pauseGuide"><kbd>P</kbd> Pause</span> <kbd>R</kbd> Restart <span id="escapeGuide"><kbd>Esc</kbd> Exit</span></span>
               <div class="touch-controls" aria-label="Touch controls" role="group">
                 <button data-key="w" aria-label="Move forward">↑</button>
                 <button data-key="a" aria-label="Move left">←</button>
@@ -228,7 +232,7 @@
                     <button id="sendIdea" aria-label="Try prompt on Pine Island" title="Try prompt on Pine Island" class="chat-send"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
                   </div>
                 </div>
-                <button id="promptImport" class="quiet-button"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg> Choose a GLB</button>
+                <button id="promptImport" class="quiet-button"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg> Choose a 3D model</button>
               </section>
               <section id="promptPaused" class="panel-section" hidden>
                 <h2>Return to editing</h2>
@@ -617,6 +621,16 @@
             </section>
             <section id="walkPanel" class="panel-section" tabindex="-1" hidden>
               <div class="section-title">WALK SETTINGS</div>
+              <details id="scanSize" hidden>
+                <summary>Scan size · <span id="measuredSize"></span></summary>
+                <p id="sizeHint" class="fine-print"></p>
+                <label class="field-label">Longest side (m)<input type="number" id="actualLength" min="0" max="10000" step="any" inputmode="decimal" placeholder="Metres" /></label>
+                <div class="size-actions">
+                  <button id="applySize" class="quiet-button">Set size</button>
+                  <button id="undoSize" class="quiet-button" hidden>Undo size</button>
+                </div>
+                <p id="scaleNotice" role="status" class="fine-print"></p>
+              </details>
               <p id="walkStatus" role="status" class="fine-print">Import a scan to detect walkable surfaces.</p>
               <label class="field-label">Maximum slope (°)<input id="walkSlope" type="number" min="0" max="50" value="40" /></label>
               <label class="field-label">Minimum region area (m²)<input id="walkArea" type="number" min="0" max="10" step="0.01" value="0.1" /></label>
@@ -637,7 +651,7 @@
               <label class="walk-toggle"><input id="walkSurfaces" type="checkbox" /> Show Walkable</label>
               <label class="walk-toggle"><input id="walkColliders" type="checkbox" /> Show Collision</label>
               <label class="walk-toggle"><input id="walkMarkers" type="checkbox" checked /> Show Spawn / Player</label>
-              <p class="fine-print">WASD / arrows: move · Space: jump · R: respawn · Esc: editor. World axes: W = −Z, D = +X. Units assumed metres. Small steps use the configured height. Spawn and walk settings are saved in the project.</p>
+              <p class="fine-print">Move with WASD or arrows. Drag, swipe or scroll to look around. V switches view, C resets it. Space jumps, R respawns and Esc returns to the editor. Small steps use the configured height. Spawn and walk settings are saved in the project.</p>
               <label><input id="performanceToggle" type="checkbox"> Performance HUD</label>
               <output id="walkTelemetry" class="fine-print"></output>
             </section>
@@ -670,7 +684,7 @@
           </div>
           <div class="inspector-footer">
             <button id="downloadScan" class="file-button" hidden title="Download the original GLB to reopen your saved project">Download original GLB</button>
-            <button id="fileButton" class="file-button">＋ Import GLB</button
+            <button id="fileButton" class="file-button">＋ Import model</button
             ><input
               id="fileInput"
               type="file"
@@ -731,7 +745,7 @@
         <div class="dialog">
           <div class="empty-kicker">UNSAVED CHANGES</div>
           <h2 id="unsavedTitle">Keep your current scene?</h2>
-          <p>Download the current settings before opening the next scene. Keep the original GLB with your project.</p>
+          <p>Download the current settings before opening the next scene. Keep the source model or its GLB copy with your project.</p>
           <p id="changeConfirm" role="status" hidden>Check that scene.agc was saved. If the download was cancelled, try again or keep editing this scene.</p>
           <p id="changeError" role="alert" hidden>Could not save. Cancel and check the project first.</p>
           <div class="replace-actions">
@@ -748,7 +762,7 @@
           <div class="empty-kicker">THIS BROWSER</div>
           <h2 id="draftsTitle">Local drafts</h2>
           <label><input type="checkbox" id="draftsEnabled" /> Save unsaved changes automatically</label>
-          <p>Drafts include settings and object names. Keep your GLB separately. Each scene keeps its last project download, up to eight copies across tabs if space allows. Turning this off removes download copies and active drafts across open tabs. You can delete older drafts individually.</p>
+          <p>Drafts include settings and object names. Keep your source model separately. Each scene keeps its last project download, up to eight copies across tabs if space allows. Turning this off removes download copies and active drafts across open tabs. You can delete older drafts individually.</p>
           <div id="draftList"></div>
         </div>
       </dialog>
@@ -810,7 +824,7 @@
               <p>For a manual start with Node.js, open a terminal in the extracted <b>agc-local</b> folder and run <code>node agc.mjs --open</code>. Only run downloads you trust.</p>
               <p id="aiOtherPort" hidden>If the address differs or pop-ups are blocked, use the local editor directly. Choose <b>AI setup</b> there.</p>
               <div id="aiTransfer" hidden>
-                <p>To move this scene to the local editor, save the project and keep the original GLB. Choose <b>Open Project</b> there.</p>
+                <p>To move this scene to the local editor, save the project and keep your source model or its GLB copy. Choose <b>Open Project</b> there.</p>
                 <button id="aiSaveScene" class="quiet-button">Save Project</button>
                 <button id="aiSaveScan" class="quiet-button">Save original GLB</button>
               </div>
@@ -852,8 +866,8 @@
             <a href="./windows.html" target="_blank" rel="noopener noreferrer">Windows quick start (Deutsch) ↗</a></p>
           <ol>
             <li>
-              <b>Import</b> a local GLB. It is parsed in your browser and never
-              uploaded.
+              <b>Import</b> a local GLB, embedded glTF, OBJ, STL, PLY or OFF mesh. Use a single file with faces. AGC converts other formats to GLB on this device. External files and point clouds are unsupported.
+              Check the size under <b>Advanced → Walk → Scan size</b> before placing objects.
             </li>
             <li>
               <b>Align</b> it with Move, Rotate, Scale, Ground and the numeric
@@ -862,6 +876,7 @@
             <li>
               <b>Walk Test</b> checks surfaces and spawn. Move with WASD or
               arrow keys, jump with Space, use R to respawn, and press Esc to return.
+              Drag with the mouse, swipe or scroll on a trackpad to look around. Use <b>V</b> for first person in rooms and <b>C</b> to reset the view.
             </li>
             <li>
               <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. Small scans without a player start are automatically fitted to 40 m when possible. Undo map scale restores the original size before gameplay edits.
@@ -878,7 +893,7 @@
             </li>
             <li>
               <b>Save Project</b> downloads the editor settings. Keep the
-              original GLB alongside the project file to reopen it. <b>Export playable ZIP</b> embeds scans up to 16 MiB. Larger scans ship alongside the game as <b>scan.glb</b>.
+              source model or its GLB copy alongside the project file to reopen it. <b>Export playable ZIP</b> embeds scans up to 16 MiB. Larger scans ship alongside the game as <b>scan.glb</b>.
             </li>
           </ol>
           <p>

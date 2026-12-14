@@ -11,7 +11,7 @@ test('compact editor keeps import and inspector controls reachable without exter
   });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Open Project' })).toBeInViewport();
-  await expect(page.getByRole('button', { name: 'Import a GLB' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Import 3D model' })).toBeInViewport();
   await page.locator('#walkBtn').scrollIntoViewIfNeeded();
   await expect(page.locator('#walkBtn')).toBeInViewport();
   await expect(page.locator('#fileButton')).toBeVisible();

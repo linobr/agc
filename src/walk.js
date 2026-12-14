@@ -1,3 +1,4 @@
+import { roomFloorRegions, roomSized, roomSpawnTriangle } from './room-scale.js';
 import { collisionRootFor } from './scan-optimize.js';
 import * as THREE from 'three';
 import { buildRegions } from './walk-regions.js';
@@ -69,19 +70,28 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
   const regionMs = performance.now()-regionStart;
   const colliderStart = performance.now(), buckets = new Map();
   let references = 0;
-  triangles.forEach((t,id) => {
-    cells(new THREE.Box3().setFromPoints([t.a,t.b,t.c]).expandByScalar(0.001), k => {
+  const scanBounds = new THREE.Box3();
+  const bounds = triangles.map((t,id) => {
+    const box = new THREE.Box3().setFromPoints([t.a,t.b,t.c]);
+    if (t.isScan) scanBounds.union(box);
+    cells(box.expandByScalar(0.001), k => {
       if (++references > LIMITS.references) throw new Error('Walk spatial budget exceeded. Use a smaller scan section.');
       if (!buckets.has(k)) buckets.set(k, []);
       const b = buckets.get(k);
       if (b.length >= LIMITS.perCell) throw new Error('Scan is too dense in one area for a stable Walk Test.');
       b.push(id);
     });
+    return box;
   });
+  const room = roomSized(...scanBounds.getSize(new THREE.Vector3()).toArray());
   const colliderMs = performance.now()-colliderStart;
-  const query = box => {
+  const query = (box, narrow = false) => {
     const ids = new Set();
-    cells(box, k => { for (const id of buckets.get(k) || []) ids.add(id); });
+    cells(box, k => {
+      for (const id of buckets.get(k) || []) {
+        if (!narrow || box.intersectsBox(bounds[id])) ids.add(id);
+      }
+    });
     return [...ids].map(id => triangles[id]);
   };
   // The short chase-camera segment uses the same collision mesh and spatial
@@ -133,9 +143,12 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     });
     return blocked;
   };
+  // Dense rooms can put thousands of unrelated faces in a 2 m cell.
+  // Keep all triangle boxes within reach, including the 0.65 m enemy
+  // contact ray, vertical separation, and room for collision corrections.
   const nearby = position => query(new THREE.Box3(
-    position.clone().add(new THREE.Vector3(-radius-0.05,-0.05,-radius-0.05)),
-    position.clone().add(new THREE.Vector3(radius+0.05,1.85,radius+0.05))));
+    position.clone().add(new THREE.Vector3(-.7,-1,-.7)),
+    position.clone().add(new THREE.Vector3(.7,2.2,.7))), true);
   const clear = position => {
     const ts = nearby(position), point = new THREE.Vector3();
     return offsets.every(y => {
@@ -146,7 +159,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
   // Nearest hit wins, even if steep: never probe through an obstacle to a floor below it.
   const support = (position, up=0.2, down=0.25) => {
     const ray = new THREE.Ray(position.clone().add(new THREE.Vector3(0,up,0)),new THREE.Vector3(0,-1,0));
-    const ts = query(new THREE.Box3(position.clone().add(new THREE.Vector3(-0.001,-down,-0.001)),position.clone().add(new THREE.Vector3(0.001,up,0.001))));
+    const ts = query(new THREE.Box3(position.clone().add(new THREE.Vector3(-0.001,-down,-0.001)),position.clone().add(new THREE.Vector3(0.001,up,0.001))), true);
     let best = null;
     for (const t of ts) {
       const hit = ray.intersectTriangle(t.a,t.b,t.c,false,new THREE.Vector3());
@@ -170,11 +183,23 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
   let spawn = null, activeRegion = regions[0] || null;
   // Bounded, distributed attempts within the largest regions rather than the first tiny triangles.
   let attempts = 0;
-  for (const region of regions.slice(0,16)) {
+  const largest = regions.slice(0,16);
+  const spawnPoint = t => {
+    const p = t.getMidpoint(new THREE.Vector3());
+    p.y += radius * (1 / t.walkNormal.y - 1) + .04;
+    return p;
+  };
+  for (const region of room ? roomFloorRegions(largest) : largest) {
+    const middle = room && roomSpawnTriangle(region);
+    if (middle) {
+      attempts++;
+      const p = spawnPoint(middle);
+      if (validateSpawn(p).valid) { spawn=p; activeRegion=region; break; }
+    }
     const stride = Math.max(1,Math.ceil(region.triangles.length/128));
     for (let i=0;i<region.triangles.length && attempts<512;i+=stride) {
       attempts++;
-      const p = region.triangles[i].getMidpoint(new THREE.Vector3()).add(new THREE.Vector3(0,radius*(1/region.triangles[i].walkNormal.y-1)+0.04,0));
+      const p = spawnPoint(region.triangles[i]);
       if (validateSpawn(p).valid) { spawn=p; activeRegion=region; break; }
     }
     if (spawn || attempts>=512) break;
@@ -183,24 +208,36 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     nearby, trianglesIn: query, clear, support, validateSpawn, wallBetween, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
     timings: { walkabilityMs, regionMs, colliderMs, totalMs:performance.now()-started }, comparisons };
 }
-// Keep movement aligned to world axes. Move in immediately at a wall, then
-// ease back out to avoid abrupt zooms as the player clears an obstacle.
+// Orbit the original chase arm and aim point around the player's eyes.
+// Pull in immediately at walls and ease back out as the player clears them.
 export function chaseCamera(walk) {
-  const offset = new THREE.Vector3(0, 3.32, 4.1);
-  const full = offset.length(), direction = offset.normalize();
+  const full = Math.hypot(3.32, 4.1), direction = new THREE.Vector3();
   const eye = new THREE.Vector3(), target = new THREE.Vector3();
-  let clearance = full, distance = full, last = null;
-  return (camera, foot, dt) => {
-    if (!last || !last.equals(foot)) {
-      eye.copy(foot).y += 1.48;
+  const last = new THREE.Vector3(), angles = new THREE.Euler();
+  let clearance, distance, lastYaw, lastPitch;
+  return (camera, foot, dt, { yaw = 0, pitch = 0, firstPerson = false } = {}) => {
+    eye.copy(foot).y += 1.48;
+    if (firstPerson) {
+      camera.position.copy(eye);
+      camera.quaternion.setFromEuler(angles.set(pitch, -yaw, 0, 'YXZ'));
+      lastYaw = undefined;
+      return false;
+    }
+    if (yaw !== lastYaw || pitch !== lastPitch || !last.equals(foot)) {
+      const sin = Math.sin(yaw), cos = Math.cos(yaw);
+      const up = Math.sin(pitch), flat = Math.cos(pitch);
+      const back = 4.1 * flat + 3.32 * up;
+      direction.set(-back * sin, 3.32 * flat - 4.1 * up, back * cos).divideScalar(full);
+      const ahead = 1.5 * flat + .58 * up;
+      target.set(ahead * sin, 1.5 * up - .58 * flat, -ahead * cos).add(eye);
       clearance = walk.cameraClearance(eye, direction, full);
-      if (!last || last.distanceToSquared(foot) > 4) distance = clearance;
-      if (!last) last = new THREE.Vector3();
+      if (lastYaw === undefined || last.distanceToSquared(foot) > 4) distance = clearance;
+      lastYaw = yaw;
+      lastPitch = pitch;
       last.copy(foot);
     }
     distance = Math.min(clearance, distance + dt * 6);
     camera.position.copy(eye).addScaledVector(direction, distance);
-    target.set(foot.x, foot.y + .9, foot.z - 1.5);
     camera.lookAt(target);
     // If the camera has moved to eye level, keep the avatar out of the way.
     return distance > 2.35;

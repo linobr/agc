@@ -15,13 +15,13 @@
   &nbsp;·&nbsp; <a href="docs/TECHNICAL_GUIDE.md">Technical guide</a>
 </p>
 
-Turn a 3D scan into a playable collection game in your browser. Import a self-contained GLB, check the starting point and describe what to add in English or German. AGC places objects on walkable ground and lets you preview changes before you apply them.
+Turn a 3D scan into a playable collection game in your browser. Import a GLB, embedded glTF, OBJ, STL, PLY or OFF mesh, check the starting point and describe what to add in English or German. AGC places objects on walkable ground and lets you preview changes before you apply them.
 
 **Try it without an account.** Open the [editor](https://linobr.github.io/agc/), choose **Try example** and enter “Create a game with a star, a coin, a treasure chest and a guard.” Press **Enter**, review the route, choose **Replace gameplay** and start **Game Test**.
 
 - **Build locally** with [826 bundled models](#add-scenery), 16 built-in designs, [jump pads](#try-a-jump-pad-for-free) and editable rules. Browse 1,408 additional models for optional download. No API key is needed for library searches.
 - **Ask for advice or combine edits** in [AI chat](#ask-a-question-or-combine-edits) with your own OpenAI API key. [Download AGC Local](https://linobr.github.io/agc/agc-local.zip) and follow the [one-request test](#connect-your-own-openai-key).
-- **Share a game** as a [playable ZIP](#share-a-playable-zip). Keep the original GLB with the project if you want to edit it later.
+- **Share a game** as a [playable ZIP](#share-a-playable-zip). Keep the source model or its GLB copy with the project if you want to edit it later.
 
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
@@ -61,11 +61,15 @@ Download [production-game.agc](https://linobr.github.io/agc/examples/production-
 
 ### Start with your own scan
 
-1. Select **Import GLB** or drop a self-contained `.glb` file into the viewport. AGC checks the surfaces and looks for a safe start. **Cancel analysis** keeps the current scene.
-2. A standalone scan narrower than 4 m in both horizontal directions may be too small for a player. If it has no valid start, AGC tries a 40 m map and keeps that scale only when it finds a start. Choose **Undo map scale** before editing gameplay to restore the original size. Your GLB stays unchanged.
+Choose a single mesh with faces. AGC accepts **GLB up to 250 MiB** and converts **embedded glTF 2.0, OBJ, STL, PLY and OFF up to 32 MiB** locally. External textures, companion files and point clouds are unsupported. Use a self-contained GLB or glTF to keep textures.
+
+1. Select **Import 3D model** or drop the file into the viewport. AGC checks the surfaces and looks for a safe start. **Cancel analysis** keeps the current scene.
+2. Check **Advanced → Walk → Scan size** before placing objects. Room scans in metres keep their 1:1 scale. If the units are unclear, compare a known measurement and enter the longer horizontal side in metres under **Longest side (m)**. Choose **Set size** and try **Walk Test**. **Undo size** restores the previous scale.
 3. Open **Advanced → Scan** to compare the original, cleaned and optimized meshes. Use **Walk Test** to check the starting point and floor. If the start is invalid, adjust the scan or place a new start under **Advanced → Walk**.
 4. Once you have a valid start, select 1–5 **Gems on route** and choose **Create starter game**. The gameplay list can be empty or contain only jump pads. AGC keeps the pads, routes around active ones and simulates the round trip.
 5. Follow the directions to each gem and back to the goal. Press **Esc** to edit. **Undo starter game** removes the generated objects before your first gameplay edit or reload.
+
+For a new standalone scan under 1 m in all three dimensions with no valid start, AGC tries a 40 m map. It keeps this size only if it finds a start. The source stays unchanged.
 
 If AGC cannot verify a route, move the start or [place objects manually](#build-without-prompts). When replacing a scan with test boxes or gameplay, **Start fresh** resets the scene. **Keep objects and rules** retains their positions, lighting and walk settings. **Cancel** keeps your current scene.
 
@@ -73,7 +77,7 @@ If AGC cannot verify a route, move the start or [place objects manually](#build-
 
 ### Describe your game
 
-Type one request (up to 400 characters) in the **AI Prompt** chat on the right. You can start before importing a GLB or choosing **Use Pine Island**. Your idea carries over to the first scene. If the map has no player start, follow the steps in the chat to enable previews.
+Type one request (up to 400 characters) in the **AI Prompt** chat on the right. You can start before importing a model or choosing **Use Pine Island**. Your idea carries over to the first scene. If the map has no player start, follow the steps in the chat to enable previews.
 
 Choose **+** for **Edit game**, **AI chat**, **Objects** or **Mission**. Picking a preset fills the input so you can edit it first. **Enter** can start a local preview and **Shift+Enter** adds a new line. Only **Preview with OpenAI** can use API credits.
 
@@ -213,7 +217,10 @@ Triggers also support **Player leaves zone**. Collectibles use **Collectible col
 | --- | --- | --- |
 | Editor | Move, Rotate, Scale | Transform the selected object |
 | Editor | Focus, Ground, Reset | Center the camera, place an object on the floor or restore its import transform |
-| Walk or Game Test | WASD or arrow keys | Move on the horizontal plane |
+| Walk or Game Test | WASD or arrow keys | Move relative to the camera. W moves forward. |
+| Walk or Game Test | Drag with the mouse, scroll on a trackpad or swipe on touch | Look around |
+| Walk or Game Test | V / First person | Switch between follow view and first person |
+| Walk or Game Test | C / Reset view | Restore the starting camera |
 | Walk or Game Test | Space | Jump from the ground |
 | Touch | On-screen arrows and Jump | Hold to move and tap to jump |
 | Game Test or exported game | P or Pause | Pause or resume the game and clock |
@@ -231,13 +238,13 @@ During play, the direction arrow points toward the next waypoint even when the c
 
 | What you want | What to save |
 | --- | --- |
-| Edit your game later | **Save Project** downloads `scene.agc`. Keep it with the original `.glb`. |
+| Edit your game later | **Save Project** downloads `scene.agc`. Keep the unchanged source model or use **Download GLB copy** after conversion. |
 | Share a playable game | **Export playable ZIP** bundles the player, game settings and full original scan. |
 | Recover recent edits in this browser | **Drafts** stores settings for this browser profile and site address. |
 
 ### Reopen a project
 
-Choose **Open Project**, select the `.agc` file and use **Choose original GLB** when prompted. Keep the original filename and byte size. On HTTPS or localhost, AGC also checks a saved SHA-256 digest when one is present. A failed validation leaves your current scene intact.
+Choose **Open Project** and select the `.agc` file. For a GLB, use **Choose original GLB**. For a converted scan, use **Choose model or GLB copy** and select the unchanged source (such as `room.obj`) or its saved copy (`room.obj.glb`). Keep the filenames unchanged. AGC checks the resulting GLB name, byte size and any saved SHA-256 digest. Projects with a digest require HTTPS or localhost. A failed validation leaves your current scene intact.
 
 Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
 
@@ -246,7 +253,7 @@ AGC opens [project versions 1–11](AGC_PROJECT_FORMAT.md) and saves the earlies
 <details>
 <summary>Recover an edit or a download</summary>
 
-- Use **Recover draft → Restore** and select the original GLB again. Drafts can contain file names, object names and rule text. AGC keeps scan data, prompt text and credentials out of the draft.
+- Use **Recover draft → Restore** and select the original model or its GLB copy again. Drafts can contain file names, object names and rule text. AGC keeps scan data, prompt text and credentials out of the draft.
 - When switching scenes with unsaved changes, you can download a copy, discard changes or cancel. Check your Downloads folder after saving. Browsers cannot reliably confirm that a file reached disk.
 - With drafts enabled, **Drafts → Last download → Recover copy** restores a scene’s last downloaded settings. AGC keeps up to eight such copies per browser profile and address, subject to free space. Delete an older copy to make room.
 - If a backup disappears, AGC warns before discarding unconfirmed edits. A second tab can restore its own working copy. If the source changes during file selection, reopen **Drafts** and review that version.
@@ -256,14 +263,14 @@ AGC opens [project versions 1–11](AGC_PROJECT_FORMAT.md) and saves the earlies
 
 ### Share a playable ZIP
 
-**The ZIP includes the entire original scan, including hidden and cropped areas.** Remove private geometry and textures permanently from the source GLB before importing it for a game you plan to share.
+**The ZIP includes the entire original scan, including hidden and cropped areas.** Remove private geometry and textures permanently from the source model before importing it for a game you plan to share.
 
 1. Review **Game readiness**, play the route and resolve any pending prompt or crop previews.
 2. In the production editor, select **Export playable ZIP**. **Cancel export** stops preparation. Switching scenes or editing the game prevents an outdated ZIP from downloading.
 3. For scans up to 16 MiB, unzip and open `index.html` in a WebGL 2 browser. You can also host that file on a static website.
 4. For larger scans up to 250 MiB, extract both files. Open `index.html` and select the included `scan.glb`. The player verifies the checksum before starting.
 
-The 16 MiB threshold applies to the original scan. Included models and player code increase the download size. The exported game runs offline. For more detail, see [playable ZIP exports](docs/TECHNICAL_GUIDE.md#share-a-playable-zip).
+The 16 MiB threshold applies to the GLB after any conversion. Included models and player code increase the download size. The exported game runs offline. For more detail, see [playable ZIP exports](docs/TECHNICAL_GUIDE.md#share-a-playable-zip).
 
 <a id="openai-mit-eigenem-schlüssel-optional"></a>
 
@@ -279,7 +286,7 @@ AGC’s built-in **Commands** mode understands short English and German requests
 
 ### Connect your own OpenAI key
 
-**Start AGC Local.** Save your work and keep the original GLB. Download the [current portable ZIP](https://linobr.github.io/agc/agc-local.zip), install [Node.js 22 or later](https://nodejs.org/) and extract the entire ZIP. Keep the server window open while editing.
+**Start AGC Local.** Save your work and keep the original model or its GLB copy. Download the [current portable ZIP](https://linobr.github.io/agc/agc-local.zip), install [Node.js 22 or later](https://nodejs.org/) and extract the entire ZIP. Keep the server window open while editing.
 
 - **Windows** — Double-click **Start AGC.cmd**.
 - **macOS or Linux** — From the extracted folder, run `node agc.mjs --open`. macOS can block the unsigned **Start AGC.command** launcher. The [Mac app](docs/MAC.md) includes Node.js when a verified release is available.
@@ -337,7 +344,7 @@ These screenshots show an earlier prototype. The original scan is private. A [Ge
 
 | Area | What you can do |
 | --- | --- |
-| Import | Move, rotate, scale and align a GLB to the ground |
+| Import | Move, rotate, scale and align a model to the ground |
 | Scan cleanup | Analyze components, remove isolated fragments, preview crops and undo edits |
 | Optimization | Compare Original, Cleaned and Optimized views and tune a separate collision proxy |
 | Walk Test | Check connected regions, slopes, step heights, ground contact and spawn |
@@ -394,7 +401,7 @@ Open [the local editor](http://127.0.0.1:5173/agc/) or use the URL Vite prints, 
 
 | Dependency | Role | Pinned version |
 | --- | --- | --- |
-| Three.js | Rendering, GLB import and editing | `0.180.0` |
+| Three.js | Rendering, model import and editing | `0.180.0` |
 | cannon-es | Rigid body tests | `0.20.0` |
 | meshoptimizer | Mesh simplification with an error limit | `1.3.0` |
 | Vite | Development server and production build | `8.4.0` |
@@ -463,7 +470,7 @@ AGC is a prototype for collection games and interactive scans. Prompts edit supp
 
 | Resource | Limit |
 | --- | --- |
-| Source scan | One self-contained GLB per project, up to 250 MiB |
+| Source scan | One file per project. GLB up to 250 MiB. Embedded glTF, OBJ, STL, PLY or OFF up to 32 MiB. OBJ, STL, PLY and OFF allow up to 600,000 triangles. |
 | Scan cleanup | Up to 600,000 triangles for supported static meshes |
 | Walk input | Up to 100,000 triangles, with additional density, region and spawn checks |
 | Generated route | 1–5 pickups and a return goal |

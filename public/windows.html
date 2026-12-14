@@ -41,9 +41,10 @@
     <section>
       <h2>Dein erster Test im Editor</h2>
       <ol>
-        <li>Klicke auf <strong>Try example</strong>. AGC lädt die Insel mit einem fertigen Spiel. Für einen eigenen Scan wähle stattdessen <strong>Import GLB</strong>.</li>
+        <li>Klicke auf <strong>Try example</strong>. AGC lädt die Insel mit einem fertigen Spiel. Für einen eigenen Scan wähle <strong>Import 3D model</strong> und öffne eine GLB-Datei oder ein Modell in einem der unten genannten Formate.</li>
         <li>Starte <strong>Walk Test</strong>, um die Karte zu erkunden, oder <strong>Game Test</strong>, um das Spiel auf der Insel zu testen.</li>
-        <li>Bewege dich mit <kbd>WASD</kbd> oder den Pfeiltasten. Mit der <kbd>Leertaste</kbd> springst du, mit <kbd>R</kbd> startest du neu und mit <kbd>Esc</kbd> kommst du zurück zum Editor.</li>
+        <li>Bewege dich mit <kbd>WASD</kbd> oder den Pfeiltasten. Zum Umschauen ziehst du mit gedrückter linker Maustaste oder scrollst mit zwei Fingern auf dem Touchpad. Mit <kbd>V</kbd> wechselst du in die Ich-Perspektive, mit <kbd>C</kbd> setzt du die Ansicht zurück.</li>
+        <li>Mit der <kbd>Leertaste</kbd> springst du, mit <kbd>R</kbd> startest du neu und mit <kbd>Esc</kbd> kommst du zurück zum Editor.</li>
       </ol>
     </section>
     <section>
@@ -54,8 +55,13 @@
       <p>Unter <strong>+ → 3D library</strong> kannst du Modelle direkt auswählen. <strong>Include online models</strong> zeigt weitere Vorschaubilder. Im Chat ergänzt <strong>Check online for missing models</strong> die Suche, zum Beispiel für <em lang="en">Add an ambulance</em>. GitHub erhält nur die Katalog- und Dateianfragen. Diese Suche kostet keine API-Credits.</p>
     </section>
     <section>
+      <h2>Eigene Modelle und Raumscans</h2>
+      <p>AGC öffnet GLB bis 250 MiB. Für eingebettetes glTF, OBJ, STL, PLY und OFF gilt ein Limit von 32 MiB. Verwende eine einzelne Datei mit Flächen. Externe Texturen und reine Punktwolken werden nicht geladen.</p>
+      <p>Prüfe vor dem Platzieren von Objekten unter <strong>Advanced → Walk → Scan size</strong> die Breite, Tiefe und Höhe. Passt der Massstab nicht, gib die längere horizontale Seite des gesamten Scans in Metern ein und klicke auf <strong>Set size</strong>. Bei Raumscans mit korrekten Metermassen kannst du direkt loslaufen.</p>
+    </section>
+    <section>
       <h2>Dein Projekt behalten</h2>
-      <p>Wähle <strong>Save Project</strong>. Hebe die Datei <code>.agc</code> und den ursprünglichen <code>.glb</code>-Scan zusammen auf. Bei der Insel hilft <strong>Download original GLB</strong>. Mit <strong>Open Project</strong> lädst du beides wieder. Online-Modelle können einen erneuten Download benötigen.</p>
+      <p>Wähle <strong>Save Project</strong>. Hebe die Datei <code>.agc</code> und die ursprüngliche Modelldatei zusammen auf. Bei anderen Formaten kannst du mit <strong>Download GLB copy</strong> eine passende GLB-Kopie speichern. Bei der Insel hilft <strong>Download original GLB</strong>. Mit <strong>Open Project</strong> lädst du beides wieder. Online-Modelle können einen erneuten Download benötigen.</p>
     </section>
     <details>
       <summary>Optional · Eigene OpenAI-API verwenden</summary>

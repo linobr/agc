@@ -8,12 +8,16 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { localGlbResourceURL, readLocalGlb } from "./glb.js";
+import { convertModel } from "./model-import.js";
+import { inspectModelFile, modelAccept, originalModelName, projectModelFile } from "./model-files.js";
+import { scanScale, scaleForLength, scaledPose } from "./room-scale.js";
 import * as CANNON from "cannon-es";
 import "./style.css";
 import "./inspector.css";
 import "./prompt-chat.css";
 import { initInspector } from "./inspector.js";
 import { analyzeWalk, chaseCamera, WalkPlayer, triangleOverlay } from "./walk.js";
+import { initLookControls, rotateGround } from './look-controls.js';
 import { makePlayer } from './player-model.js';
 import { createStarterGame, matchesRoute } from './starter-game.js';
 import { gameGuidance } from './route-guidance.js';
@@ -30,7 +34,7 @@ import { GameplayEditor } from "./gameplay-editor.js";
 import { inspectGameReadiness } from "./game-readiness.js";
 import { prepareAssets, onlineDownloadsNeeded, assetBytes, releaseUnusedAssets } from './asset-loader.js';
 import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableGame, readPlayableData } from "./playable-export.js";
-import { DEFAULT_WALK, MAX_PROJECT_BYTES, MAX_GLB_BYTES, fileName, checkScanName, checkImportPose, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
+import { DEFAULT_WALK, MAX_PROJECT_BYTES, fileName, checkImportPose, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
 
 const $ = (id) => document.getElementById(id);
 const offlineGame = $("agcOfflineGame");
@@ -254,7 +258,23 @@ const scanEditor = new ScanEditor(scene, {
 });
 const walkHelpers = new THREE.Group(), walkKeys = new Set();
 const touches = new Map();
+const canLook = () => !!walkPlayer && !gameSession?.won && !gameSession?.paused &&
+  !trialLost && !document.hidden && !document.querySelector('dialog[open]');
+const look = initLookControls(canvas, canLook);
+function changeView(toggle = false) {
+  if (toggle) look.toggle();
+  else look.reset();
+  $('lookView').setAttribute('aria-pressed', String(look.firstPerson));
+}
+function viewButton(toggle) {
+  if (!canLook()) return;
+  changeView(toggle);
+  canvas.focus({ preventScroll: true });
+}
+$('lookView').onclick = () => viewButton(true);
+$('lookReset').onclick = () => viewButton(false);
 function clearWalkInput() {
+  look.cancel();
   walkKeys.clear();
   touches.clear();
 }
@@ -577,16 +597,8 @@ async function importFile(file) {
   if (!file || !$("loadingOverlay").hidden) return;
   if (objects.length >= 500 && !objects.some(o => o.kind === "model"))
     return notify("A project can hold up to 500 scene objects.");
-  if (!file.name.toLowerCase().endsWith(".glb")) {
-    notify("Unsupported file. Choose a binary .glb model.");
-    return;
-  }
-  if (file.size > MAX_GLB_BYTES) {
-    notify("AGC supports GLB files up to 250 MB.");
-    return;
-  }
-  // Validate before showing a filename or asking to discard an existing game.
-  try { checkScanName(fileName(file.name)); }
+  let format;
+  try { format = inspectModelFile(file); }
   catch (error) { projectMessage(error.message); notify(error.message); return; }
   const replacing = objects.some(o => o.kind === 'model');
   const canKeep = replacing && !offlineGame &&
@@ -596,9 +608,16 @@ async function importFile(file) {
   scanEditor.cancelPreview();
   const token = ++loadToken;
   clearPendingProject();
-  showLoading(`Reading ${fileName(file.name)}`);
+  const converted = format !== 'glb';
+  showLoading((converted ? 'Converting ' : 'Reading ') + fileName(file.name));
   let root;
   try {
+    if (converted) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (token !== loadToken) return;
+      file = await convertModel(file);
+      if (token !== loadToken) return;
+    }
     const bytes = await readScan(file, token);
     if (token !== loadToken) return;
     const source = await scanMetadata(file, bytes);
@@ -632,22 +651,27 @@ async function importFile(file) {
     scanEditor.update();
     walkSettings.spawnMode = "auto"; walkSettings.spawn = null;
     rebuildWalk();
-    if(scan.cleanup.autoTune && scan.analysis.triangles>scan.cleanup.proxy.target) await scanEditor.autoTune(true);
+    const scaleInfo = scanScale(scan.analysis.bounds.dimensions);
+    if (scan.cleanup.autoTune && (scan.analysis.triangles > scan.cleanup.proxy.target ||
+        (scaleInfo.room && !walkData && scan.analysis.triangles > 4000))) await scanEditor.autoTune(true);
     // Only try a new scale on a standalone import. Restored projects, existing
     // game objects and scans that already have a usable start retain their size.
-    const fitMessage = !offlineGame && !walkData?.spawn && canFitMap(entry) ? fitMap(entry, true) : '';
+    const fitMessage = !offlineGame && !walkData?.spawn && scaleInfo.miniature && canFitMap(entry)
+      ? fitMap(entry, true) : '';
     showPanel('promptPanel', false);
     if (objects.length === 1 && !gameplayEditor.definitions.length && !sceneryLayer.items.length) drafts?.beginScene();
     else drafts?.beginEditedScene();
-    const reminder = entry.exportScanFile
+    const reminder = converted
+      ? 'Converted locally. Keep your ' + format.toUpperCase() + ' or download its GLB copy to reopen.'
+      : entry.exportScanFile
       ? "Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
       : "Save Project downloads settings only. Keep the original GLB to reopen.";
-    projectMessage(`${fitMessage || 'Scan imported.'} ${reminder}`);
+    projectMessage(`${fitMessage || scaleInfo.message || 'Scan imported.'} ${reminder}`);
     notify(fitMessage || `Imported ${source.fileName} · ${entry.meshes} ${entry.meshes === 1 ? 'mesh' : 'meshes'}`);
   } catch (error) {
     if (root && !objects.some(entry => entry.root === root)) cleanNode(root);
     if (token === loadToken) {
-      const message = error.name === "AbortError" ? "Scan analysis cancelled." : "GLB decode failed: " + error.message;
+      const message = error.name === "AbortError" ? "Scan analysis cancelled." : (converted ? "Model import failed: " : "GLB decode failed: ") + error.message;
       projectMessage(message);
       notify(message);
     }
@@ -724,7 +748,9 @@ function saveProject(duringSwitch = false) {
     const blob = new Blob([text], { type: "application/json" });
     download(blob, "scene.agc");
     const backedUp = !duringSwitch && drafts?.exported();
-    const reminder = objects.some(o => o.kind === 'model') ? ' Keep the original GLB with it.' : '';
+    const model = objects.find(o => o.kind === 'model');
+    const reminder = originalModelName(model?.source?.fileName) ? ' Keep the source file or download its GLB copy.' :
+      model ? ' Keep the original GLB with it.' : '';
     const previewNote = !$('cancelPrompt').hidden ? ' Only applied changes are saved. The prompt preview is excluded.' : '';
     projectMessage('Check Downloads for scene.agc.' + reminder + previewNote +
       (duringSwitch || backedUp ? '' : ' No local backup was made. Unsaved-change warnings stay on.'));
@@ -793,7 +819,7 @@ async function exportPlayable() {
       cancelExport('Scene changed. Export again to include your edits.');
       return false;
     };
-    projectMessage("Preparing the game and original GLB…");
+    projectMessage("Preparing the game and its GLB…");
     const response = await fetch(`${import.meta.env.BASE_URL}assets/agc-playable-template.html`, {
       mode: "same-origin", redirect: "error", signal,
     });
@@ -808,7 +834,7 @@ async function exportPlayable() {
     download(zip, "agc-playable.zip");
     projectMessage(model.exportScanFile
       ? "Extract both files. Open index.html and choose scan.glb from the same folder to play offline."
-      : "Unzip and open index.html, or put it on a static website to share by link. The original GLB is embedded.");
+      : "Unzip and open index.html, or put it on a static website to share by link. The full model is embedded as a GLB.");
   } catch (error) {
     if (!signal.aborted) projectMessage(`Could not export playable ZIP: ${error.message}`);
   } finally {
@@ -838,7 +864,11 @@ async function openProject(file, recovered = null, approval = null) {
       pendingApproval = approval;
       $("chooseProjectScan").hidden = false;
       $("cancelProject").hidden = false;
-      projectMessage(`Choose original GLB: ${model.source.fileName} (${model.source.byteLength} bytes). The scan is not embedded. Your current scene remains until loading succeeds. ${model.source.sha256 ? "SHA-256 will verify the scan." : "Filename and size only: this project has no checksum."}`);
+      const original = originalModelName(model.source.fileName);
+      $("chooseProjectScan").textContent = original ? 'Choose model or GLB copy' : 'Choose original GLB';
+      $("pendingPrompt").textContent = original ? 'Choose your model or its GLB copy to continue.' : 'Choose the original GLB or cancel opening the project to continue.';
+      projectMessage(original ? 'Choose ' + original + ' or ' + model.source.fileName + ' to reopen. Your current scene remains until loading succeeds.' :
+        `Choose original GLB: ${model.source.fileName} (${model.source.byteLength} bytes). The scan is not embedded. Your current scene remains until loading succeeds. ${model.source.sha256 ? "SHA-256 will verify the scan." : "Filename and size only: this project has no checksum."}`);
     } else if (!await applyProject(project, { token, recovered, approval })) return false;
     return token === loadToken;
   } catch (error) {
@@ -900,8 +930,8 @@ async function openProjectScan(file) {
   showLoading("Checking original scan…");
   let root;
   try {
-    if (file.size !== source.byteLength || fileName(file.name) !== source.fileName)
-      throw new Error(`Choose ${source.fileName} with exactly ${source.byteLength} bytes.`);
+    file = await projectModelFile(file, source);
+    if (token !== loadToken) return;
     const bytes = await readScan(file, token);
     if (token !== loadToken) return;
     const metadata = await scanMetadata(file, bytes);
@@ -909,7 +939,9 @@ async function openProjectScan(file) {
     if (source.sha256 && !metadata.sha256)
       throw new Error("Checksum verification requires HTTPS or localhost. Open the editor there and try again.");
     if (source.sha256 && metadata.sha256 !== source.sha256)
-      throw new Error("The scan checksum does not match. Choose the original, unchanged GLB.");
+      throw new Error(originalModelName(source.fileName)
+        ? 'The scan checksum does not match. Choose the unchanged model or its saved GLB copy.'
+        : 'The scan checksum does not match. Choose the original, unchanged GLB.');
     root = await decodeGLB(bytes);
     if (token !== loadToken) { cleanNode(root); return; }
     // A project without a checksum can gain one after reopening over HTTPS.
@@ -922,7 +954,7 @@ async function openProjectScan(file) {
     });
   } catch (error) {
     if (token === loadToken) projectMessage(error.name === "AbortError"
-      ? "Scan analysis cancelled. Choose the original GLB to retry, or cancel opening."
+      ? "Scan analysis cancelled. Choose the model again to retry, or cancel opening."
       : `Could not open project: ${error.message} The current scene is unchanged; retry or cancel.`);
   } finally {
     if (token === loadToken) finishLoading();
@@ -1041,7 +1073,9 @@ async function applyProject(project, {
   showPanel('promptPanel', false);
   drafts?.beginScene(recovered);
   projectMessage(recovered ? "Draft restored. Save Project to keep a copy."
-    : "Project opened. Keep the original GLB and save your changes before leaving.");
+    : originalModelName(project.objects.find(o => o.kind === 'model')?.source?.fileName)
+      ? "Project opened. Keep your original model or its GLB copy."
+      : "Project opened. Keep the original GLB and save your changes before leaving.");
   return true;
 }
 function select(entry, keepGameplay = false) {
@@ -1501,6 +1535,13 @@ function updateGuide(blockers, notes) {
   $('newSceneBtn').hidden = empty;
   $('aiTransfer').hidden = empty;
   $('aiSaveScan').hidden = !hasScan;
+  const converted = originalModelName(model?.source?.fileName);
+  const downloadLabel = converted ? 'Download GLB copy' : 'Download original GLB';
+  if ($('downloadScan').textContent !== downloadLabel) {
+    $('downloadScan').textContent = downloadLabel;
+    $('downloadScan').title = converted ? 'Save the converted model to reopen your project' : 'Download the original GLB to reopen your saved project';
+    $('aiSaveScan').textContent = converted ? 'Save GLB copy' : 'Save original GLB';
+  }
   $('downloadScan').hidden = !model?.exportScanBytes && !model?.exportScanFile;
   $('exportPlayableBtn').disabled = !!activeExport || blockers.length > 0 || !model?.source?.sha256 || $('downloadScan').hidden;
   const exportNote = $('exportNote');
@@ -1508,7 +1549,7 @@ function updateGuide(blockers, notes) {
   exportNote.hidden = !hasScan || !!(model.source?.sha256 && model.exportScanBytes && !cropped);
   if (!exportNote.hidden) {
     const warning = cropped ? 'The ZIP includes the full original scan, even areas removed by cropping.' : '';
-    const hint = !model.source?.sha256 ? 'Reopen the original GLB over HTTPS or localhost to enable ZIP export.'
+    const hint = !model.source?.sha256 ? 'Reopen the model over HTTPS or localhost to enable ZIP export.'
       : model.exportScanFile ? 'Large ZIP · Extract both files and choose scan.glb when the game opens.' : '';
     exportNote.textContent = [warning, hint].filter(Boolean).join(' ');
   }
@@ -1524,6 +1565,7 @@ function updateGuide(blockers, notes) {
   prompts?.refresh(playing);
   if (mapFit && (mapFit.model !== model || mapFit.signature !== signature())) mapFit = null;
   const canFit = canFitMap(model);
+  syncScanSize(model);
   $('fitScanBtn').hidden = !canFit;
   $('undoFitBtn').hidden = !!gameplayEditor.definitions.length || !mapFit || !!sceneryLayer.items.length;
   if (canFit) $('fitScanBtn').textContent = 'Fit scan to 40 m';
@@ -1534,10 +1576,12 @@ function updateGuide(blockers, notes) {
   repair.hidden = false;
   let hint;
   if (canFit && !walkData?.spawn) {
+    const uncertainSize = !scanScale(model.overlay.scale.toArray().map(Math.abs)).miniature;
     hint = model.autoFitFailed
       ? 'Scaling alone did not find a floor. Check the scan orientation and place a start on clear ground to enable previews.'
+      : uncertainSize ? 'No clear floor for a player start. Check the scan orientation and review the size in Walk settings.'
       : 'Fit the scan to find a player start and enable previews. Your original GLB stays unchanged.';
-    repair.hidden = !model.autoFitFailed;
+    repair.hidden = !model.autoFitFailed && !uncertainSize;
     repair.textContent = 'Check walk settings';
     repair.onclick = () => showPanel('walkPanel');
   } else if (!walkData) {
@@ -1565,10 +1609,33 @@ function updateGuide(blockers, notes) {
   if (hasRules && onlySceneryNotes && !starter && !canFit && !needsStart) $('nextStep').hidden = true;
 }
 
+function canResizeScan(model) {
+  return !!model && objects.length === 1 && !gameplayEditor.definitions.length && !sceneryLayer.items.length;
+}
 function canFitMap(model) {
-  if (!model || mapFit || objects.length !== 1 || gameplayEditor.definitions.length || sceneryLayer.items.length) return false;
-  const width = Math.max(Math.abs(model.overlay.scale.x), Math.abs(model.overlay.scale.z));
-  return width > 0 && width < 4;
+  return canResizeScan(model) && !mapFit && scanScale(model.overlay.scale.toArray().map(Math.abs)).canFit;
+}
+function syncScanSize(model) {
+  const panel = $('scanSize');
+  panel.hidden = !model;
+  if (!model) return;
+  const dims = model.overlay.scale.toArray().map(Math.abs);
+  const info = scanScale(dims);
+  const disabled = !canResizeScan(model);
+  const id = model.id + ':' + dims.join(',');
+  if (panel.dataset.size !== id) {
+    panel.dataset.size = id;
+    const [x, height, z] = dims.map(n => Number(n.toFixed(n < .1 ? 4 : 2)));
+    $('measuredSize').textContent = x + ' × ' + z + ' m · ' + height + ' m high';
+    $('actualLength').value = '';
+    $('actualLength').placeholder = info.suggestedFactor ? String(Number((info.length * info.suggestedFactor).toFixed(3))) : 'Metres';
+    $('scaleNotice').textContent = '';
+  }
+  $('sizeHint').textContent = disabled ? 'Set the scale before adding objects or gameplay.' :
+    info.suggestedFactor ? 'These dimensions look like centimetres. Check the actual length before applying.' :
+    'Enter the real length of the longer horizontal side of the bounding box. All axes scale together.';
+  $('actualLength').disabled = $('applySize').disabled = disabled || !info.length;
+  $('undoSize').hidden = disabled || !mapFit;
 }
 function refreshMap(model) {
   select(model);
@@ -1577,20 +1644,17 @@ function refreshMap(model) {
   updateStats();
   focus(model);
 }
-function fitMap(model, automatic = false) {
+function fitMap(model, automatic = false, length = 40) {
   const { root } = model;
-  const { size, center, box } = boundsFor(root);
-  const factor = 40 / Math.max(size.x, size.z);
-  const scale = root.scale.clone().multiplyScalar(factor);
-  // Scale about the floor centre. A scanner's origin can be far away from the
-  // mesh, so simply scaling about it could move the player off the map.
-  const anchor = center.setY(box.min.y);
-  const position = root.position.clone().sub(anchor).multiplyScalar(factor).add(anchor);
-  if (!scale.toArray().every(n => Math.abs(n) <= 10000) || size.y * factor > 10000 ||
-      !position.toArray().every(n => Math.abs(n) <= 1e6)) {
+  const bounds = boundsFor(root);
+  const factor = scaleForLength(scanScale(model.overlay.scale.toArray().map(Math.abs)).length, length);
+  let scale, position;
+  try {
+    ({ scale, position } = scaledPose(root, bounds, factor));
+  } catch (error) {
     model.autoFitFailed = automatic;
     updateGameReadiness();
-    return 'A 40 m map is outside the supported range. Original scale kept.';
+    return error.message;
   }
   const original = { model, position: root.position.clone(), scale: root.scale.clone(), settings: structuredClone(walkSettings) };
   root.scale.copy(scale);
@@ -1605,6 +1669,8 @@ function fitMap(model, automatic = false) {
     return 'No player start found at 40 m. Original scale kept.';
   }
   if (automatic) return 'Auto-scaled to 40 m. Player start found.';
+  if (length !== 40) return 'Scan scaled to ' + length + ' m. ' +
+    (walkData?.spawn ? 'Player start found.' : 'Check walk settings or undo the scale.');
   return walkData?.spawn ? 'Map fitted. Start position found.' : 'Map fitted. Check walk settings or undo the scale.';
 }
 function undoMapFit() {
@@ -1616,6 +1682,21 @@ function undoMapFit() {
   for (const [id, key] of [['walkSlope','slope'],['walkArea','minArea'],['walkStep','stepHeight']]) $(id).value = settings[key];
   refreshMap(model);
 }
+$('applySize').onclick = () => {
+  const model = objects.find(o => o.kind === 'model');
+  if (!canResizeScan(model) || gameplayEditor.busy() || pendingProject || walkPlayer || testMode || scanEditor.preview) return;
+  const length = $('actualLength').valueAsNumber;
+  if (!Number.isFinite(length) || length <= 0 || length > 10000) {
+    $('scaleNotice').textContent = 'Enter a length above 0 and up to 10,000 metres.';
+    return;
+  }
+  try {
+    const message = fitMap(model, false, length);
+    projectMessage(message);
+    $('scaleNotice').textContent = message;
+  } catch (error) { $('scaleNotice').textContent = error.message; }
+};
+$('undoSize').onclick = () => $('undoFitBtn').click();
 $('fitScanBtn').onclick = () => {
   if (gameplayEditor.busy() || pendingProject || $('fitScanBtn').hidden) return;
   const message = fitMap(objects[0]);
@@ -1625,6 +1706,7 @@ $('fitScanBtn').onclick = () => {
 $('undoFitBtn').onclick = () => {
   if (!mapFit || $('undoFitBtn').hidden || gameplayEditor.busy() || pendingProject || mapFit.signature !== signature()) return;
   undoMapFit();
+  $('scaleNotice').textContent = 'Previous size restored.';
   projectMessage('Previous map scale and walk settings restored. Your GLB is unchanged.');
 };
 $('starterBtn').onclick = () => {
@@ -1726,7 +1808,7 @@ function rebuildWalk() {
     if (!Number.isFinite(stepHeight) || stepHeight<0 || stepHeight>0.4) throw new Error('Use step height 0–0.4 m.');
     const unchanged = walkSettings.slope === slope && walkSettings.minArea === minArea && walkSettings.stepHeight === stepHeight;
     Object.assign(walkSettings,{slope,minArea,stepHeight});
-    if (!objects.some(e => e.kind === 'model')) throw new Error('Import a GLB scan first.');
+    if (!objects.some(e => e.kind === 'model')) throw new Error('Import a 3D model first.');
     walkData = analyzeWalk(objects, { slope, minArea, stepHeight });
     walkSignature = signature();
     const surfaces = triangleOverlay(walkData.candidates, 0x20c777);
@@ -1798,13 +1880,13 @@ function startWalk(withGame = false) {
   if (withGame && reviewBeforePlay()) return;
   scanEditor.cancelPreview();
   if (!$("loadingOverlay").hidden || pendingProject) {
-    if (pendingProject) projectMessage("Choose the original GLB or cancel opening before testing.");
+    if (pendingProject) projectMessage("Choose the requested model or cancel opening before testing.");
     return;
   }
   resetTest();
   invalidateWalk();
   if (!walkData || !updateSpawn()) {
-    const message = !objects.some(e => e.kind === 'model') ? 'Import a GLB scan first.' :
+    const message = !objects.some(e => e.kind === 'model') ? 'Import a 3D model first.' :
       !walkData ? 'Recalculate walk surfaces first.' : $('spawnStatus').textContent;
     notify(message);
     showPanel('walkPanel');
@@ -1817,6 +1899,8 @@ function startWalk(withGame = false) {
   trialLost = false;
   walkPlayer = new WalkPlayer(walkData, gameplayEditor.definitions,
     pad => gameSession ? gameSession.enabled.get(pad.id) : pad.enabled);
+  changeView();
+  canvas.style.cursor = 'grab';
   walkAccumulator = 0; clearWalkInput();
   gameRespawnVersion = walkPlayer.respawnVersion;
   gameplayEditor.lock(true); gameplayEditor.sync(gameSession);
@@ -1892,9 +1976,10 @@ function updateWalk(dt) {
     updateGameHud();
     return;
   }
-  let x = moving('d', 'arrowright') - moving('a', 'arrowleft');
-  let z = moving('s', 'arrowdown') - moving('w', 'arrowup');
-  const length = Math.hypot(x,z) || 1; x/=length; z/=length;
+  const side = moving('d', 'arrowright') - moving('a', 'arrowleft');
+  const back = moving('s', 'arrowdown') - moving('w', 'arrowup');
+  const length = Math.hypot(side, back) || 1;
+  const { x, z } = rotateGround(side / length, back / length, look.yaw);
   walkAccumulator += dt;
   while (walkAccumulator >= 1/120) {
     const jump = walkKeys.delete('jump');
@@ -1927,7 +2012,7 @@ function updateWalk(dt) {
   const visual = walkHelpers.getObjectByName('player');
   visual.position.copy(p).y += 0.9;
   visual.userData.move(dt, x, z, walkPlayer.grounded);
-  const avatarInView = walkView.follow(camera, p, dt);
+  const avatarInView = walkView.follow(camera, p, dt, look);
   visual.visible = avatarInView && $('walkMarkers').checked;
   if (gameSession) { gameplayEditor.sync(gameSession); updateGameHud(avatarInView); }
   $("walkTelemetry").textContent = `Player: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} · ${walkPlayer.grounded ? 'grounded' : 'falling'}`;
@@ -1942,8 +2027,7 @@ function updateRouteCue(guide, avatarInView) {
   if (!guide?.position) { cue.hidden = true; return; }
   camera.updateMatrixWorld();
   const point = projectedTarget.fromArray(guide.position).project(camera);
-  // In an eye-level corridor the player cannot see behind them. Keep the
-  // controls aligned to the map and show the next input with the target range.
+  // At eye level keep the next input visible even for targets behind us.
   const inView = Math.abs(point.x) <= .94 && Math.abs(point.y) <= .94 && Math.abs(point.z) <= 1;
   cue.hidden = avatarInView && inView;
   if (!cue.hidden) setHudText('routeCue', `${guide.arrow}  ${guide.distance.toFixed(1)} m`);
@@ -1962,7 +2046,7 @@ function updateGameHud(avatarInView = true) {
   const checkpoint = gameSession.checkpointId && gameSession.definitions.find(o => o.id === gameSession.checkpointId);
   $('gameCheckpoint').hidden = !checkpoint;
   if (checkpoint) setHudText('gameCheckpoint', '⚑ Saved · ' + checkpoint.name);
-  const guide = trialLost ? null : gameGuidance(gameRoute, gameSession, walkPlayer.position);
+  const guide = trialLost ? null : gameGuidance(gameRoute, gameSession, walkPlayer.position, look.yaw);
   const hint = guide?.text || '';
   const direction = touchInput.matches ? hint.replace(/^Press [WASD] ([↑↓←→]) /, 'Hold $1 ') : hint;
   setHudText('gameMessage', direction || gameSession.message);
@@ -1996,6 +2080,7 @@ $('walkRebuild').onclick = rebuildWalk;
 $('walkBtn').onclick = () => walkPlayer ? stopWalk() : startWalk();
 function respawnWalk() {
   if (!walkPlayer) return;
+  changeView();
   walkPlayer.respawn(); clearWalkInput(); walkAccumulator = 0;
   gameRespawnVersion = walkPlayer.respawnVersion;
   trialLost = false;
@@ -2021,6 +2106,11 @@ window.addEventListener('keydown', e => {
   }
   const k = sceneShortcut(e);
   if (k === 'p' && gameSession && !e.repeat) { e.preventDefault(); pauseGame(); return; }
+  if ((k === 'c' || k === 'v') && canLook() && !e.repeat) {
+    e.preventDefault();
+    changeView(k === 'v');
+    return;
+  }
   if (k === ' ') {
     if (gameSession?.won || trialLost || (e.target instanceof Element && e.target.closest('button, summary'))) return;
     e.preventDefault();
@@ -2033,7 +2123,10 @@ window.addEventListener('keydown', e => {
     if (!gameSession?.won && !trialLost && (!e.repeat || walkKeys.has(k))) walkKeys.add(k);
   }
   if (k==='r') respawnWalk();
-  if (k==='escape' && !offlineGame) stopWalk();
+  if (k === 'escape') {
+    if (offlineGame) look.cancel();
+    else stopWalk();
+  }
 });
 window.addEventListener('keyup', e => walkKeys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', clearWalkInput);
@@ -2111,6 +2204,7 @@ $("objectName").addEventListener("change", (e) => {
   $("inspectorTitle").textContent = selected.name;
   updateStats();
 });
+$("fileInput").accept = $("projectScanInput").accept = modelAccept;
 bindFileInput("fileInput", importFile);
 for (const id of ["fileButton", "importEmptyBtn", "promptImport"])
   $(id).addEventListener("click", () => $("fileInput").click());

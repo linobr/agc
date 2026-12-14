@@ -17,7 +17,7 @@ Windows quick start in German: https://linobr.github.io/agc/windows.html
    Your default browser should open. You can also follow the local link
    in the terminal. Keep the terminal open while editing.
 4. Try the example or choose Open Project and select your .agc file.
-   Keep your original GLB next to it so you can reopen the scan.
+   Keep your original model or a downloaded GLB copy with it.
 5. Save your project before stopping AGC with Ctrl+C in the terminal.
 
 For a manual start on any supported system, open a terminal in the extracted
@@ -25,6 +25,14 @@ folder, run node agc.mjs and follow the link it prints. Use the address from
 this launch. AGC normally uses http://127.0.0.1:41683/agc/ and chooses a
 temporary address if that port is busy. Browser drafts and preferences are
 specific to the address and browser profile.
+
+Import a single GLB up to 250 MiB, or an embedded glTF, OBJ, STL, PLY or
+OFF mesh up to 32 MiB. External files and loose points are not supported.
+Check room dimensions in Advanced > Walk > Scan size before adding objects.
+For a correction, enter the longest horizontal side of the scan in metres.
+Drag or use two fingers on a trackpad to look in any direction while playing.
+Press V for first person and C to reset the camera. WASD moves relative to
+the new view. Press Space to jump and Esc to leave a test.
 
 Type in the AI Prompt chat on the right. Use + to pick an editable preset.
 Press Enter for a local preview or Shift+Enter for a new line. Review each
@@ -68,7 +76,7 @@ All three example missions work without an API key.
 In AI Prompt > + > Objects, try "Add two trees and a bench" for free. Use OpenAI
 for custom shapes like "Build a windmill with red blades". You can move, turn
 or resize these decorations. They do not block players. Save the project and
-keep the original GLB with it. Decorations require v9 or newer and jump pads
+keep the model or a GLB copy with it. Decorations require v9 or newer and jump pads
 require v10 or newer. Projects with library models use v11. Keep the library
 folder in place. A playable ZIP includes each model your game uses once.
 

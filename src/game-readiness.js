@@ -258,7 +258,7 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
   const inactiveCollectibles = pickups.filter(o => !pending.has(o));
 
   const blockers = [];
-  if (!hasScan) blockers.push('Import a GLB scan to validate the spawn.');
+  if (!hasScan) blockers.push('Import a GLB scan or another supported mesh to validate the spawn.');
   else if (!hasWalkData) blockers.push('Recalculate walk surfaces to validate the spawn.');
   else if (!hasSpawn) blockers.push('Place a valid spawn or try Auto Spawn / Reset.');
   if (!hasWinCondition) {

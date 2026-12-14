@@ -1,4 +1,5 @@
 import { pickupHint, simpleGameHint } from './gameplay.js';
+import { rotateGround } from './look-controls.js';
 
 // A tenth of a millimetre accommodates cross-platform spawn calculations.
 export function samePoint(a, b, height = 0) {
@@ -32,46 +33,46 @@ export const directions = [
   { x: 0, z: 1, key: 'S', arrow: '↓' },
 ];
 
-function towards(dx, dz) {
-  if (Math.abs(dx) > Math.abs(dz)) return directions[dx > 0 ? 1 : 2];
-  return directions[dz > 0 ? 3 : 0];
+function towards(dx, dz, yaw) {
+  const { x, z } = rotateGround(dx, dz, -yaw);
+  if (Math.abs(x) > Math.abs(z)) return directions[x > 0 ? 1 : 2];
+  return directions[z > 0 ? 3 : 0];
 }
 
 // The verifier follows these same inputs, including the turn back as soon as
 // the player touches the last gem. No cursor to reset or save on respawn.
-export function nextDirection(route, session, player) {
+export function nextDirection(route, session, player, yaw = 0) {
   const gem = session.definitions.find(o => o.type === 'collectible' && !session.collected.has(o.id));
   const destination = gem
     ? route.findIndex(point => samePoint(point, gem.position, 0.7))
     : 0;
   const foot = project(route, player);
   if (!foot || destination < 0 || foot.gap > 0.75) return null;
-  if (foot.gap > 0.31) return towards(foot.x - player.x, foot.z - player.z);
+  if (foot.gap > 0.31) return towards(foot.x - player.x, foot.z - player.z, yaw);
   const step = Math.sign(destination - foot.index);
   if (!step) return null;
   let next = step > 0 ? Math.floor(foot.index) + 1 : Math.ceil(foot.index) - 1;
   // Turn using the distance along the leg. Steering directly at the point
   // can flip the hint back and forth after a slight overshoot.
   if (next !== destination && Math.hypot(route[next][0] - foot.x, route[next][2] - foot.z) < 0.12) next += step;
-  return towards(route[next][0] - route[next - step][0], route[next][2] - route[next - step][2]);
+  return towards(route[next][0] - route[next - step][0], route[next][2] - route[next - step][2], yaw);
 }
 
 // The HUD and the off-screen cue must point the same way, including at bends.
-export function gameGuidance(route, session, player) {
+export function gameGuidance(route, session, player, yaw = 0) {
   if (!session || !player || session.won || session.grace || session.mustReenter) return null;
   const simple = !route?.length;
-  const hint = simple ? simpleGameHint(session, player) : '';
-  if (simple && !hint) return null;
+  if (simple && !simpleGameHint(session, player)) return null;
   const objective = session.definitions.find(o => o.type === 'collectible' && !session.collected.has(o.id))
     || session.definitions.find(o => o.type === 'goal');
   if (!objective || !session.enabled.get(objective.id)) return null;
   const dx = objective.position[0] - player.x, dz = objective.position[2] - player.z;
-  const direction = simple ? towards(dx, dz) : nextDirection(route, session, player);
+  const direction = simple ? towards(dx, dz, yaw) : nextDirection(route, session, player, yaw);
   if (!direction) return { text: 'Off route. Restart to return to the start.' };
   const count = session.collected.size;
   const target = count === session.total ? 'return to the green goal' : pickupHint(objective, count, session.total);
   return {
-    text: hint || `Press ${direction.key} ${direction.arrow} to ${target}.`,
+    text: `Press ${direction.key} ${direction.arrow} to ${target}.`,
     position: objective.position, arrow: direction.arrow, distance: Math.hypot(dx, dz),
   };
 }
