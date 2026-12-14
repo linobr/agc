@@ -2,7 +2,7 @@ import { resolveScenery, sceneryName, sceneryReference } from './scenery-referen
 import { syncPropActions } from './prop-actions.js';
 import { normalizeRequest } from './prompt-language.js';
 import { sceneryColors, validChatPlan, chatHelp } from './prompt-plan.mjs';
-import { placeScenery } from './scenery.js';
+import { placeRequested } from './prompt-objects.js';
 import { sceneryNotes } from './scenery-review.js';
 import { createLaunchpad, launchRequest } from './launchpad.js';
 import { challengePreview, challengeRequest } from './challenges.js';
@@ -96,7 +96,7 @@ export function withLaunch(changes, state, launch) {
 
 // Interpret one whole reply against a temporary scene. Nothing is applied
 // until every operation has passed its normal local checks and the user agrees.
-export function conversationPreview(plan, state, selected, { lightingPreview, checkCapacity, describeScenery, relative }) {
+export function conversationPreview(plan, state, selected, { lightingPreview, checkCapacity, describeScenery, relative, objects }) {
   if (!validChatPlan(plan)) throw new Error(chatHelp);
   if (!plan.groups.length && !plan.commands.length) return null;
   const changes = {}, summaries = [];
@@ -129,10 +129,10 @@ export function conversationPreview(plan, state, selected, { lightingPreview, ch
   if (plan.groups.length) {
     const scene = { ...state, ...changes };
     checkCapacity(plan, scene);
-    const additions = placeScenery(plan.groups, scene, relative);
+    const { groups, additions } = placeRequested(plan.groups, scene, relative, objects);
     changes.scenery = scene.scenery.concat(additions);
     changes.additions = [...(changes.additions || []), ...additions];
-    summaries.push(describeScenery(plan.groups, true));
+    summaries.push(describeScenery(groups, true));
     if (relative) summaries.push('Near ' + relative.label + '.');
   }
   changes.summary = summaries.join(' ');

@@ -1,7 +1,8 @@
 import { resolveScenery } from './scenery-reference.js';
 import { propCommand, previewPropAction, syncPropActions } from './prop-actions.js';
-import { chatIntent, checkChatObjects, newObjectRole, resolveAnchor } from './prompt-objects.js';
+import { chatIntent, checkChatObjects, newObjectRole, placeRequested, resolveAnchor } from './prompt-objects.js';
 import { assetById } from './asset-catalog.mjs';
+import { isRiverDesign } from './river.js';
 import { prepareAssets } from './asset-loader.js';
 import { initLibrary } from './library-ui.js';
 import { objectFollowup, changeObject, withLaunch, conversationPreview } from './conversation.js';
@@ -111,15 +112,16 @@ function checkCapacity(plan, state) {
 }
 
 function describeScenery(groups, combined = false) {
-  const labels = groups.map(({ count, kind, assetId, scale }) => {
+  const river = groups.some(group => isRiverDesign(group.parts));
+  const labels = groups.map(({ count, kind, assetId, scale, parts }) => {
     if (kind === 'asset') {
       const entry = assetById(assetId);
       return count + ' ' + (count === 1 ? entry.name.toLowerCase() : entry.plural) +
         (scale === 1 ? '' : ' (' + scale + '×)');
     }
-    const word = kind === 'custom' ? 'custom object' : kind;
+    const word = kind === 'custom' ? (isRiverDesign(parts) ? 'decorative river' : 'custom object') : kind;
     const plural = kind === 'bench' || kind === 'bush' ? 'es' : 's';
-    return count + ' ' + word + (count === 1 ? '' : plural);
+    return count + ' ' + word + (count === 1 ? '' : plural) + (river && scale !== 1 ? ' (' + scale + '×)' : '');
   });
   return 'Add ' + labels.join(', ') + (combined ? '.' : '. Decorative only. Your game stays the same.');
 }
@@ -181,7 +183,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
   };
   const firstIdea = $('firstIdea');
   const chat = initPromptChat({
-    firstIdea, input,
+    firstIdea, input, contextChanged: refresh,
     async sendIdea() {
       if (!firstIdea.value.trim() || containsKey(firstIdea.value)) return;
       if (await openExample()) {
@@ -313,7 +315,6 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     input.oninput();
     input.focus();
   };
-  $('includeContext').addEventListener('change', () => refresh());
   $('connectForObjects').onclick = () => $('aiSettings').click();
   function updatePlaces(landmarks) {
     $('landmarkTools').hidden = mode !== 'edit' || !landmarks?.length;
@@ -412,6 +413,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     const role = !designing && text && propCommand(text);
     const createRole = !designing && text && newObjectRole(text);
     const followup = !designing && text && objectFollowup(text);
+    const overContextLimit = mode === 'talk' && chat.reviewContext(text);
     const contextual = mode === 'talk' && $('includeContext').checked;
     let cloud = false, custom = false, localLaunch = false, target = mode;
     let unknown = false;
@@ -430,7 +432,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
           if (objects.launch && state.definitions.length >= GAME_LIMITS.objects) throw new Error('A game supports up to 100 objects.');
         }
         if (openAi.active && !openAi.limited) {
-          cloud = designing ? !localMission(text) : objects ? !!objects.expected.length && !(objects.plan && (createRole || objects.plan.groups.some(g => g.kind === 'asset'))) :
+          cloud = designing ? !localMission(text) : objects ? !!objects.expected.length && !(objects.plan && (createRole || objects.localRiver || objects.plan.groups.some(g => g.kind === 'asset'))) :
             !isRuleRequest(text) && !lightingPreview(text, state.presentation) &&
             !landmarkRequest(text, state) && !challengeRequest(text) && !previewPlan(text, state).local;
         }
@@ -453,6 +455,10 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     preview.toggleAttribute('data-local-launch', localLaunch);
     preview.textContent = cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
     if (!preview.disabled) preview.title = cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
+    if (cloud && overContextLimit) {
+      preview.disabled = true;
+      preview.title = $('contextNotice').textContent;
+    }
     localPreview.hidden = !cloud || designing || custom;
     if (!proposal) previewNotice = '';
     meter.hidden = !openAi.active && !previewNotice;
@@ -470,10 +476,23 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     redo.title = 'Redo prompt (' + future.length + ')';
     chat.sync();
   }
+  // A copied Markdown quote can include the literal “> ”. Remove it from
+  // the visible field, never only from the submitted request. Leave prose,
+  // comparisons and mixed quoted/unquoted lines alone.
+  function prepareInput(field) {
+    const text = field.value;
+    if (containsKey(text)) {
+      field.value = '';
+      return false;
+    }
+    if (/^\s*>[ \t]+\p{L}/u.test(text) &&
+        text.split('\n').every(line => !line.trim() || /^\s*>[ \t]+/.test(line)))
+      field.value = text.replace(/^[ \t]*>[ \t]+/gm, '');
+    return true;
+  }
   firstIdea.oninput = () => {
     chat.close();
-    const invalid = containsKey(firstIdea.value);
-    if (invalid) firstIdea.value = '';
+    const invalid = !prepareInput(firstIdea) || (!firstIdea.value && !$('ideaWarning').hidden);
     chat.sync();
     chat.resize(firstIdea);
     $('ideaWarning').hidden = !invalid;
@@ -496,13 +515,13 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     discard();
     refresh();
   }
+  const keyWarning = 'That looks like an API key. Enter it only in AI settings in AGC Local.';
   input.oninput = () => {
     chat.close();
+    // Multi-line pastes can fire additional input events after clearing.
+    if (!input.value && status.textContent === keyWarning) return;
     discard();
-    if (containsKey(input.value)) {
-      input.value = '';
-      message('That looks like an API key. Enter it only in AI settings in AGC Local.', true);
-    }
+    if (!prepareInput(input)) message(keyWarning, true);
     chat.resize(input);
     refresh();
   };
@@ -585,14 +604,14 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
         const prompt = mode === 'talk' ? chat.request(text) : text;
         if (prompt.length > 400 || containsKey(prompt))
           throw new Error('Uncheck the previous exchange or shorten the message. The total limit is 400 characters.');
-        const intent = isQuestion(text) ? {} : chatIntent(text);
+        const intent = isQuestion(text) ? {} : chatIntent(text, mode === 'talk' && chat.affirmedRequest(text));
         const relative = resolveAnchor(intent.relative, read(), chosenId);
         message(openAi.linked ? asking : 'Asking OpenAI…');
         const { plan } = await openAi.plan(prompt, request.controller.signal, 'chat');
         if (pending !== request) return;
         if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
         checkChatObjects(intent, plan);
-        const changes = conversationPreview(plan, read(), controls.selectionId, { lightingPreview, checkCapacity, describeScenery, relative });
+        const changes = conversationPreview(plan, read(), controls.selectionId, { lightingPreview, checkCapacity, describeScenery, relative, objects: intent.request });
         if (!changes) {
           chat.append(text, '', plan.reply);
           drafts[mode] = '';
@@ -641,7 +660,12 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
         // Avoid paying for a known placement that cannot fit on this map.
         let plan = useCloud && objects.localTower ? null : objects.plan;
         if (!plan) preflightScenery(objects.expected, state, relative);
-        let additions = !objects.expected.length ? [] : plan && placeScenery(plan.groups, state, relative);
+        let additions = [];
+        if (objects.expected.length && plan) {
+          const placed = placeRequested(plan.groups, state, relative, objects);
+          additions = placed.additions;
+          plan = { groups: placed.groups };
+        }
         let source = 'Local objects';
         if (useCloud) {
           message(openAi.linked ? asking : 'Designing your objects with OpenAI…');

@@ -39,18 +39,30 @@ function validResult(plan, mode) {
   catch { return false; }
 }
 
-// Always open a fresh window from the user's preview click. No key, token,
-// prompt, or scene data belongs in a URL, a window name or browser storage.
+// Only the popup owns a session. The hosted tab retains a WindowProxy, never
+// a key or a token. Older versions of either side still use one request.
+let companion = null;
+export function disconnectLocalPreview() {
+  const popup = companion;
+  companion = null;
+  if (popup && !popup.closed) popup.postMessage({ type: 'agc:disconnect' }, loopback);
+}
+
 export function requestLocalPreview(prompt, signal, mode) {
   if (!canLink || !validText(prompt) || signal.aborted || ![false, true, 'scenery', 'chat'].includes(mode))
     throw new Error(errors.cancelled);
   const id = crypto.randomUUID();
-  let popup;
-  try { popup = window.open(popupUrl, '_blank', 'popup,width=510,height=720'); }
+  const resume = companion && !companion.closed;
+  let popup = resume ? companion : null;
+  try {
+    if (resume) popup.focus();
+    else popup = window.open(popupUrl, '_blank', 'popup,width=510,height=720');
+  }
   catch { /* Some browsers throw instead of returning null when pop-ups are blocked. */ }
   if (!popup) throw new Error('Allow pop-ups for this site to confirm a preview in AGC Local.');
   return new Promise((resolve, reject) => {
-    let sent = false, checking = false, timer = setTimeout(() => finish('unavailable'), 15000);
+    let sent = false, checking = false, supportsReuse = false, finished = false;
+    let timer = setTimeout(() => finish('unavailable'), 15000);
     const closed = setInterval(() => {
       if (popup.closed) finish(sent ? 'cancelled' : 'unavailable');
     }, 350);
@@ -62,12 +74,20 @@ export function requestLocalPreview(prompt, signal, mode) {
       popup.postMessage({ type: 'agc:cancel', id }, loopback);
       timer = setTimeout(() => finish('cancelled'), cleanupMs);
     };
-    function finish(code, plan) {
+    function finish(code, plan, keep = false) {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
       clearInterval(closed);
       window.removeEventListener('message', receive);
       signal.removeEventListener('abort', cancel);
-      popup.close();
+      if (keep && supportsReuse && !signal.aborted && !popup.closed) {
+        companion = popup;
+        try { window.focus(); } catch { /* The popup also has a Back button. */ }
+      } else {
+        if (popup === companion) companion = null;
+        popup.close();
+      }
       if (plan) resolve({ plan, source: 'OpenAI via AGC Local' });
       else if (mode === 'chat' && code === 'outdated') reject(new Error(chatUpdate));
       else if (mode === 'chat' && code === 'invalid') reject(new Error(chatHelp));
@@ -80,10 +100,13 @@ export function requestLocalPreview(prompt, signal, mode) {
       if (!sent) {
         if (checking) {
           if (data.type !== 'agc:' + mode + '-ready' || data.id !== id) return;
-        } else if (data.type !== 'agc:ready') return;
-        else if (mode === 'scenery' || mode === 'chat') {
+        } else {
+          if (data.type !== 'agc:ready' || (resume && data.id !== id)) return;
+          supportsReuse = data.supportsReuse === true;
+        }
+        if (!checking && (mode === 'scenery' || mode === 'chat')) {
           // Older AGC Local only knows missions and ordinary edits. Check the
-          // popup before sharing any text or asking for a one-use key.
+          // popup before sharing any text.
           checking = true;
           clearTimeout(timer);
           timer = setTimeout(() => finish('outdated'), 5000);
@@ -96,131 +119,208 @@ export function requestLocalPreview(prompt, signal, mode) {
         // window even if confirmation happens at the very end of review.
         timer = setTimeout(() => finish('timeout'), reviewMs + requestMs + cleanupMs);
         const option = mode === 'chat' ? { chat: true } : mode === 'scenery' ? { scenery: true } : { mission: mode };
+        if (supportsReuse) option.allowReuse = true;
         popup.postMessage({ type: 'agc:preview', id, prompt, ...option }, loopback);
       } else if (data.id === id) {
         if (signal.aborted) return finish('cancelled');
-        if (data.type === 'agc:error') finish(data.code);
+        if (data.type === 'agc:error') finish(data.code, null, data.keep === true);
         if (data.type === 'agc:plan') {
-          if (validResult(data.plan, mode)) finish(null, data.plan);
+          if (validResult(data.plan, mode)) finish(null, data.plan, data.keep === true);
           else finish('invalid');
         }
       }
     }
     window.addEventListener('message', receive);
     signal.addEventListener('abort', cancel, { once: true });
+    if (resume) popup.postMessage({ type: 'agc:resume', id }, loopback);
   });
 }
 
-// This side runs only in the local editor. A browser origin can host other
-// projects, so approval always requires a local click on the displayed text.
+// A reusable session stays inside this local window. Each prompt still needs
+// a trusted click on its own review, including after a cancellation or error.
 export function confirmLocalPreview({ prepareImport, clear, showError, post, submit, revoke }) {
   const owner = window.opener;
   const dialog = $('aiDialog'), key = $('aiKey'), enable = $('aiEnable');
-  const controller = new AbortController();
-  let request, opening, token, done = false;
+  const remember = $('aiRemember'), single = $('aiSingle'), review = $('aiReviewPrompt');
+  const disconnect = $('aiDisconnect'), back = $('aiDone'), cancel = $('aiLater');
+  const idleMs = 30 * 60 * 1000;
+  let request = null, session = null, opening = null, ended = false, idle, reviewDeadline, timer;
+  let resumedId = null;
   document.title = 'AGC Local · Confirm preview';
   $('aiTitle').textContent = 'Confirm one preview';
   $('aiPrivacy').textContent = 'Waiting for a prompt from the AGC web editor…';
-  $('aiLater').textContent = 'Cancel';
-  $('aiSingle').checked = true;
-  $('aiNote').textContent = 'Your key stays in AGC Local for this request. A cancelled or failed request can still use API credits.';
-  enable.textContent = 'Confirm and preview with OpenAI';
+  cancel.textContent = 'Cancel';
+  single.checked = true;
+  remember.checked = false;
   key.onkeydown = null;
+  back.textContent = 'Back to editor';
+  back.onclick = () => owner?.focus();
   dialog.showModal();
 
-  const reviewDeadline = Date.now() + reviewMs;
-  let timer = setTimeout(() => finish('expired'), reviewMs);
-  const closed = setInterval(() => { if (!owner || owner.closed) finish('cancelled'); }, 500);
-  async function finish(code, plan) {
-    if (done) return;
-    done = true;
-    clearTimeout(timer);
-    clearInterval(closed);
-    controller.abort();
-    window.removeEventListener('message', receive);
-    clear();
-    $('aiReviewPrompt').textContent = '';
-    $('aiReviewPrompt').hidden = true;
-    $('aiImport').hidden = enable.hidden = true;
-    $('aiPrivacy').textContent = 'Closing this local session…';
-    // Keepalive alone is unreliable on popup close. Wait for the bounded
-    // cleanup, even on cancellation, without losing a valid result on error.
-    const session = token || (opening && await opening.catch(() => null));
-    token = opening = null;
-    if (session) await revoke(session);
-    if (request && !owner.closed) {
-      const id = request.id;
-      owner.postMessage(plan ? { type: 'agc:plan', id, plan } : { type: 'agc:error', id, code }, site);
-    }
-    request = null;
-    // The owner closes the popup after receiving the result.
-    setTimeout(() => window.close(), 1000);
+  const closed = setInterval(() => { if (!owner || owner.closed) end('cancelled'); }, 500);
+  function expireReview() {
+    // Timing out one review must not shorten the independent idle limit.
+    if (session && request && !request.sent) finish(request, 'expired');
+    else end('expired');
   }
-  const cancel = () => finish('cancelled');
-  window.addEventListener('pagehide', cancel, { once: true });
-  $('aiLater').onclick = $('aiClose').onclick = cancel;
-  dialog.oncancel = event => { event.preventDefault(); cancel(); };
+  function deadline() {
+    clearTimeout(timer);
+    reviewDeadline = Date.now() + reviewMs;
+    timer = setTimeout(expireReview, reviewMs);
+  }
+  deadline();
+
+  function resetReview() {
+    clearTimeout(timer);
+    clear();
+    review.textContent = '';
+    review.hidden = $('aiImport').hidden = enable.hidden = true;
+    disconnect.hidden = back.hidden = true;
+    request?.controller.abort();
+    request = null;
+  }
+  function reply(id, code, plan, keep) {
+    if (!id || !owner || owner.closed) return;
+    const message = plan ? { type: 'agc:plan', id, plan } : { type: 'agc:error', id, code };
+    if (keep) message.keep = true;
+    owner.postMessage(message, site);
+  }
+  async function end(code, plan) {
+    if (ended) return;
+    ended = true;
+    clearTimeout(idle);
+    clearInterval(closed);
+    window.removeEventListener('message', receive);
+    const id = request?.id;
+    resetReview();
+    $('aiPrivacy').textContent = 'Closing this local session…';
+    const token = session || (opening && await opening.catch(() => null));
+    session = opening = null;
+    if (token) await revoke(token);
+    reply(id, code, plan, false);
+    if (!id) window.close();
+    else setTimeout(() => window.close(), 1000);
+  }
+  function finish(current, code, plan) {
+    if (ended || current !== request) return;
+    if (!session || !current.reuse || ['key', 'unavailable', 'outdated'].includes(code))
+      return end(code, plan);
+    resetReview();
+    $('aiTitle').textContent = 'Ready for your next prompt';
+    $('aiPrivacy').textContent = 'Keep this window open. Return to the editor to write your next prompt. Each paid request needs your confirmation here.';
+    $('aiUsage').textContent = 'Disconnect here or in the editor. Your key expires after 30 minutes of inactivity.';
+    $('aiUsage').hidden = disconnect.hidden = back.hidden = false;
+    cancel.hidden = true;
+    reply(current.id, code, plan, true);
+    try { owner.focus(); } catch { /* Browser focus preferences apply. */ }
+  }
+  function cancelReview() {
+    if (request && !request.sent && session) finish(request, 'cancelled');
+    else end('cancelled');
+  }
+  window.addEventListener('pagehide', () => end('cancelled'), { once: true });
+  disconnect.onclick = $('aiClose').onclick = () => end('cancelled');
+  cancel.onclick = cancelReview;
+  dialog.oncancel = event => { event.preventDefault(); cancelReview(); };
 
   async function receive({ origin, source, data }) {
-    if (origin !== site || !owner || source !== owner || done) return;
-    if (request && data?.type === 'agc:cancel' && data.id === request.id) return cancel();
-    if (request || typeof data?.id !== 'string' || data.id.length !== 36) return;
-    if (data.type === 'agc:chat-check') {
-      owner.postMessage({ type: 'agc:chat-ready', id: data.id }, site);
+    if (origin !== site || !owner || source !== owner || ended || !data) return;
+    if (data.type === 'agc:disconnect') return end('cancelled');
+    if (request && data.type === 'agc:cancel' && data.id === request.id) return end('cancelled');
+    if (request || typeof data.id !== 'string' || data.id.length !== 36) return;
+    if (data.type === 'agc:resume' && session) {
+      resumedId = data.id;
+      owner.postMessage({ type: 'agc:ready', id: data.id, supportsReuse: true }, site);
       return;
     }
-    if (data.type === 'agc:scenery-check') {
-      owner.postMessage({ type: 'agc:scenery-ready', id: data.id }, site);
+    if (session && resumedId !== data.id) return;
+    if (data.type === 'agc:chat-check' || data.type === 'agc:scenery-check') {
+      owner.postMessage({ type: data.type.replace('-check', '-ready'), id: data.id }, site);
       return;
     }
-    if (data.type !== 'agc:preview' || Object.keys(data).length !== 4 || !validText(data.prompt) ||
+    const allowed = data.allowReuse === true;
+    if (data.type !== 'agc:preview' || Object.keys(data).length !== (allowed ? 5 : 4) ||
+        (session && !allowed) || !validText(data.prompt) ||
         (data.chat !== true && data.scenery !== true && typeof data.mission !== 'boolean')) return;
-    request = { id: data.id, prompt: data.prompt, mode: data.chat === true ? 'chat' : data.scenery === true ? 'scenery' : data.mission };
-    if (request.mode === 'chat') $('aiTitle').textContent = 'Confirm one chat request';
-    else if (request.mode === 'scenery') $('aiTitle').textContent = 'Confirm one scenery preview';
-    else if (request.mode) $('aiTitle').textContent = 'Confirm one mission preview';
+    resumedId = null;
+    const current = request = {
+      id: data.id, prompt: data.prompt, controller: new AbortController(), reuse: !!session,
+      mode: data.chat === true ? 'chat' : data.scenery === true ? 'scenery' : data.mission,
+    };
+    deadline();
+    $('aiTitle').textContent = current.mode === 'chat' ? 'Confirm one chat request' :
+      current.mode === 'scenery' ? 'Confirm one scenery preview' :
+      current.mode ? 'Confirm one mission preview' : 'Confirm one preview';
     $('aiPrivacy').textContent = 'Check this prompt from linobr.github.io. Confirming sends it to OpenAI and may use API credits. Your scan stays in the editor.';
-    $('aiReviewPrompt').textContent = request.prompt;
-    $('aiReviewPrompt').hidden = false;
+    review.textContent = current.prompt;
+    review.hidden = cancel.hidden = false;
+    back.hidden = true;
+    enable.textContent = 'Confirm and preview with OpenAI';
+    if (session) {
+      $('aiUsage').textContent = 'Your key is active in this window. Confirm only this request.';
+      enable.hidden = enable.disabled = false;
+      // A repeated Enter press must not authorize a newly arrived prompt.
+      review.focus();
+      return;
+    }
+    single.parentElement.hidden = allowed;
+    remember.parentElement.hidden = !allowed;
+    $('aiNote').textContent = allowed ?
+      'Optional. Keep this window open to reuse your key. Confirm each request. Disconnect or wait 30 minutes without a request to clear it.' :
+      'Your key stays in AGC Local for this request. Reload the updated web editor to enable key reuse.';
     await prepareImport();
-    $('aiSingle').disabled = true;
-    if (key.disabled) finish('unavailable');
+    single.disabled = true;
+    if (!ended && current === request && key.disabled) end('unavailable');
   }
+
   enable.onclick = async event => {
-    if (!event.isTrusted || key.disabled || !request || done) return;
-    // A suspended browser may deliver a click before an overdue timer.
-    if (Date.now() >= reviewDeadline) return finish('expired');
-    if (!validKey(key.value.trim())) {
+    const current = request;
+    if (!event.isTrusted || !current || current.sent || ended || (!session && key.disabled)) return;
+    if (Date.now() >= reviewDeadline) return expireReview();
+    if (!session && !validKey(key.value.trim())) {
       showError('Paste one project key starting with sk- or import a plain text file.');
       key.select();
       return;
     }
+    current.sent = true;
     clearTimeout(timer);
-    timer = setTimeout(() => finish('timeout'), requestMs);
-    opening = post({ key: key.value.trim(), single: true }, AbortSignal.timeout(5000)).then(async response => {
-      const id = response.ok && (await response.json()).token;
-      return typeof id === 'string' ? id : null;
-    });
+    timer = setTimeout(() => end('timeout'), requestMs);
+    if (!session) {
+      current.reuse = !remember.parentElement.hidden && remember.checked;
+      const body = { key: key.value.trim(), ...(!current.reuse && { single: true }) };
+      opening = post(body, AbortSignal.timeout(5000)).then(async response => {
+        const id = response.ok && (await response.json()).token;
+        return typeof id === 'string' ? id : null;
+      });
+    }
     clear();
+    remember.disabled = true;
     enable.disabled = $('aiChoose').disabled = true;
     enable.textContent = 'Requesting preview…';
     try {
-      token = await opening;
-      if (done || owner.closed) return finish('cancelled');
-      if (!token) return finish('unavailable');
-      const response = await submit(token, request.prompt, controller.signal, request.mode);
-      if (done) return;
-      if (['chat', 'scenery'].includes(request.mode) && [400, 404].includes(response.status)) return finish('outdated');
+      if (!session) {
+        const token = await opening;
+        if (ended) return;
+        opening = null;
+        session = token;
+      }
+      if (owner.closed) return end('cancelled');
+      if (!session) return end('unavailable');
+      clearTimeout(idle);
+      idle = setTimeout(() => end('expired'), idleMs);
+      const response = await submit(session, current.prompt, current.controller.signal, current.mode);
+      if (ended) return;
+      if (['chat', 'scenery'].includes(current.mode) && [400, 404].includes(response.status)) return end('outdated');
       if (response.status === 429) {
         const error = await response.json().catch(() => null);
-        return finish(error?.error === 'quota' ? 'quota' : 'busy');
+        return finish(current, error?.error === 'quota' ? 'quota' : 'busy');
       }
-      if (!response.ok) return finish(({ 401: 'key', 403: 'access', 422: 'invalid', 504: 'timeout' })[response.status] || 'failed');
+      if (!response.ok) return finish(current, ({ 401: 'key', 403: 'access', 422: 'invalid', 504: 'timeout' })[response.status] || 'failed');
       const { plan } = await response.json();
-      if (!done && validResult(plan, request.mode)) finish(null, plan);
-      else finish('invalid');
-    } catch { finish('failed'); }
+      if (validResult(plan, current.mode)) finish(current, null, plan);
+      else finish(current, 'invalid');
+    } catch { finish(current, 'failed'); }
   };
   window.addEventListener('message', receive);
-  owner?.postMessage({ type: 'agc:ready' }, site);
+  owner?.postMessage({ type: 'agc:ready', supportsReuse: true }, site);
 }

@@ -1,5 +1,5 @@
 import { missionHelp, sceneryHelp, unsupported, validKey, validSceneryPlan, validChatPlan, chatHelp } from './prompt-plan.mjs';
-import { canLink, inPopup, requestLocalPreview, confirmLocalPreview, sceneryUpdate, chatUpdate } from './local-preview.js';
+import { canLink, inPopup, requestLocalPreview, confirmLocalPreview, disconnectLocalPreview, sceneryUpdate, chatUpdate } from './local-preview.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/openai';
@@ -134,6 +134,7 @@ export function initOpenAiSettings(onChange) {
   function endSession(reason) {
     if (!token && !linked) return;
     clearTimeout(expiry);
+    if (linked) disconnectLocalPreview();
     revoke(token);
     token = null;
     linked = false;

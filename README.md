@@ -96,7 +96,7 @@ Connect OpenAI using the [current AGC Local package](#connect-your-own-openai-ke
 
 AGC checks up to four supported actions plus scenery together before **Apply changes**. AI chat cannot run arbitrary code or replace an existing game. Use **Edit game** to review a replacement.
 
-**Include previous exchange** is off by default. Check it to review and include just the previous request and any AI reply with your new message. The combined text must fit within 400 characters. Chat history stays in memory for the current scene. Your scan stays on your device.
+When you reply “yes”, “ja” or “the first one” to a question, **Include previous exchange** is checked automatically. Review the displayed text or uncheck it to send just your reply. Other messages start without that context. You can include the last exchange manually. The combined text must fit within 400 characters. **Clear chat** removes the context. History stays in memory for this scene.
 
 ![Pine Island with a treasure hunt applied and the next prompt in the sidebar](docs/assets/agc-prompt-en.png)
 
@@ -120,6 +120,8 @@ Use one reference object per placement request. When several objects match, choo
 The library includes 24 [Grab3D CC0 models](https://grab3d.com/license/). The editor loads models from its own installation as needed. The project records versioned model IDs. **Export playable ZIP** embeds one copy of each used model. See the [source list](scripts/library-sources.json) and [import guide](docs/asset-import.md).
 
 Choose **Try example** and type “Add two trees and a bench” in the chat. Browse 16 free presets under **+ → Objects → All object presets**. If OpenAI is connected, choose **Preview locally** for a free preview. Check the placement and select **Apply changes**.
+
+Try “Add a house and a river with trees” in **Edit game** for a free preview. The river is a short blue strip on walkable ground. It leaves the scan intact and has no current or swimming physics. Check the sizes and placement before applying.
 
 For a custom design, choose **+ → Objects → Windmill · AI** or type “Build a small lighthouse with a red roof”. Choose **Preview with OpenAI** to request a design made from simple 3D shapes. This can use API credits even if you discard the result. If prompted to update, quit AGC Local, download the current package and start that copy.
 
@@ -279,7 +281,10 @@ In **Edit game** or **Objects**, the same two library models can be previewed lo
 
 #### Keep a scene open in the hosted editor
 
-Start the current AGC Local package. If its window shows `http://127.0.0.1:41683/agc/`, choose **AI setup → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). Choose **Preview with OpenAI**. In the local window, review the text, enter or import your key and confirm that one request. The editor receives the validated game plan. Enter your key only in the local window. If you see a different port or your browser blocks the window, use AGC Local directly.
+1. Start the latest [AGC Local](https://linobr.github.io/agc/agc-local.zip). If it shows `http://127.0.0.1:41683/agc/`, choose **AI setup → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). If the port differs or your browser blocks pop-ups, use AGC Local directly.
+2. Choose **+ → AI chat**, enter a prompt and click **Preview with OpenAI**. In the local window, check the address and prompt. Enter or import your key there.
+3. For a conversation, check **Keep key for this tab** before confirming the first request. Leave the local window open. Each follow-up still requires a separate confirmation. Without the check, the key expires after one request.
+4. Choose **Disconnect** to end the session. Closing the local window, reloading the editor or 30 minutes without a request also ends reuse. The hosted editor receives the validated reply and proposal. The key and session token stay off the website.
 
 #### Costs and limits
 
@@ -289,7 +294,7 @@ OpenAI previews can consume [API credits](https://help.openai.com/en/articles/90
 
 #### What leaves your device
 
-The local server holds your key in memory and uses it to authenticate requests to OpenAI. It gives the editor a random session token. The hosted website never receives your key. Sessions expire after 30 minutes of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API using [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) and `store: false`. Only **Include previous exchange** adds the displayed prior text. The scan and project file stay on your device. AGC validates each proposal against the schema for that mode and saves only applied changes. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
+The local server holds your key in memory and uses it to authenticate requests to OpenAI. Only the local editor or confirmation window receives a random session token. The hosted website never receives your key. Sessions expire after 30 minutes of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API using [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) and `store: false`. Only **Include previous exchange** adds the displayed prior text. The scan and project file stay on your device. AGC validates each proposal against the schema for that mode and saves only applied changes. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
 
 AGC remembers setup preferences and drafts by browser address. If AGC Local starts on another port because the usual one is busy, that address has its own settings.
 

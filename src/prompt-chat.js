@@ -1,19 +1,61 @@
 const $ = id => document.getElementById(id);
 
-export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt }) {
+// Match complete short replies only. “No enemies” and “Yes, add a guard”
+// are independent requests, even if the assistant just asked a question.
+function replyType(text) {
+  const reply = text.toLowerCase().replace(/[.!]+$/, '').replace(/,?\s+/g, ' ');
+  if (/^(?:yes|yeah|yep|sure|ok(?:ay)?|absolutely|go ahead|do it|please do|sounds good)(?: please| do it| go ahead)?$/.test(reply) ||
+      /^(?:ja|gerne?|genau|klar|mach das|mach es|bitte mach das)(?: bitte| gerne?| mach das)?$/.test(reply))
+    return 'yes';
+  if (/^(?:no|no thanks|no thank you|nein|nein danke|lieber nicht|both|beide|(?:the )?(?:first|second|third)(?: one| option)?|(?:die |das )?(?:erste|zweite|dritte)(?: option)?)$/.test(reply))
+    return 'other';
+}
+
+export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, contextChanged }) {
   const menu = $('promptMenu'), feed = $('chatFeed'), history = $('chatHistory');
   const triggers = [$('ideaPlus'), $('promptPlus'), $('chatMode')];
-  let opener, previous = '';
-  const include = $('includeContext');
-  function remember(value) {
-    previous = value;
+  let opener, previous = '', followQuestion = false, offered = '';
+  const include = $('includeContext'), context = $('contextPreview');
+  const note = document.createElement('span');
+  note.id = 'contextNotice';
+  note.setAttribute('role', 'status');
+  context.before(note);
+  include.setAttribute('aria-describedby', 'contextNotice contextPreview');
+
+  function request(text) {
+    return previous && include.checked ? previous + '\nCurrent request: ' + text : text;
+  }
+  function reviewContext(text) {
+    if (followQuestion) include.checked = !!replyType(text);
+    const body = include.checked ? request(text) : '';
+    const over = body.length > 400;
+    const notice = over ? 'Over 400 characters. Shorten your reply or uncheck the box to send only your message.' :
+      body && followQuestion ? 'Replying to the last question. Uncheck to send only your message.' : '';
+    if (notice !== note.textContent) note.textContent = notice;
+    note.hidden = !notice;
+    note.classList.toggle('warning', over);
+    if (body !== context.textContent) context.textContent = body;
+    context.hidden = !body;
+    return over;
+  }
+  function forgetSelection() {
     include.checked = false;
-    $('contextPreview').textContent = '';
-    $('contextPreview').hidden = true;
+    reviewContext('');
+  }
+  function remember(text, answer = '', applied = false) {
+    // Summaries can contain private scene labels, so never attach them.
+    previous = text ? 'Previous request: ' + text + (answer ? '\nAssistant: ' + answer : '') : '';
+    followQuestion = !applied && answer.trimEnd().endsWith('?');
+    offered = followQuestion && !/\b(?:or|oder)\b/i.test(answer) ? text : '';
+    forgetSelection();
+  }
+  function affirmedRequest(text) {
+    return include.checked && replyType(text) === 'yes' ? offered : '';
   }
   include.onchange = () => {
-    $('contextPreview').textContent = include.checked ? previous : '';
-    $('contextPreview').hidden = !include.checked;
+    // A manual decision wins until the next exchange, including on retries.
+    followQuestion = false;
+    contextChanged();
   };
   const field = () => $('welcomeGuide').hidden ? input : firstIdea;
 
@@ -117,13 +159,13 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt }) {
   }
   $('clearChat').onclick = () => {
     clear();
+    contextChanged();
     input.focus({ preventScroll: true });
   };
   // This log is only for the current scene. It is separate from both undo
   // snapshots and the single prompt that can be sent to a provider.
   function append(text, summary, answer = '') {
-    // Never include automatic summaries. They can contain private scene labels.
-    remember('Previous request: ' + text + (answer ? '\nAssistant: ' + answer : ''));
+    remember(text, answer, !!summary);
     const turn = document.createElement('div');
     const question = document.createElement('p'), reply = document.createElement('p');
     const label = document.createElement('strong');
@@ -138,7 +180,6 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt }) {
   sync();
   return { close, clear, append, field, sync, resize,
     get hasPrevious() { return !!previous; },
-    request(text) { return previous && include.checked ? previous + '\nCurrent request: ' + text : text; },
-    forgetSelection() { remember(previous); },
+    request, reviewContext, forgetSelection, affirmedRequest,
   };
 }

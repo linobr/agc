@@ -1,6 +1,7 @@
 import { normalizeRequest, normalizeGameRequest } from './prompt-language.js';
 import { presetNames as names, foldScenery as fold } from './scenery-reference.js';
 import { ASSETS } from './asset-catalog.mjs';
+import { riverCount, riverParts } from './river.js';
 import { hasPickupCondition } from './pickup-rule.js';
 import { containsKey, sceneryColors, sceneryHelp, validSceneryPlan } from './prompt-plan.mjs';
 
@@ -90,13 +91,20 @@ function splitObjects(list, catalog) {
       const head = next.text.split(detailStart, 1)[0];
       const colorPair = previous && colorOf(previous.text.split(' ').at(-1)) && colorOf(head.split(' ')[0]);
       const lastWord = head.split(' ').at(-1);
-      const standalone = presetNoun(lastWord) || names.has(lastWord) && counted(head) || catalog && standaloneModel(head);
+      const standalone = riverCount(lastWord) || presetNoun(lastWord) || names.has(lastWord) && counted(head) || catalog && standaloneModel(head);
       const component = previous && detailStart.test(previous.text) && !standalone &&
         !gameplay(next) && !/^another /.test(head);
       if (!another && (colorPair || component) && !(previous.placement && next.placement)) {
         previous.text += ' ' + next.text.replace(/^an /, '');
         if (next.placement) previous.placement = next.placement;
       } else {
+        // A river with trees is water plus separate, editable scenery.
+        // Restrict the split to tree nouns so other design details stay intact.
+        const trees = riverCount(lastWord) && next.text.match(/ (?:with|mit) (.+)$/)?.[1];
+        if (trees && names.get(trees.split(' ').at(-1))?.kind === 'tree') {
+          groups.push({ text: head });
+          next.text = trees.replace(/^einem /, 'einen ');
+        }
         groups.push(next);
         previous = next;
       }
@@ -116,7 +124,8 @@ function parseGroup({ text, placement }, allowCustom, catalog) {
   if (additional.test(words[0])) words.shift();
   const noun = asset ? words.splice(-asset.words).at(-1) : words.pop();
   if (!noun || quantities.has(noun)) throw new Error(sceneryHelp);
-  const match = asset || names.get(noun);
+  const water = riverCount(noun);
+  const match = asset || names.get(noun) || (water && { kind: 'custom', count: water });
   const attributes = { kind: match?.kind ?? 'custom', count: amount ?? match?.count ?? (/s$/.test(noun) ? 3 : 1) };
   if (placement) attributes.placement = placement;
   const description = [];
@@ -154,7 +163,7 @@ function parseGroup({ text, placement }, allowCustom, catalog) {
       const accents = parts.map(colorOf).filter(Boolean);
       attributes.detailColors = [...(attributes.detailColors || []), ...accents];
     }
-  }
+  } else if (water) attributes.river = true;
   if (attributes.kind === 'asset') attributes.assetId = asset.assetId;
   return attributes;
 }
@@ -204,7 +213,7 @@ export function sceneryRequest(text, explicit = false, { catalog = false } = {})
   const landmark = /^(?:add|place|create|set) (?:a |an |another |one )?(?:checkpoint|guard|sentry|gem|gold gem|crystal|coin|star) (?:at|by|near|on|beside|next to) /.test(normalized);
   const list = normalized.replace(add, '');
   const groups = splitObjects(landmark ? list.replace(/["“][^"”]+["”]/g, 'landmark') : list, catalog);
-  const known = group => group.text.split(' ').some(word => names.has(word)) ||
+  const known = group => group.text.split(' ').some(word => names.has(word) || riverCount(word)) ||
     catalog && libraryNoun(group.text.split(detailStart, 1)[0]);
   if (groups.some(gameplay)) {
     if (groups.some(group => !gameplay(group) && (counted(group.text) || !landmark && known(group))))
@@ -225,7 +234,7 @@ export function sceneryRequest(text, explicit = false, { catalog = false } = {})
     const item = parseGroup(group, custom, catalog);
     // Don't let a leading article silently turn a second instruction into
     // a paid design, e.g. “Add a tree and reset my score”.
-    if (index && item.kind === 'custom' && !counted(group.text)) throw new Error(sceneryHelp);
+    if (index && item.kind === 'custom' && !item.river && !counted(group.text)) throw new Error(sceneryHelp);
     return item;
   });
   if (parsed.reduce((sum, group) => sum + group.count, 0) > 8) throw new Error(countHelp);
@@ -234,10 +243,14 @@ export function sceneryRequest(text, explicit = false, { catalog = false } = {})
   if (last.placement && parsed.slice(0, -1).every(group => !group.placement))
     for (const group of parsed) group.placement = last.placement;
   const expected = combine(groups, parsed);
-  if (expected.some(group => group.kind === 'custom')) return { plan: null, expected };
-  const plan = { groups: expected.map(group => ({ scale: 1, color: null, placement: 'auto', ...group, parts: [] })) };
+  if (expected.some(group => group.kind === 'custom' && !group.river)) return { plan: null, expected };
+  const rivers = expected.filter(group => group.river).length;
+  const plan = { groups: expected.map(({ river, ...group }) => ({
+    scale: 1, color: null, placement: 'auto', ...group,
+    parts: river ? riverParts(group.color, Math.floor(32 / rivers)) : [],
+  })) };
   if (!validSceneryPlan(plan)) throw new Error(sceneryHelp);
-  return { plan, expected };
+  return { plan, expected, ...(rivers && { localRiver: true }) };
 }
 
 // Schema validation bounds the geometry. These checks separately bind the

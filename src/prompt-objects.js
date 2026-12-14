@@ -1,6 +1,7 @@
 import { normalizeRequest } from './prompt-language.js';
 import { objectRequest } from './object-prompt.js';
 import { launchRequest } from './launchpad.js';
+import { placeScenery } from './scenery.js';
 import { verifySceneryIntent } from './scenery-intent.js';
 import { relativeRequest, resolveScenery, sceneryName } from './scenery-reference.js';
 import { propCommand } from './prop-actions.js';
@@ -25,7 +26,11 @@ export function resolveAnchor(relative, state, chosenId) {
 // Inspect the *current* message even if the user attached a previous exchange.
 // Only known clauses are binding. Free-form descriptions can go beyond the
 // local grammar. Never assume that a missing design erases a jump request.
-export function chatIntent(text) {
+export function chatIntent(text, affirmed) {
+  if (affirmed) {
+    const previous = chatIntent(affirmed);
+    if (previous.request?.localRiver) return previous;
+  }
   let request, launch;
   try { request = objectRequest(text, false); } catch { /* Mixed descriptions are allowed in chat. */ }
   try { launch = request?.launch || launchRequest(text); } catch { /* Unrecognized phrasing. */ }
@@ -43,4 +48,39 @@ export function checkChatObjects({ request, launch, relative }, plan) {
   if (request?.expected.length) verifySceneryIntent(request, { groups: plan.groups });
   if (relative && (!plan.groups.length || plan.groups.some(g => g.placement !== 'auto')))
     throw new Error('The reply missed your chosen location. Nothing changed. Try placing the object in Objects.');
+}
+
+// A plain river has a portable local design. Use it in chat too, only
+// after checking the provider's plan against the original request.
+export function placeRequested(groups, state, relative, request) {
+  if (!request?.localRiver) return { groups, additions: placeScenery(groups, state, relative) };
+  if (groups !== request.plan.groups) verifySceneryIntent(request, { groups });
+  const local = request.plan.groups;
+  try {
+    return { groups: local, additions: placeScenery(local, state, relative) };
+  } catch (error) {
+    if (!error.message.startsWith('No clear space')) throw error;
+  }
+  // Small scans can have very little supported ground. Resize only
+  // unspecified sizes. Give each item its own bounded placement pass,
+  // checking preceding placements without committing a partial change.
+  const compact = local.map((g, i) => request.expected[i].scale == null ? { ...g, scale: .5 } : g);
+  const additions = [];
+  for (const group of compact) {
+    for (let i = 0; i < group.count; i++) {
+      const draft = { ...state, scenery: [...state.scenery, ...additions] };
+      // When a dense scan exhausts the automatic search, each half
+      // still gets a bounded chance. Never override a chosen location.
+      const sides = !relative && group.placement === 'auto' ? ['auto', 'left', 'right'] : [group.placement];
+      for (const placement of sides) {
+        try {
+          additions.push(...placeScenery([{ ...group, count: 1, placement }], draft, relative));
+          break;
+        } catch (error) {
+          if (placement === sides.at(-1) || !error.message.startsWith('No clear space')) throw error;
+        }
+      }
+    }
+  }
+  return { groups: compact, additions };
 }

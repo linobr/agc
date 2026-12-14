@@ -147,12 +147,12 @@ test('a web preview transfers only text, requires local confirmation, and revoke
   await expect(popup.locator('#aiEnable')).toBeFocused();
   expect(posts).toEqual([]);
   const messages = await popup.evaluate(() => window.messages);
-  expect(messages).toEqual([{ type: 'agc:preview', id: expect.any(String), prompt, mission: false }]);
+  expect(messages).toEqual([{ type: 'agc:preview', id: expect.any(String), prompt, mission: false, allowReuse: true }]);
   await popup.click('#aiEnable');
   await expect(page.locator('output')).toHaveText(JSON.stringify(edit));
   await expect.poll(() => posts).toEqual([{ key: fake, single: true }, { token, prompt }, { token, disconnect: true }]);
   const received = await page.evaluate(() => window.messages);
-  expect(received).toEqual([{ type: 'agc:ready' }, { type: 'agc:plan', id: messages[0].id, plan: edit }]);
+  expect(received).toEqual([{ type: 'agc:ready', supportsReuse: true }, { type: 'agc:plan', id: messages[0].id, plan: edit }]);
   await page.evaluate(() => { window.mission = true; });
   const next = await launch(page);
   await expect(next.locator('#aiKey')).toHaveValue('');

@@ -743,6 +743,7 @@
               <input id="aiFile" type="file" accept=".txt,text/plain" hidden />
             </div>
             <label class="ai-single"><input type="checkbox" id="aiSingle" /> Limit this session to one OpenAI request</label>
+            <label class="ai-single" hidden><input type="checkbox" id="aiRemember" autocomplete="off" /> Keep key for this tab</label>
             <p id="aiNote">Loading your key is free. For a first test, check the box above. Failed or cancelled requests count toward the limit.</p>
             <details id="aiKeyHelp">
               <summary>How do I test my key?</summary>
@@ -788,7 +789,7 @@
           </div>
           <p id="aiKeyStatus" role="status" hidden></p>
           <p id="aiUsage" hidden></p>
-          <p id="aiLinked" hidden>In <b>AI Prompt</b>, select <b>Preview with OpenAI</b>. Enter your key only in the AGC Local window at <b>127.0.0.1:41683</b>. Confirm one request to return the game plan to this tab. For setup instructions, disconnect and reopen AI setup.</p>
+          <p id="aiLinked" hidden>In <b>AI Prompt</b>, select <b>Preview with OpenAI</b>. Enter your key only in the AGC Local window at <b>127.0.0.1:41683</b>. Choose <b>Keep key for this tab</b> in the local window to reuse your key. Keep that window open and confirm each preview there. For setup instructions, disconnect and reopen AI setup.</p>
           <p id="aiActive" hidden>Open <b>AI Prompt</b> in your scene. Your key stays in memory for this tab until reload, disconnect or 30 minutes of inactivity.</p>
           <p id="aiError" role="alert" hidden></p>
           <div class="ai-actions">

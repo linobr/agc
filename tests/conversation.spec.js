@@ -120,7 +120,7 @@ test('free chat previews a tree, moonlight, guard and scanned jump spot as one r
   expect(posts).toEqual([{ key }, request(german), request(english)]);
 });
 
-test('answers go straight into chat and only an explicit opt-in shares earlier messages', async ({ page }) => {
+test('answers go straight into chat and new requests require opt-in to share earlier messages', async ({ page }) => {
   const first = 'What could make this place playful?', second = 'Was wäre ein guter Anfang?', third = 'Why that idea?';
   const replies = ['Which surface?', 'Ein Sprungfeld wäre ein Anfang.', 'It adds a new way to travel.'];
   const posts = await openChat(page, replies.map(answer));
@@ -284,4 +284,125 @@ test('one-request Pine Island walkthrough waits for consent and preserves the or
   await page.click('#undoPrompt');
   expect(await authored(page)).toEqual(before);
   expect(posts.filter(p => p.prompt)).toEqual([request(text)]);
+});
+
+test('yes after a clarification includes only the last exchange and stages a reversible scene', async ({ page }) => {
+  const text = 'Add a house and a river with trees';
+  const question = 'I can add the house and trees, but a river isn’t a supported decorative object. Would you like a blue custom water feature instead?';
+  const groups = [
+    { ...tree, kind: 'house' },
+    { ...tree, kind: 'custom', parts: [
+      { shape: 'box', color: '#2266ff', x: 0, y: .05, z: 0, width: .7, height: .1, depth: 2 },
+    ] },
+    { ...tree, count: 3 },
+  ];
+  const posts = await openChat(page, [answer('Would you like a lighthouse?'), answer(question),
+    { reply: 'A house, blue water and three trees.', groups, commands: [] }]);
+  await ask(page, posts, 'Any ideas for the coast?');
+  await expect(page.locator('#chatHistory')).toContainText('Would you like a lighthouse?');
+  await page.fill('#gamePrompt', '> ' + text);
+  await expect(page.locator('#gamePrompt')).toHaveValue(text);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#chatHistory')).toContainText(question);
+  expect(posts[2]).toEqual(request(text));
+  const before = await authored(page);
+  await page.fill('#gamePrompt', 'yes');
+  await expect(page.locator('#includeContext')).toBeChecked();
+  await expect(page.locator('#contextNotice')).toContainText('Uncheck');
+  const expected = 'Previous request: ' + text + '\nAssistant: ' + question + '\nCurrent request: yes';
+  await expect(page.locator('#contextPreview')).toBeVisible();
+  expect(await page.textContent('#contextPreview')).toBe(expected);
+  await ask(page, posts, 'yes');
+  expect(posts[3]).toEqual(request(expected));
+  await expect(page.locator('#promptStatus')).toContainText('1 decorative river');
+  await expect(page.locator('#applyPrompt')).toBeEnabled();
+  expect(await authored(page)).toEqual(before);
+  await page.click('#applyPrompt');
+  expect((await authored(page)).scenery.map(o => o.kind)).toEqual(['house', 'custom', 'tree', 'tree', 'tree']);
+  await page.fill('#gamePrompt', 'yes');
+  await expect(page.locator('#includeContext')).not.toBeChecked();
+  await page.click('#undoPrompt');
+  expect(await authored(page)).toEqual(before);
+});
+
+test('German answers, explicit opt-out, unrelated edits and Clear chat honor visible context', async ({ page }) => {
+  const first = 'Welche Ideen hast du?', reply = 'Soll ich eine Palme hinzufügen?';
+  const posts = await openChat(page, [answer(reply), answer('Möchtest du einen zweiten Baum?'), answer(reply), answer('Was genau?')]);
+  await ask(page, posts, first);
+  await expect(page.locator('#chatHistory')).toContainText(reply);
+  const box = page.locator('#includeContext');
+  for (const text of ['Yes, please!', 'Do it.', 'Go ahead', 'Die erste Option', 'Ja, bitte!']) {
+    await page.fill('#gamePrompt', text);
+    await expect(box).toBeChecked();
+  }
+  for (const text of ['No enemies', 'Yes, add a guard', 'Ja und baue eine Hütte', '']) {
+    await page.fill('#gamePrompt', text);
+    await expect(box).not.toBeChecked();
+    await expect(page.locator('#contextPreview')).toBeHidden();
+  }
+  await ask(page, posts, 'Ja, bitte!');
+  expect(posts[2]).toEqual(request('Previous request: ' + first + '\nAssistant: ' + reply + '\nCurrent request: Ja, bitte!'));
+  await expect(page.locator('#chatHistory')).toContainText('Möchtest du einen zweiten Baum?');
+  await page.fill('#gamePrompt', 'ja');
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await expect(page.locator('#contextPreview')).toBeHidden();
+  await ask(page, posts, 'ja bitte');
+  expect(posts[3]).toEqual(request('ja bitte'));
+  await expect(page.locator('#gamePrompt')).toHaveValue('');
+  await page.fill('#gamePrompt', 'ja');
+  await expect(box).toBeChecked();
+  await page.click('#clearChat');
+  await expect(page.locator('#contextOption')).toBeHidden();
+  await expect(page.locator('#contextPreview')).toBeEmpty();
+  await ask(page, posts, 'ja');
+  expect(posts[4]).toEqual(request('ja'));
+});
+
+test('an overlong exchange is blocked before a paid preview and can be omitted', async ({ page }) => {
+  const posts = await openChat(page, [answer('A tree near the river. '.repeat(15) + 'Should I add it?'), answer('Ready.')]);
+  await ask(page, posts, 'How could I decorate the forest?');
+  await expect(page.locator('#chatHistory')).toContainText('Should I add it?');
+  await page.fill('#gamePrompt', 'yes');
+  await expect(page.locator('#includeContext')).toBeChecked();
+  await expect(page.locator('#contextNotice')).toContainText('400 characters');
+  await expect(page.locator('#previewPrompt')).toBeDisabled();
+  await page.press('#gamePrompt', 'Enter');
+  expect(posts).toHaveLength(2);
+  await page.uncheck('#includeContext');
+  await expect(page.locator('#previewPrompt')).toBeEnabled();
+  await ask(page, posts, 'yes');
+  expect(posts.at(-1)).toEqual(request('yes'));
+});
+
+test('pasted blockquotes become visible plain prompts and quoted keys never enter drafts or a request', async ({ page }) => {
+  const posts = [];
+  await page.route('**/api/**', route => {
+    if (route.request().method() === 'POST') posts.push(route.request().url());
+    return route.fulfill({ json: { available: false } });
+  });
+  await page.goto('./');
+  const prompt = 'Add a lighthouse and make the Fidget Spinner launch me straight up.';
+  const first = page.locator('#firstIdea'), input = page.locator('#gamePrompt');
+  await first.fill('> ' + key);
+  await expect(first).toHaveValue('');
+  await expect(page.locator('#ideaWarning')).toBeVisible();
+  await first.fill('> ' + prompt);
+  await expect(first).toHaveValue(prompt);
+  await first.press('Enter');
+  await expect(page.locator('#launchTip')).toBeVisible();
+  await expect(input).toHaveValue(prompt);
+  await page.click('#cancelPrompt');
+  for (const plain of ['Compare A > B', '> 2 objects', '> my quote\nkeep the second line']) {
+    await input.fill(plain);
+    await expect(input).toHaveValue(plain);
+  }
+  await input.fill('> Add a lighthouse\n> ' + key);
+  await expect(input).toHaveValue('');
+  await expect(page.locator('#promptStatus')).toContainText('API key');
+  await input.fill('> ' + prompt);
+  await expect(input).toHaveValue(prompt);
+  await input.press('Enter');
+  await expect(page.locator('#launchTip')).toBeVisible();
+  expect(posts).toEqual([]);
 });
