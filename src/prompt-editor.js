@@ -376,16 +376,21 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     proposal = null;
     message(text);
   }
+  function currentChatIntent(text) {
+    if (isQuestion(text)) return {};
+    const context = mode === 'talk' && chat.designContext(text);
+    const intent = chatIntent(text, context?.brief, context?.details);
+    return { ...intent, decided: !!context?.decided };
+  }
   // A complete, standalone scenery request can also be previewed locally in
   // chat. Never infer a design from a question or drop the actions of a mixed edit.
   function localChatDesign(text, intent) {
     if (mode !== 'talk' || !text || isQuestion(text) || containsKey(text)) return;
-    const affirmed = chat.affirmedRequest(text);
-    if ($('includeContext').checked && !affirmed) return;
     if (!intent) {
-      try { intent = chatIntent(text, affirmed); }
+      try { intent = currentChatIntent(text); }
       catch { return; }
     }
+    if ($('includeContext').checked && !intent.continued) return;
     const objects = intent.request;
     if (objects?.plan && objects.expected.length && !intent.launch && !objects.localTower)
       return objects.plan.groups;
@@ -617,7 +622,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
         const prompt = mode === 'talk' ? chat.request(text) : text;
         if (allowCloud && (prompt.length > 400 || containsKey(prompt)))
           throw new Error('Uncheck the previous exchange or shorten the message. The total limit is 400 characters.');
-        const intent = isQuestion(text) ? {} : chatIntent(text, mode === 'talk' && chat.affirmedRequest(text));
+        const intent = currentChatIntent(text);
         const relative = resolveAnchor(intent.relative, read(), chosenId);
         const defaults = localChatDesign(text, intent);
         let plan, localReason = '';
@@ -629,7 +634,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
           // Discard the entire provider proposal on mismatch. Only a separate
           // deterministic draft of the complete, recognized brief is eligible.
           if (defaults && plan.commands.length) localReason = 'The reply added other actions. Local draft';
-          else if (defaults && !plan.groups.length && (chat.affirmedRequest(text) ||
+          else if (defaults && !plan.groups.length && (intent.decided ||
               /\b(?:no questions|keine (?:rück)?fragen)\b/i.test(text) ||
               (intent.request.localBridge && /\b(?:unsupported|unavailable|isn.t|can.t|cannot|not|nicht|keine)\b/i.test(plan.reply))))
             localReason = 'Using local defaults';

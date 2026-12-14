@@ -259,7 +259,11 @@ export function sceneryRequest(text, explicit = false, { catalog = false } = {})
   const last = parsed.at(-1);
   if (last.placement && parsed.slice(0, -1).every(group => !group.placement))
     for (const group of parsed) group.placement = last.placement;
-  const expected = combine(groups, parsed);
+  return buildSceneryPlan(combine(groups, parsed));
+}
+
+// Rebuild the bounded geometry after a clarification changes a size or tint.
+export function buildSceneryPlan(expected) {
   if (expected.some(group => group.kind === 'custom' && !group.river && !group.bridge)) return { plan: null, expected };
   const rivers = expected.filter(group => group.river).length;
   const bridges = expected.filter(group => group.bridge).length;

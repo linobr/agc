@@ -51,9 +51,9 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
     const first = 'Previous request: ' + original;
     let tail = (lastAnswer ? '\nAssistant: ' + lastAnswer : '') + '\nCurrent request: ' + text;
     for (let i = exchanges.length - 1; i >= 0; --i) {
-      if (first.length + exchanges[i].length + tail.length > 400)
+      if (first.length + exchanges[i].line.length + tail.length > 400)
         return { body: first + tail, omitted: true };
-      tail = exchanges[i] + tail;
+      tail = exchanges[i].line + tail;
     }
     return { body: first + tail, omitted: false };
   }
@@ -87,7 +87,8 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
     // Only continue a clarification thread the user actually included.
     // Never attach generated summaries, which may contain scene labels.
     if (!applied && include.checked && replyType(text, question)) {
-      exchanges.push('\nAssistant: ' + lastAnswer + '\nReply: ' + text);
+      exchanges.push({ line: '\nAssistant: ' + lastAnswer + '\nReply: ' + text,
+        detail: replyType(text, question) === 'detail' ? text : null });
       if (exchanges.length > 19) exchanges.shift();
     } else {
       original = text;
@@ -99,19 +100,22 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
       answer.trim().split(/[.!?]\s+/).at(-1) : '';
     forgetSelection();
   }
-  function affirmedRequest(text) {
-    if (!include.checked) return '';
+  function designContext(text) {
+    if (!include.checked || compose(text).omitted) return;
     const type = replyType(text, question);
     // An alternative may deliberately omit one of the original objects.
     // Keep it in context, but don't force the old list into the new preview.
-    if (/\b(?:only|just|without|fewer|omit|skip|nur|ohne|weglassen)\b/i.test(question)) return '';
+    if (/\b(?:only|just|without|fewer|omit|skip|nur|ohne|weglassen)\b/i.test(question)) return;
     const alternative = /\b(?:instead|rather than|stattdessen|statt|anstatt)\b/i.test(question);
     const water = /\b(?:river|stream|brook|fluss|bach)\b/i.test(original) &&
       /\b(?:water|wasser)\b/i.test(question);
-    if (alternative && !water) return '';
-    if (type === 'delegate') return original;
+    if (alternative && !water) return;
     const multiple = /\b(?:or|oder)\b|^(?:what|which|where|how|was|welche\w*|wo|wie)\b/i.test(question);
-    return type === 'yes' && !multiple ? original : '';
+    const decided = type === 'delegate' || type === 'yes' && !multiple;
+    if (!decided && type !== 'detail') return;
+    const details = exchanges.map(item => item.detail).filter(Boolean);
+    if (type === 'detail') details.push(text);
+    return { brief: original, details, decided };
   }
   include.onchange = () => {
     manual = { include: include.checked, text: input.value.trim() };
@@ -243,6 +247,6 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
   sync();
   return { close, clear, append, field, sync, resize,
     get hasPrevious() { return !!original; },
-    request: text => compose(text).body, reviewContext, forgetSelection, forgetContext, affirmedRequest,
+    request: text => compose(text).body, reviewContext, forgetSelection, forgetContext, designContext,
   };
 }

@@ -150,3 +150,29 @@ test('explicit references can continue an AI suggestion but cannot repeat an app
   await expect(page.locator('#contextOption')).toBeHidden();
   await expect(page.locator('#chatHistory')).toContainText(suggestion);
 });
+
+test('a style answer refines parts of an open design while preserving the river, trees and sizes', async ({ page }) => {
+  const detail = 'a small house and a wooden bridge';
+  const followup = 'What color should the bridge be?';
+  const correct = [{ ...house, scale: .7 }, water, { ...tree, count: 3 }, bridge];
+  const prompts = await open(page, [
+    answer(question), { ...answer('Here is the full design.'), groups: correct },
+    answer(followup), answer('What should I add?'),
+  ]);
+  await ask(page, request, question);
+  await page.fill('#gamePrompt', detail);
+  await expect(page.locator('#includeContext')).toBeChecked();
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('Here is the full design.');
+  await expect(page.locator('#promptStatus')).toContainText('1 house (0.7×), 1 decorative river, 3 trees, 1 decorative bridge');
+  await page.click('#cancelPrompt');
+  await ask(page, detail, followup);
+  await page.fill('#gamePrompt', 'you choose');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('Using local defaults');
+  expect(prompts.at(-1)).toContain('Reply: ' + detail);
+  await page.click('#applyPrompt');
+  const items = await page.evaluate(() => window.agcDebug.scenery.items);
+  expect(items.map(o => o.kind)).toEqual(['house', 'custom', 'tree', 'tree', 'tree', 'custom']);
+  expect(items[0].scale).toBe(.7);
+});
