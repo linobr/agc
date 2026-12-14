@@ -1,3 +1,4 @@
+import { attachedTo } from './prop-actions.js';
 import { FrameMeter } from './scan-intelligence.js';
 import { proxyForEntry } from './scan-optimize.js';
 import { ScanEditor, prepareScan, disposeScan } from './scan-editor.js';
@@ -24,14 +25,16 @@ import { initPromptEditor } from './prompt-editor.js';
 import { detectLandmarks } from './landmarks.js';
 import { containsKey } from './prompt-plan.mjs';
 import { islandPreview } from './island-preview.js';
-import { GameSession } from "./gameplay.js";
+import { GAME_LIMITS, GameSession } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
 import { inspectGameReadiness } from "./game-readiness.js";
+import { prepareAssets, assetBytes, releaseUnusedAssets } from './asset-loader.js';
 import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableGame, readPlayableData } from "./playable-export.js";
 import { DEFAULT_WALK, MAX_PROJECT_BYTES, MAX_GLB_BYTES, fileName, checkScanName, checkImportPose, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
 
 const $ = (id) => document.getElementById(id);
 const offlineGame = $("agcOfflineGame");
+let offlineAssets;
 const canvas = $("sceneCanvas"),
   viewport = $("viewport");
 const helpDialog = $("helpDialog");
@@ -331,7 +334,7 @@ function cleanNode(node) {
 }
 function updateStats() {
   $("objectCount").textContent = objects.length + sceneryLayer.items.length;
-  const meshes = objects.reduce((n, o) => n + o.meshes, sceneryLayer.items.length);
+  const meshes = objects.reduce((n, o) => n + o.meshes, sceneryLayer.meshCount);
   $("meshStats").textContent = meshes + (meshes === 1 ? ' mesh' : ' meshes');
   $("projectName").textContent =
     objects.length === 1
@@ -799,7 +802,7 @@ async function exportPlayable() {
     clearTimeout(timeout);
     if (!stillCurrent()) return;
     const zip = await archivePlayableGame(template, text, scan, {
-      signal, onProgress: percent => { cancel.textContent = `Cancel export · ${percent}%`; },
+      assets: assetBytes(sceneryLayer.items), signal, onProgress: percent => { cancel.textContent = `Cancel export · ${percent}%`; },
     });
     if (!stillCurrent()) return;
     download(zip, "agc-playable.zip");
@@ -942,6 +945,9 @@ async function applyProject(project, {
       boundsFor(root);
       localBoundsFor(root);
     }
+    // Complete library checks before replacing or discarding any current work.
+    if (project.scenery?.some(item => item.kind === 'asset'))
+      await prepareAssets(project.scenery, { embedded: offlineAssets });
   } catch (error) {
     for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); }
     if (modelRoot && !prepared.some(({ root }) => root === modelRoot)) cleanNode(modelRoot);
@@ -968,6 +974,7 @@ async function applyProject(project, {
   prompts?.reset(!!modelRoot && !objects.some(o => o.kind === 'model'));
   for (const entry of [...objects]) removeEntry(entry);
   sceneryLayer.load(project.scenery || []);
+  releaseUnusedAssets(sceneryLayer.items);
   setTimeLimit(project.timeLimit);
   gameplayEditor.load(project.gameplay);
   collidersVisible = !offlineGame && project.editor.collidersVisible;
@@ -1340,7 +1347,7 @@ function onPointerDown(e) {
   if (walkPlayer || e.button !== 0 || !e.isPrimary || transform.dragging) return;
   if (!testMode) {
     tap = { id:e.pointerId, x:e.clientX, y:e.clientY, walk:walkData,
-      moving:prompts?.controls.moving, spawn:spawnMode };
+      moving:prompts?.controls.moving, picking:prompts?.picking, spawn:spawnMode };
     return;
   }
   canvasPointer(e);
@@ -1376,6 +1383,7 @@ function entryAt(hit) {
 function editorTap(e) {
   canvasPointer(e);
   const hit = scanHit();
+  if (prompts?.picking) return prompts.placePad(hit?.point);
   if (prompts?.controls.moving) return prompts.controls.place(hit?.point);
   if (spawnMode) {
     if (hit) { setManualSpawn(hit.point.clone().add(new THREE.Vector3(0,0.04,0)).toArray()); setSpawnMode(false); }
@@ -1383,7 +1391,9 @@ function editorTap(e) {
   }
   const gameHit = gameplayEditor.pick(raycaster);
   const item = sceneryLayer.pick(raycaster);
-  if (item && (!hit || item.distance <= hit.distance) && (!gameHit || item.distance < gameHit.distance)) {
+  const ownAction = item && gameHit && attachedTo(sceneryLayer.items.find(o => o.id === item.id),
+    gameplayEditor.definitions.find(o => o.id === gameHit.id));
+  if (item && (!hit || item.distance <= hit.distance) && (!gameHit || ownAction || item.distance < gameHit.distance)) {
     prompts?.selectObject(item.id);
     return;
   }
@@ -1413,7 +1423,7 @@ function onPointerMove(e) {
 function onPointerUp(e) {
   const pick = tap?.id === e.pointerId && e.type === 'pointerup' && !movedAway(e) &&
     !walkPlayer && !testMode && !transform.dragging && walkData === tap.walk &&
-    tap.moving === prompts?.controls.moving && tap.spawn === spawnMode;
+    tap.moving === prompts?.controls.moving && tap.picking === prompts?.picking && tap.spawn === spawnMode;
   tap = null;
   if (pick) editorTap(e);
   if (!dragging) return;
@@ -1451,7 +1461,7 @@ function updateGuide(blockers, notes) {
   const hasScan = Boolean(model);
   const empty = !objects.length && !gameplayEditor.definitions.length;
   const playing = Boolean(walkPlayer || testMode);
-  const hasRules = gameplayEditor.definitions.length > 0;
+  const hasRules = gameplayEditor.definitions.some(o => o.type !== 'launchpad');
   const title = $('playState');
   const ready = !blockers.length && !notes.length;
   const issue = notes.find(note => note.sceneryId);
@@ -1496,7 +1506,7 @@ function updateGuide(blockers, notes) {
   if (mapFit && (mapFit.model !== model || mapFit.signature !== signature())) mapFit = null;
   const canFit = canFitMap(model);
   $('fitScanBtn').hidden = !canFit;
-  $('undoFitBtn').hidden = hasRules || !mapFit || !!sceneryLayer.items.length;
+  $('undoFitBtn').hidden = !!gameplayEditor.definitions.length || !mapFit || !!sceneryLayer.items.length;
   if (canFit) $('fitScanBtn').textContent = 'Fit scan to 40 m';
   if (starter && (!hasScan || starter.snapshot !== JSON.stringify(gameplayEditor.definitions))) starter = null;
   if (starter && walkData?.spawn && !walkData.spawn.equals(starter.spawn)) starter.hint = '';
@@ -1599,18 +1609,24 @@ $('undoFitBtn').onclick = () => {
   projectMessage('Previous map scale and walk settings restored. Your GLB is unchanged.');
 };
 $('starterBtn').onclick = () => {
-  if (gameplayEditor.busy() || pendingProject || gameplayEditor.definitions.length) return;
+  if (gameplayEditor.busy() || pendingProject || gameplayEditor.definitions.some(o => o.type !== 'launchpad')) return;
+  const pads = gameplayEditor.definitions;
+  const count = Number($('starterCount').value);
+  if (pads.length + count + 1 > GAME_LIMITS.objects) {
+    $('stepHint').textContent = `A game can have up to ${GAME_LIMITS.objects} objects. Remove jump pads or choose fewer gems to leave room for the goal.`;
+    return;
+  }
   invalidateWalk();
   if (!walkData?.spawn) return;
-  const count = Number($('starterCount').value);
-  const result = createStarterGame(walkData, count, null, sceneryLayer.items);
+  const result = createStarterGame(walkData, count, null, sceneryLayer.items, pads);
   if (!result) {
     $('stepHint').textContent = count === 1 ? 'No clear 2.25 m route. Move the spawn to an open area or place objects manually.' :
       'No verified round trip for this many gems. Try fewer gems or move the start to a more open area.';
     return;
   }
   setSpawnMode(false);
-  starter = { snapshot: JSON.stringify(result.definitions), hint: result.hint, spawn: walkData.spawn.clone() };
+  result.definitions.push(...pads);
+  starter = { snapshot: JSON.stringify(result.definitions), hint: result.hint, spawn: walkData.spawn.clone(), pads };
   gameplayEditor.load(result.definitions);
   setGameRoute(result.route);
   startWalk(true);
@@ -1618,7 +1634,7 @@ $('starterBtn').onclick = () => {
 $('undoStarterBtn').onclick = () => {
   if (!starter || gameplayEditor.busy() || pendingProject) return;
   if (JSON.stringify(gameplayEditor.definitions) !== starter.snapshot) return;
-  gameplayEditor.load([]);
+  gameplayEditor.load(starter.pads || []);
   $('starterBtn').focus();
 };
 
@@ -1780,7 +1796,9 @@ function startWalk(withGame = false) {
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
   trialSeconds = withGame ? Number($(offlineGame ? 'offlineMode' : 'gameMode').value) : 0;
   trialLost = false;
-  walkPlayer = new WalkPlayer(walkData); walkAccumulator = 0; clearWalkInput();
+  walkPlayer = new WalkPlayer(walkData, gameplayEditor.definitions,
+    pad => gameSession ? gameSession.enabled.get(pad.id) : pad.enabled);
+  walkAccumulator = 0; clearWalkInput();
   gameRespawnVersion = walkPlayer.respawnVersion;
   gameplayEditor.lock(true); gameplayEditor.sync(gameSession);
   $('gameBtn').disabled = true;
@@ -1862,7 +1880,9 @@ function updateWalk(dt) {
   while (walkAccumulator >= 1/120) {
     const jump = walkKeys.delete('jump');
     if (jump && walkPlayer.grounded && gameSession) gameAudio.jump();
+    const launches = walkPlayer.launchVersion;
     walkPlayer.step(1/120,x,z,jump); walkAccumulator -= 1/120;
+    if (gameSession && launches !== walkPlayer.launchVersion) gameAudio.jump();
     if (gameSession) {
       if (gameRespawnVersion !== walkPlayer.respawnVersion) {
         if (gameSession.checkpoint) {
@@ -2018,6 +2038,8 @@ function loop() {
   if (!walkPlayer) orbit.update();
   frameDelta = Math.min(clock.getDelta(), 0.05);
   updateWalk(frameDelta);
+  if (!gameSession?.paused && !gameSession?.won && !trialLost && !document.hidden)
+    gameplayEditor.tickLaunchpads(frameDelta);
   if (testMode) {
     world.step(1 / 60, frameDelta, 3);
     for (const e of objects) {
@@ -2190,6 +2212,11 @@ if (!offlineGame) {
     if (saveProject()) $('aiSaveScene').textContent = 'Check Downloads';
   };
   $('aiSaveScan').onclick = () => $('downloadScan').click();
+  if (window === window.top && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) &&
+      location.hash === '#test-openai') {
+    history.replaceState(null, '', location.pathname + location.search);
+    openExample().then(ready => { if (ready) prompts.prepareOpenAiTest(); });
+  }
 }
 async function prepareOfflineGame() {
   const status = $("offlineGameStatus");
@@ -2197,6 +2224,8 @@ async function prepareOfflineGame() {
   try {
     const files = readPlayableData(offlineGame.textContent, MAX_PROJECT_BYTES);
     offlineGame.textContent = "";
+    // An offline player can only read the models bundled with this game.
+    offlineAssets = files.assets ?? new Map();
     if (!await openProject(new File([files.project], "scene.agc"))) {
       throw new Error($("projectStatus").textContent);
     }

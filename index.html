@@ -90,6 +90,7 @@
             <canvas id="sceneCanvas" tabindex="-1" aria-label="3D scene"></canvas>
             <div class="viewport-vignette"></div>
             <button id="previewBadge" hidden>Preview · Review changes ↗</button>
+            <div id="launchTip" role="status" hidden>Click a walkable spot on the scan to place the jump pad.</div>
             <button id="cancelSceneryMove" type="button" hidden>Cancel move</button>
             <div id="emptyState" class="empty-state">
               <div class="intro-copy">
@@ -240,8 +241,17 @@
                 </div>
                 <div id="promptTabs" role="group" aria-label="Prompt mode">
                   <button id="editMode" aria-pressed="true">Edit game</button>
+                  <button id="talkMode" aria-pressed="false">AI chat</button>
                   <button id="sceneryMode" aria-pressed="false">Objects</button>
                   <button id="missionMode" aria-pressed="false" aria-label="Design a mission">Mission</button>
+                </div>
+                <button id="openLibrary" aria-haspopup="dialog" aria-controls="modelLibrary">
+                  <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 2 2 7v10l10 5 10-5V7L12 2Zm0 20V12M2 7l10 5 10-5M7 4.5l10 5"/></svg>
+                  <span>3D library</span><small>Free</small><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+                <div id="talkExamples" class="prompt-examples" hidden>
+                  <button data-prompt="How could I make my game more challenging?">Ask for advice</button>
+                  <button data-prompt="Make it night, add a small observatory with a gold dome and let me bounce off a rock in my scan">Combine ideas</button>
                 </div>
                 <div id="editExamples" class="prompt-examples" aria-label="Try a prompt">
                   <button data-prompt="Create a game with a star, a coin, a treasure chest and a guard">Treasure run</button>
@@ -254,6 +264,7 @@
                     <button data-prompt="Remove all enemies">No enemies</button>
                     <button data-prompt="Add a treasure chest">+ Chest</button>
                     <button data-prompt="Switch to moonlight">Night</button>
+                    <button data-prompt="Add a jump pad">Jump pad</button>
                     <button data-prompt="Add a checkpoint">+ Checkpoint</button>
                     <button data-prompt="Turn this into a 60-second race">Time trial</button>
                   </div>
@@ -294,7 +305,7 @@
                   <div id="chatIntro" class="chat-intro">
                     <span class="chat-mark"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg></span>
                     <h2>What should we build?</h2>
-                    <p>Type a prompt or tap <b>+</b> for ideas.</p>
+                    <p>Type a prompt or tap <b>+</b> for 3D models and ideas.</p>
                   </div>
                   <div id="chatHistory" role="log" aria-label="Recent messages"></div>
                   <div id="sceneryManager" hidden>
@@ -307,6 +318,14 @@
                         <button id="sceneryRemove">Remove</button>
                       </div>
                       <label class="scenery-size">Size <input type="range" id="scenerySize" min="0.5" max="2" step="0.05" /><output for="scenerySize" id="sceneryScale"></output></label>
+                      <label class="prop-function" for="propAction">In game
+                        <select id="propAction" aria-label="Object behavior in game">
+                          <option value="none">Decoration</option>
+                          <option value="launchpad">Jump pad</option>
+                          <option value="checkpoint">Checkpoint</option>
+                          <option value="goal">Finish goal</option>
+                        </select>
+                      </label>
                       <p id="sceneryMoveHint" role="status" hidden>Click the ground to move the object. Press Esc to cancel.</p>
                     </div>
                   </div>
@@ -314,6 +333,8 @@
                 <div id="chatResponse">
                   <p id="pendingPrompt" class="fine-print" role="status" hidden>Choose the original GLB or cancel opening the project to continue.</p>
                   <p id="promptStatus" role="status" hidden></p>
+                  <div id="promptChoices" role="group" aria-label="Choose a matching object" hidden></div>
+                  <button id="pickLaunchpad" class="quiet-button" hidden>Pick a spot on the scan</button>
                   <button id="trySmallHouse" class="quiet-button" hidden>Try a small house</button>
                   <div class="prompt-actions">
                     <button id="viewPromptScene" class="quiet-button" hidden>View scene ↑</button>
@@ -332,6 +353,12 @@
                   </div>
                 </div>
                 <div class="chat-options">
+                  <div id="modelSuggestions" hidden></div>
+                  <button id="tryChat" class="quiet-button" hidden>Try free-form chat with OpenAI</button>
+                  <div id="contextOption" hidden>
+                    <label><input type="checkbox" id="includeContext" /> Include previous exchange</label>
+                    <p id="contextPreview" hidden></p>
+                  </div>
                   <button id="connectForObjects" class="quiet-button" hidden>Open AI setup</button>
                   <button id="localPreview" class="quiet-button" hidden>Preview locally</button>
                   <p class="fine-print" id="promptHelp">Free commands in English or German. Try “Add a tree”.</p>
@@ -551,9 +578,12 @@
                 <button id="addCollectible" class="quiet-button">Add Collectible</button>
                 <button id="addEnemy" class="quiet-button">Add Enemy</button>
                 <button id="addCheckpoint" class="quiet-button" title="Save progress here after a fall or a catch">Add Checkpoint</button>
+                <button id="addLaunchpad" class="quiet-button">Add Jump Pad</button>
                 <select id="gameObjectSelect" aria-label="Gameplay objects"></select>
                 <div id="gameProperties" hidden>
                   <label class="field-label">Name<input id="gameName" maxlength="100" /></label>
+                  <p id="attachedPropHint" class="fine-print" hidden>Move or resize the linked model in Objects. Deleting this action keeps the model.</p>
+                  <p class="fine-print" id="launchpadHelp" hidden>Step on the marker to jump up. Move off and back on to launch again. Try it in Walk Test.</p>
                   <p class="fine-print" id="checkpointHelp" hidden>Step onto the blue flag to save a return point. A fall or a catch brings you back with your progress. Restart clears it.</p>
                   <div class="vector-field"><label>Position (world axes)</label><div><span>X</span><input id="game-position-x" type="number" step="0.1" aria-label="Gameplay position x" /><span>Y</span><input id="game-position-y" type="number" step="0.1" aria-label="Gameplay position y" /><span>Z</span><input id="game-position-z" type="number" step="0.1" aria-label="Gameplay position z" /></div></div>
                   <div class="vector-field"><label>Size (world axes)</label><div><span>X</span><input id="game-size-x" type="number" step="0.1" aria-label="Gameplay size x" /><span>Y</span><input id="game-size-y" type="number" step="0.1" aria-label="Gameplay size y" /><span>Z</span><input id="game-size-z" type="number" step="0.1" aria-label="Gameplay size z" /></div></div>
@@ -645,6 +675,22 @@
           </div>
         </aside>
       </main>
+      <dialog id="modelLibrary" class="help-dialog" aria-labelledby="libraryTitle" aria-describedby="libraryHint">
+        <header>
+          <button id="closeLibrary" class="dialog-close" aria-label="Close library">×</button>
+          <h2 id="libraryTitle">3D library</h2>
+          <p id="libraryHint">Choose up to eight models. You can edit the prompt before previewing.</p>
+          <input type="search" id="librarySearch" placeholder="Search in English or German" aria-label="Search 3D models" autocomplete="off" autofocus />
+        </header>
+        <div id="modelCards" role="group" aria-label="Available models"></div>
+        <p id="libraryEmpty" role="status" hidden>No matching models. Try a shorter name or describe a custom design in the chat.</p>
+        <footer>
+          <span id="libraryCredit">Grab3D · CC0</span>
+          <span id="libraryNote" role="status" hidden></span>
+          <button id="replaceModels" class="quiet-button" hidden>Replace draft</button>
+          <button id="insertModels" class="primary-button" disabled>Use in prompt</button>
+        </footer>
+      </dialog>
       <dialog id="pauseDialog" class="help-dialog" aria-labelledby="pauseTitle">
         <div class="dialog">
           <div class="empty-kicker">PAUSED</div>
@@ -700,7 +746,8 @@
             <p id="aiNote">Loading your key is free. For a first test, check the box above. Failed or cancelled requests count toward the limit.</p>
             <details id="aiKeyHelp">
               <summary>How do I test my key?</summary>
-              <p>Open a scan or <b>Try example</b>. In <b>AI Prompt</b>, enter “Make a game with two gems.” and select <b>Preview with OpenAI</b>. This first request checks your key.</p>
+              <p>Load your key, review your prompt and choose <b>Preview with OpenAI</b>. The first successful reply verifies your connection.</p>
+              <p><a id="testOpenAiLink" href="./#test-openai" target="_blank" rel="noopener">Try one request on Pine Island</a> in a fresh tab. The example asks for a lighthouse and a palm tree. No request is sent until you choose the paid preview.</p>
               <p>AGC Local keeps your key in memory for this tab. Reload, disconnect or wait 30 minutes without using it to clear the session.</p>
             </details>
           </div>

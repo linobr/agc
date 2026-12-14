@@ -1,17 +1,19 @@
-# AGC project format, versions 5–9
+# AGC project format, versions 5–11
 
 `.agc` files are UTF-8 JSON with `format: "agc-project"` and an integer `version`.
-The editor reads versions 1–9. It saves the first matching version in this table.
+The editor reads versions 1–11. It saves the first matching version in this table.
 
 | Version | Required feature |
 | --- | --- |
+| 11 | A scan and at least one library model in `scenery` |
+| 10 | At least one jump pad in `gameplay` and no library models |
 | 9 | A scan and at least one decoration in `scenery` |
 | 8 | At least one checkpoint or a top-level `timeLimit` |
 | 7 | A non-default collectible shape or `moonlight` lighting |
 | 6 | An enemy or a route |
 | 5 | All other projects |
 
-Later versions support earlier features. Files declaring v6 through v9 must use
+Later versions support earlier features. Files declaring v6 through v11 must use
 at least one feature introduced in that version.
 
 Versions 1–4 migrate to v5 in memory. Version 1 receives
@@ -27,9 +29,9 @@ and one model/scan.
 | Field | Meaning |
 | --- | --- |
 | `gameplay[]` | Up to 100 declarative gameplay objects, separate from physical scene objects |
-| `scenery[]` | Required in v9 and forbidden in v1–v8. Holds 1–48 decorative objects. |
-| `route[]` | Optional in v6–v9. An ordered list of 2–128 player foot positions in world coordinates |
-| `timeLimit` | Optional in v8–v9. Integer seconds from 10 through 600. Omit for Classic. |
+| `scenery[]` | Required in v9 and v11, optional in v10 and forbidden in v1–v8. Requires a scan and 1–48 decorations. |
+| `route[]` | Optional in v6–v11. An ordered list of 2–128 player foot positions in world coordinates |
+| `timeLimit` | Optional in v8–v11. Integer seconds from 10 through 600. Omit for Classic. |
 | `objects[]` | Ordered scene objects, including the scan and test primitives |
 | `objects[].id`, `name`, `kind` | Unique string ID, display name, `model` or `primitive` |
 | `objects[].transform` | Edited position, rotation and scale |
@@ -82,7 +84,7 @@ A minimal empty project:
 
 ## Walk state, validation and migration
 
-Versions 2–9 require the complete `walk` object. Invalid numeric types, missing
+Versions 2–11 require the complete `walk` object. Invalid numeric types, missing
 fields, out-of-range values or malformed spawn vectors are rejected before the
 current scene is replaced. Coordinates must be finite and each component within
 ±1,000,000. Manual mode requires a non-null position. Extra walk fields are ignored
@@ -110,9 +112,9 @@ performance measurements and debug visibility are derived/session data and are
 not stored. Opening a project recalculates these, so no large mesh payloads or
 private scan data are introduced into `.agc`.
 
-## Gameplay definitions (v3–v9)
+## Gameplay definitions (v3–v11)
 
-`gameplay` is required in v3–v9 and is an array of at most 100 objects. Versions 1 and 2
+`gameplay` is required in v3–v11 and is an array of at most 100 objects. Versions 1 and 2
 receive `gameplay: []`. The editor checks feature versions before that migration.
 IDs must be non-empty strings of at most 100 characters and unique across both
 scene `objects` and `gameplay`. All gameplay object, rule and action field sets
@@ -122,12 +124,13 @@ are strict: unknown fields such as `code`, `script`, `collected`, `elapsed` or
 | Field | Definition |
 | --- | --- |
 | `id`, `name` | ID as above; non-blank display name, at most 100 characters |
-| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v9) or `checkpoint` (v8–v9) |
+| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v11), `checkpoint` (v8–v11) or `launchpad` (v10–v11) |
 | `position` | Center in world coordinates `[x,y,z]`, finite numbers within ±1,000,000 |
 | `size` | Full axis-aligned extents `[x,y,z]`, each finite and within 0.1–100 |
 | `enabled` | Boolean authored initial activation, restored on every restart |
-| `rules` | Required array of at most eight ordered rules. Empty for goals, enemies and checkpoints |
-| `shape` | Optional on collectibles in v7–v9. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
+| `rules` | Required array of at most eight ordered rules. Empty for goals, enemies, checkpoints and jump pads |
+| `surface` | Optional boolean on jump pads only. Use `true` for a ring on the scan. Omit or set to `false` for the standalone pad. |
+| `shape` | Optional on collectibles in v7–v11. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
 | `requireAll` | Required boolean for goals only; other object types must omit it |
 
 Each rule contains exactly `event` and `action`. Trigger events are `enter` and
@@ -177,15 +180,40 @@ so the last collectible may unlock an already occupied goal. A finish action
 stops further actions and freezes the run. Strings are rendered with text APIs,
 never HTML interpretation.
 
-## Scenery in version 9
+## Jump pads in versions 10–11
+
+A jump pad counts toward the 100 gameplay objects. Even a disabled pad requires
+v10 or later. Versions 1–9 reject `launchpad`. Removing the last pad keeps v11 if library models remain. Otherwise AGC selects the earliest compatible version.
+
+```json
+{
+  "id": "pad-1",
+  "name": "Jump pad",
+  "type": "launchpad",
+  "position": [3, 0.12, -2],
+  "size": [1.6, 0.24, 1.6],
+  "enabled": true,
+  "rules": [],
+  "surface": true
+}
+```
+
+Both appearances use the same launch behavior. A grounded player inside the
+horizontal ellipse defined by the pad's width and depth launches once if their
+feet are within 0.25 m of the base (`position[1] - size[1] / 2`). Leaving the
+ellipse horizontally rearms the pad. The file stores no runtime launch state.
+
+<a id="scenery-in-version-9"></a>
+
+## Scenery in versions 9–11
 
 Each entry holds one applied decoration on a scan. Decorations have no collision
 or gameplay rules and cannot be rule targets. The editor expands repeated designs
 into separate entries and computes their positions locally. Removing the last
-decoration omits `scenery` on save and restores the earliest compatible version,
-including v8 for projects with a checkpoint or time limit.
+decoration omits `scenery` on save. The project stays at v10 if a jump pad
+remains. Otherwise the editor saves the earliest compatible version.
 
-Each entry requires exactly these seven fields.
+Built-in and custom designs require exactly the following seven fields. A library model uses one additional field, `assetId`.
 
 ```json
 {
@@ -204,7 +232,45 @@ Each entry requires exactly these seven fields.
 - Built-in kinds use `parts: []`. They are `tree`, `rock`, `bush`, `flower`, `bench`, `table`, `chair`, `lamp`, `crate`, `barrel`, `fence`, `sign`, `tent`, `house`, `car` and `mushroom`.
 - A `custom` design requires 1–16 parts. Each part has exactly `shape` (`box`, `sphere`, `cylinder` or `cone`), a six-digit hex `color`, centre coordinates `x`, `y`, `z` and positive full dimensions `width`, `height`, `depth`. All numbers must be finite. Before scaling, the design fits within ±2 m on X and Z and 0–4 m on Y. The lowest edge must be within 1 cm of ground level.
 
-## Checkpoints and time limits in versions 8–9
+### Gameplay at a model’s base
+
+**In game** adds a standard gameplay object to the separate `gameplay` array.
+The editor recognizes a `launchpad`, `checkpoint` or `goal` whose ID is
+`agc-prop:` followed by the scenery ID. The X and Z coordinates must match
+and the bottom of the gameplay volume must be within 0.00001 m of the base.
+The combined ID must fit the 100-character limit. Rules may target that
+gameplay ID. The editor moves and resizes the linked volume with the model
+and checks incoming rules before removing it. A volume with a different
+base remains independent. No extra field or new file version is required.
+
+### Library models in version 11
+
+```json
+{
+  "id": "tower-1",
+  "kind": "asset",
+  "assetId": "lighthouse-small-v1",
+  "color": null,
+  "scale": 1,
+  "position": [2, 0, -1],
+  "yaw": 0,
+  "parts": []
+}
+```
+
+`assetId` must match a versioned entry in the [catalog](src/asset-catalog.mjs).
+Every placement has its own unique `id`. Multiple placements can share an
+`assetId`. The color is an optional tint and scale is relative to the normalized
+model. The `parts` array must be empty. Paths, URLs, scripts and model bytes
+are forbidden in these records. The editor verifies each model against the
+catalog byte length and SHA-256 digest before replacing the scene.
+
+The playable export stores one [ID, base64 GLB] pair per referenced model
+inside the embedded game data. This is separate from the 2 MiB project limit
+and the 16 MiB embedded scan limit. The offline player rejects missing,
+duplicate, unknown or additional files and never fetches a replacement.
+
+## Checkpoints and time limits in versions 8–11
 
 A checkpoint has the same fields as a trigger, with `type: "checkpoint"` and
 `rules: []`. Triggers and collectibles can activate or deactivate it by ID.
@@ -233,7 +299,7 @@ For a 45-second race, set `"timeLimit": 45` at the project root. Classic omits
 the field. Zero, `null`, fractions and numeric strings are invalid.
 **Change mode** in the exported player affects only that session.
 
-## Enemies and routes in versions 6–9
+## Enemies and routes in versions 6–11
 
 A v6 file must contain at least one enemy or a route. Versions 1–5 reject both
 features to prevent loading a different game by dropping data during migration.
@@ -353,7 +419,7 @@ The v4 baseline recipe (migrated to the expanded v5 schema below):
 - `offset` is a finite three-number translation in scan-root coordinates, applied after filtering.
   Auto Clean derives it from the active root pose to center world X/Z and place the lower bound on world Y=0.
   The root's editable transform and transform-reset baseline remain independent.
-- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v9), `exposure`
+- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v11), `exposure`
   (finite number 0.2–3), and `background` (`light`, `dark`). Original lighting means the previous editor rig.
 
 No triangle lists, textures, geometry buffers or local paths are saved. Opening verifies the
@@ -367,7 +433,7 @@ budget is separate from the unchanged 100,000-triangle walk budget.
 
 ## Version 5: optimization, sequential crops and collision proxies
 
-Every v5–v9 model requires the following complete `cleanup` object (algorithm 1 continues to
+Every v5–v11 model requires the following complete `cleanup` object (algorithm 1 continues to
 identify the existing Auto Clean/filter semantics; new fields extend that recipe):
 
 ```json

@@ -10,11 +10,12 @@ globalThis.fetch = async (url, options) => {
   const payload = JSON.parse(options.body);
   assert.equal(payload.store, false);
   assert.equal(payload.text.format.strict, true);
+  const chat = payload.text.format.name === 'chat_plan';
   const mission = payload.text.format.name === 'collection_mission';
   const scenery = payload.text.format.name === 'scenery_plan';
-  assert.equal(payload.input, scenery ? 'Build a windmill with red blades' :
+  assert.equal(payload.input, chat ? 'Add a jump pad and switch to daylight' : scenery ? 'Build a windmill with red blades' :
     mission ? 'Create a 45 second escape under the stars.' : 'Turn this scan into a treasure hunt with two gems.');
-  const plan = scenery ? { groups: [{ kind:'custom', count:1, placement:'auto', scale:1, color:null, parts:[
+  const plan = chat ? {reply:'Try the jump pad in daylight.', groups:[], commands:['Daylight', 'Add a jump pad']} : scenery ? { groups: [{ kind:'custom', count:1, placement:'auto', scale:1, color:null, parts:[
     { shape:'cylinder', x:0, y:1, z:0, width:1, height:2, depth:1, color:'#ffdebb' },
     { shape:'cone', x:0, y:2.3, z:0, width:1.2, height:.6, depth:1.2, color:'#693521' },
     { shape:'box', x:0, y:1.8, z:.6, width:.16, height:2.2, depth:.12, color:'#ff0000' },

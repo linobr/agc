@@ -50,7 +50,7 @@ function checkpointSite({ walk, definitions, route, scenery = [] }, reference) {
   const available = point => point && !scenery.some(item => sceneryHitsObject(item, {
     position: [point.x, point.y + .8, point.z], size: [1, 1.6, 1],
   })) && definitions.every(o => {
-    if (o.type !== 'checkpoint' && o.type !== 'enemy') return true;
+    if (o.type !== 'checkpoint' && o.type !== 'enemy' && o.type !== 'launchpad') return true;
     return Math.abs(point.x - o.position[0]) > o.size[0] / 2 + .8 ||
       Math.abs(point.z - o.position[2]) > o.size[2] / 2 + .8;
   });
@@ -103,15 +103,16 @@ export function createCheckpoint(state, reference) {
 
 export function challengePreview(command, state) {
   let { definitions, route, starter } = state;
-  const fresh = !definitions.length;
+  const fresh = definitions.every(o => o.type === 'launchpad');
   if (fresh && command.timeLimit === 0) {
     if (!state.timeLimit) throw new Error('There is no timed game yet.');
     return { definitions, route, timeLimit: 0, summary: 'Remove the timer and return to Classic mode.' };
   }
   if (fresh) {
-    const game = createStarterGame(state.walk, 1, null, state.scenery);
+    const game = createStarterGame(state.walk, 1, null, state.scenery, definitions);
     if (!game) throw new Error('No safe round trip. Move the start or choose a larger walkable area.');
     ({ definitions, route } = game);
+    definitions.push(...state.definitions);
   }
   let summary = fresh ? 'Create a gem and a return goal. ' : '';
   if (command.checkpoint) {

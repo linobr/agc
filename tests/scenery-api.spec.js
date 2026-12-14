@@ -7,7 +7,7 @@ import { createOpenAiHandler } from '../scripts/openai-prompt.mjs';
 import { sceneryKinds, sceneryHelp, validSceneryPlan } from '../src/prompt-plan.mjs';
 
 const key = 'sk-' + 'synthetic-only-'.repeat(2);
-const prompt = 'Add a lighthouse and 7 trees near the bridge.';
+const prompt = 'Add a lighthouse with a conical roof and 7 trees near the bridge.';
 const tree = { kind: 'tree', count: 7, scale: 1, color: null, placement: 'bridge', parts: [] };
 const tower = { shape: 'cylinder', color: '#efefef', x: 0, y: 1, z: 0, width: 1, height: 2, depth: 1 };
 const lighthouse = { ...tree, kind: 'custom', count: 1, parts: [
@@ -124,7 +124,7 @@ async function setup({ context, request, baseURL }, replies) {
       return route.fulfill(await replies.shift());
     }
     if (url.pathname.endsWith('/local-preview.css')) return route.fulfill({ contentType: 'text/javascript', body: '' });
-    if (!/^\/agc\/src\/(openai-settings\.js|local-preview\.js|prompt-plan\.mjs)$/.test(url.pathname)) return route.abort();
+    if (!/^\/agc\/src\/(openai-settings\.js|local-preview\.js|prompt-plan\.mjs|asset-catalog\.mjs)$/.test(url.pathname)) return route.abort();
     const response = await request.get(new URL(url.pathname, baseURL).href, { maxRedirects: 0 });
     return route.fulfill({ response });
   });
@@ -263,7 +263,9 @@ test('impossible known decorations in a custom brief cost no request, in either 
   await page.click('#aiEnable');
   await expect(page.locator('#gamePrompt')).toBeFocused();
   await expect(page.locator('#promptUsage')).toContainText('One OpenAI request available');
-  for (const brief of ['a huge house and a lighthouse', 'a lighthouse and a huge house']) {
+  // A plain lighthouse comes from the library. A custom roof still requires a design.
+  const custom = 'a lighthouse with a red roof';
+  for (const brief of ['a huge house and ' + custom, custom + ' and a huge house']) {
     await page.fill('#gamePrompt', 'Add ' + brief + ' near the start');
     await page.click('#previewPrompt');
     await expect(page.locator('#promptStatus')).toContainText('No clear space');
@@ -271,10 +273,12 @@ test('impossible known decorations in a custom brief cost no request, in either 
     await expect(page.locator('#applyPrompt')).toBeHidden();
   }
   expect(posts).toEqual([{ key, single: true }]);
-  await page.fill('#gamePrompt', 'Add a lamp and a lighthouse');
+  const possible = 'Add a lamp and ' + custom;
+  await page.fill('#gamePrompt', possible);
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview with OpenAI');
   await page.click('#previewPrompt');
   await expect(page.locator('#promptStatus')).toHaveText(sceneryHelp);
-  expect(posts[1]).toEqual({ token: 'local-only', prompt: 'Add a lamp and a lighthouse', scenery: true });
+  expect(posts[1]).toEqual({ token: 'local-only', prompt: possible, scenery: true });
 });
 
 test('a spent custom preview can reconnect in place without resending the prompt', async ({ page }) => {

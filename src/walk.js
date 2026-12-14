@@ -6,6 +6,8 @@ import { buildRegions } from './walk-regions.js';
 export const LIMITS = { triangles: 100000, references: 500000, perCell: 4000, cell: 2 };
 const radius = 0.3;
 const jumpSpeed = 4.2;
+const gravity = 9.82;
+const launchSpeed = Math.sqrt(2 * gravity * 3); // Three metres of rise at full headroom.
 const offsets = [0.3, 0.6, 0.9, 1.2, 1.5];
 const key = (x, y, z) => `${x},${y},${z}`;
 function cells(box, visit) {
@@ -206,8 +208,49 @@ export function chaseCamera(walk) {
 }
 
 export class WalkPlayer {
-  constructor(data) { this.data=data; this.position=data.spawn.clone(); this.velocity=new THREE.Vector3(); this.grounded=false; this.respawn(); }
-  respawn(point = this.data.spawn) { this.respawnVersion = (this.respawnVersion || 0) + 1; this.position.copy(point).y += 0.35; this.velocity.set(0,0,0); this.grounded=false; this.climb=null; }
+  constructor(data, pads = [], isEnabled = pad => pad.enabled) {
+    this.data = data;
+    this.position = data.spawn.clone();
+    this.velocity = new THREE.Vector3();
+    this.pads = pads.filter(pad => pad.type === 'launchpad');
+    this.isEnabled = isEnabled;
+    this.latchedPads = new Set();
+    this.launchVersion = 0;
+    this.respawn();
+  }
+  respawn(point = this.data.spawn) {
+    this.respawnVersion = (this.respawnVersion || 0) + 1;
+    this.position.copy(point).y += 0.35;
+    this.velocity.set(0,0,0);
+    this.grounded = false;
+    this.climb = null;
+    this.latchedPads.clear();
+  }
+  checkPads() {
+    const { x, y, z } = this.position;
+    let launch = false;
+    for (const pad of this.pads) {
+      const { id, position, size } = pad;
+      // Leaving vertically is the launch itself. Only horizontal exit rearms it.
+      const dx = (x - position[0]) / (size[0] / 2);
+      const dz = (z - position[2]) / (size[2] / 2);
+      if (dx * dx + dz * dz > 1) {
+        this.latchedPads.delete(id);
+        continue;
+      }
+      if (!this.grounded || this.latchedPads.has(id) || !this.isEnabled(pad)) continue;
+      // Allow uneven ground without triggering a pad on a different floor.
+      if (Math.abs(y - (position[1] - size[1] / 2)) > .25) continue;
+      this.latchedPads.add(id);
+      launch = true;
+    }
+    if (launch) {
+      this.climb = null;
+      this.grounded = false;
+      this.velocity.y = launchSpeed;
+      this.launchVersion++;
+    }
+  }
   step(dt, x=0, z=0, jump=false) {
     if (jump && this.grounded) {
       this.climb = null;
@@ -218,6 +261,7 @@ export class WalkPlayer {
     // Static friction on a supported slope. Keep falling off unsupported edges.
     if (this.grounded && !moving && !this.climb && this.data.support(this.position,0.01,0.2)) {
       this.velocity.set(0,0,0);
+      if (this.pads.length) this.checkPads();
       return;
     }
     // Probe across the capsule radius, but never move horizontally farther than speed*dt.
@@ -241,7 +285,7 @@ export class WalkPlayer {
       if (!this.data.clear(raised)) this.climb=null;
       else this.velocity.y=lift/dt;
     }
-    if (!this.climb) this.velocity.y=Math.max(this.velocity.y-9.82*dt,-15);
+    if (!this.climb) this.velocity.y=Math.max(this.velocity.y-gravity*dt,-15);
     const previousFootY = this.position.y;
     this.position.addScaledVector(this.velocity,dt);
     this.grounded=false;
@@ -280,6 +324,7 @@ export class WalkPlayer {
       if (floor && Math.abs(floor.height-this.climb.y)<0.02) this.climb=null;
     }
     if (this.position.y < this.data.spawn.y-20) this.respawn();
+    else if (this.pads.length) this.checkPads();
   }
 }
 export function triangleOverlay(triangles, color, wireframe=false) {

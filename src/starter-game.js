@@ -34,7 +34,7 @@ function roundTrip(path, gems) {
 
 // Check both directions with the actual controller. Standing positions alone
 // do not rule out a one-way drop or a narrow gap between two samples.
-function canPlay(walk, regionId, definitions, route, budget, turning) {
+function canPlay(walk, regionId, definitions, route, budget, turning, pads) {
   const player = new WalkPlayer({
     ...walk,
     nearby: p => {
@@ -42,15 +42,15 @@ function canPlay(walk, regionId, definitions, route, budget, turning) {
       budget.contacts -= triangles.length;
       return triangles;
     },
-  });
+  }, pads);
   const game = new GameSession(definitions);
   for (let i = 0; i < 60 && !player.grounded && budget.contacts > 0; i++) player.step(dt);
-  if (!player.grounded) return false;
+  if (!player.grounded || player.launchVersion) return false;
   for (let i = 0; i < 1500 && budget.contacts > 0; i++) {
     const direction = nextDirection(route, game, player.position);
     if (!direction) return false;
     player.step(dt, direction.x, direction.z);
-    if (walk.support(player.position)?.triangle.regionId !== regionId) return false;
+    if (player.launchVersion || walk.support(player.position)?.triangle.regionId !== regionId) return false;
     // Leave lateral room for turning instead of hugging an unsupported edge.
     if (turning) for (const side of [-0.3, 0.3]) {
       const probe = player.position.clone();
@@ -147,15 +147,27 @@ export function matchesRoute(route, spawn, definitions) {
   return pickups.length === gems.length;
 }
 
-export function createStarterGame(walk, count = 1, previous = null, scenery = previous?.scenery ?? []) {
+// Reserve the pad's widest radius and the same walking margin as scenery.
+// A pad is centered vertically, and can launch feet .25 m above its base.
+export function padHitsRoute({ position: [x, y, z], size: [w, h, d] }, route) {
+  if (!route?.length) return false;
+  const base = y - h / 2;
+  return routeGap(x, z, route, base, base + Math.max(h, .25)) < Math.max(w, d) / 2 + .42;
+}
+
+export function createStarterGame(walk, count = 1, previous = null, scenery = previous?.scenery ?? [],
+  pads = previous?.definitions?.filter(o => o.type === 'launchpad') ?? []) {
   if (!Number.isInteger(count) || count < 1 || count > 5) return null;
   if (!walk?.spawn?.isVector3 || !walk.validateSpawn || !walk.support || !walk.nearby || !walk.clear) return null;
   const { valid, regionId } = walk.validateSpawn(walk.spawn);
   if (!valid) return null;
-  if (scenery.length) {
-    const [goal] = makeObjects(walk.spawn, []);
-    if (scenery.some(item => sceneryHitsObject(item, goal))) return null;
-  }
+  const activePads = pads.filter(o => o.type === 'launchpad' && o.enabled);
+  const hitsRoute = route => scenery.some(item => sceneryHitsRoute(item, route)) ||
+    activePads.some(pad => padHitsRoute(pad, route));
+  const hitsObject = object => scenery.some(item => sceneryHitsObject(item, object)) ||
+    activePads.some(pad => pad.position.every((v, i) =>
+      Math.abs(v - object.position[i]) < (pad.size[i] + object.size[i]) / 2 + .06));
+  if ((scenery.length || activePads.length) && hitsObject(makeObjects(walk.spawn, [])[0])) return null;
 
   // Bound search, physics and candidate density separately. Never return an
   // unverified partial game when the requested number of gems does not fit.
@@ -194,14 +206,11 @@ export function createStarterGame(walk, count = 1, previous = null, scenery = pr
       if (--budget.edges < 0 || budget.attempts <= 0 || budget.contacts <= 0) return null;
       const point = advance(walk, regionId, last, step);
       if (!point) continue;
-      if (scenery.length) {
-        const leg = [last.toArray(), point.toArray()];
-        if (scenery.some(item => sceneryHitsRoute(item, leg))) continue;
-      }
+      if ((scenery.length || activePads.length) && hitsRoute([last.toArray(), point.toArray()])) continue;
       // A clear pickup beyond an immovable guard need not have a clear path.
       if (!required && guards.some(({ position: [x, y, z] }) =>
         y >= point.y - 0.6 && y <= point.y + 2.4 && routeGap(x, z, [last.toArray(), point.toArray()]) < 0.8)) continue;
-      const blocked = previous && !required && previous.definitions.some(o =>
+      const blocked = previous && !required && previous.definitions.some(o => o.type !== 'launchpad' &&
         Math.abs(o.position[0] - point.x) < o.size[0] / 2 + 0.25 &&
         Math.abs(o.position[2] - point.z) < o.size[2] / 2 + 0.25);
       const addGem = required ? savedPickups.has(path.length)
@@ -213,8 +222,8 @@ export function createStarterGame(walk, count = 1, previous = null, scenery = pr
         const definitions = makeObjects(walk.spawn, gems);
         const route = roundTrip(path, gems);
         if (definitions.every(o => o.position.every(n => Math.abs(n) <= 1e6)) &&
-            !scenery.some(item => sceneryHitsRoute(item, route) || definitions.some(o => sceneryHitsObject(item, o))) &&
-            canPlay(walk, regionId, definitions, route, budget, allowTurns)) {
+            !hitsRoute(route) && !definitions.some(hitsObject) &&
+            canPlay(walk, regionId, definitions, route, budget, allowTurns, activePads)) {
           return { definitions, hint: initialHint(route, count), route };
         }
       } else {

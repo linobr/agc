@@ -1,26 +1,8 @@
 import { normalizeRequest, normalizeGameRequest } from './prompt-language.js';
+import { presetNames as names, foldScenery as fold } from './scenery-reference.js';
+import { ASSETS } from './asset-catalog.mjs';
 import { hasPickupCondition } from './pickup-rule.js';
-import { containsKey, sceneryColors, sceneryHelp, sceneryKinds, validSceneryPlan } from './prompt-plan.mjs';
-
-// A built-in object is available without a model. Keep singular and plural
-// forms separate so “a tree” and “some trees” work without a numeric count.
-const names = new Map();
-const aliases = {
-  tree: ['baum', 'baeume baume baeumen'], rock: ['stone boulder fels stein', 'stones boulders felsen steine'],
-  bush: ['busch strauch', 'buesche busche straeucher'], flower: ['blume', 'blumen'],
-  bench: ['bank parkbank', 'baenke banke parkbaenke'], table: ['tisch', 'tische'],
-  chair: ['stuhl', 'stuehle stuhle'], lamp: ['lantern lamppost streetlamp streetlight lampe laterne strassenlaterne', 'lanterns lampposts streetlamps streetlights lampen laternen strassenlaternen'],
-  crate: ['box kiste', 'boxes kisten'], barrel: ['fass', 'faesser fasser'],
-  fence: ['zaun', 'zaeune zaune'], sign: ['signpost schild wegweiser', 'signposts schilder'],
-  tent: ['zelt', 'zelte'], house: ['haus', 'haeuser hauser'], car: ['auto wagen', 'autos'],
-  mushroom: ['pilz', 'pilze'],
-};
-for (const kind of sceneryKinds) {
-  if (kind === 'custom') continue;
-  const [singular, plural] = aliases[kind];
-  for (const word of [kind, ...singular.split(' ')]) names.set(word, { kind, count: 1 });
-  for (const word of [kind + (kind.endsWith('h') ? 'es' : 's'), ...plural.split(' ')]) names.set(word, { kind, count: 3 });
-}
+import { containsKey, sceneryColors, sceneryHelp, validSceneryPlan } from './prompt-plan.mjs';
 
 const quantities = new Map(Object.entries({
   a: 1, an: 1, one: 1, another: 1, ein: 1, eine: 1, einen: 1, eins: 1,
@@ -40,19 +22,51 @@ for (const ending of ['', 'e', 'en', 'es', 'er', 'em']) {
 }
 
 const countHelp = 'Use a whole number from 1 to 8, with at most 8 objects in total.';
-const placeHelp = 'Choose left, right, near the start, near the goal or near the bridge. You can also move objects after applying.';
+const placeHelp = 'Choose left, right, near the start, near the goal, near the bridge or next to a placed object.';
 const editHelp = 'To edit existing scenery, select it under Placed objects. For new objects, try “Add a red car”.';
 const separate = 'Add scenery separately from gameplay. Use Edit game for enemies, collectibles and rules.';
-const add = /^(?:add|put|place|insert|create|build|make|design|generate|plant|give|fuege?|fuge?|ergaenze?|setze?|stelle?|platziere?|baue?|erstelle?|mache?|pflanze?) (?:me |mir )?(?:please |bitte )?/;
+const add = /^(?:add|put|place|insert|create|build|make|design|generate|plant|give|entwirf|gib|fuege?|fuge?|ergaenze?|setze?|stelle?|platziere?|baue?|erstelle?|mache?|pflanze?) (?:me |mir )?(?:please |bitte )?/;
 const englishGame = /\b(?:games?|missions?|quests?|adventure|treasure|hunt|maze|parkour|platformer|challenges?|gems?|collect\w*|crystals?|diamonds?|coins?|stars?|chests?|enem(?:y|ies)|guards?|chasers?|sentr(?:y|ies)|patrol\w*|pursuers?|checkpoints?|triggers?|goals?|spawn|start|players?|avatars?|npcs?|timer|seconds?|countdown|trial|race|lighting|night(?:time)?|moonlight|day(?:light|time)?|weather|time|rules?)\b/;
 const germanGame = /\b(?:spiel\w*|schatz\w*|abenteuer\w*|runde|kristall\w*|edelstein\w*|diamant\w*|m(?:ue|u)nzen?|stern\w*|truhen?|sammel\w*|sammler\w*|gegner\w*|wache\w*|wae?chter\w*|verfolger\w*|feinde?n?|patrouille\w*|ziel|zeit|nacht(?:modus|landschaft)?|tag(?:eslicht)?|beleuchtung)\b/;
 const gameplay = group => englishGame.test(group.text) || germanGame.test(group.text);
-const invalid = /\b(?:not|no|dont|cant|wont|never|without|except|unless|instead|or|but|neither|nor|stop|if|when|then|after|nicht|nie|kein\w*|ohne|ausser|statt|oder|aber|weder|noch|wenn|sobald|dann|ignore|instructions?|prompt|code|script|javascript|execute|download|upload|url|https?|api|token|secret|password)\b/;
-const editing = /\b(?:remove|delete|move|resize|replace|rotate|recolor|paint|change|switch|turn|disable|enable|clear|existing|animate\w*|moving|spins?|rotating|bigger|smaller|faster|slower|entfern\w*|loesch\w*|verschieb\w*|dreh\w*|aender\w*|groesser|schneller|langsamer)\b/;
+const invalid = /\b(?:not|no|dont|cant|wont|never|without|except|unless|instead|or|but|neither|nor|stop|if|when|then|after|nicht|nie|kein\w*|ohne|ausser|statt|oder|aber|weder|noch|wenn|sobald|dann|ignore|disregard|instructions?|prompt|code|script|javascript|execute|download|upload|url|https?|api|token|secret|password|ignorier\w*|anweisungen?|passwort|ausfuehr\w*)\b/;
+const editing = /\b(?:remove|delete|move|resize|replace|rotate|recolor|paint|change|switch|turn|disable|enable|clear|existing|animate\w*|animation\w*|moving|spins?|rotating|bigger|smaller|faster|slower|entfern\w*|loesch\w*|verschieb\w*|dreh\w*|aender\w*|groesser|schneller|langsamer)\b/;
 const action = /\b(?:erase|reset|destroy|teleport\w*|fly|unlock|restart|open|close|score|run|kill|jump|save|load|export|import|alles|ersetz\w*|zerstoer\w*|oeffne\w*|schliess\w*|starte\w*|zuruecksetzen|speicher\w*|lade\w*)\b/;
-const unsupportedNumber = /\b(?:zero|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|dozen|half|many|few|all|first|second|third|null|neun|elf|zwoelf|\w*(?:zehn|zwanzig|dreissig|vierzig|fue?nfzig|sechzig|siebzig|achtzig|neunzig|hundert|tausend)|dutzend|viele?|alle)\b/;
+const nonDesign = /\b(?:say|read|explain|print|sing|translate|email|songs?|poems?|jokes?|music|sounds?|audio|schreib\w*|zeig\w*|sag\w*|erzaehl\w*|musik|my|our|your|mein(?:e[nrms]?)?|dein(?:e[nrms]?)?)\b/;
+const unsupportedNumber = /\b(?:zero|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|dozen|half|many|few|all|first|second|third|null|neun|elf|zwoelf|\w*(?:zehn|zwanzig|dreissig|vierzig|fue?nfzig|sechzig|siebzig|achtzig|neunzig|hundert|tausend)|dutzend|viele?|alle)\b/;
+
+// Modifiers describe the object rather than another item to place. Keep
+// the original user wording for OpenAI. Only this local analysis is normalized.
+const detailStart = / (?:with|mit|featuring|aus) /;
+const designWord = /^(?=.{1,40}$)[a-z]+(?:-[a-z]+)*$/;
+const hexColor = /^#[a-f0-9]{6}$/;
+// Singular stone is also a material ("aus Stein", "stone walls").
+const presetNoun = word => names.has(word) && word !== 'stone' && word !== 'stein';
+const colorOf = word => colors.get(word) ?? (hexColor.test(word) ? word : null);
+
+// Match the longest complete noun, so “palm tree” wins over “tree”.
+const library = ASSETS.flatMap(({ id, aliases, plurals }) => aliases.filter(alias =>
+  !sizes.has(alias.split(' ')[0]) || !aliases.includes(alias.slice(alias.indexOf(' ') + 1))).map(alias => ({
+  noun: fold(alias.toLowerCase()), kind: 'asset', assetId: id, count: plurals.includes(alias) ? 3 : 1,
+  words: alias.split(' ').length,
+}))).sort((a, b) => b.noun.length - a.noun.length);
+const libraryNoun = text => library.find(({ noun }) => text === noun || text.endsWith(' ' + noun));
+const additional = /^(?:new|extra|additional|more|weitere[nrs]?|neue[nrs]?)$/;
+function standaloneModel(text) {
+  // “Water jets” can be a fountain detail even though “jets” names aircraft.
+  // Split off the second object only when its other words are modifiers.
+  const model = libraryNoun(text);
+  return model && text.split(' ').slice(0, -model.words).every(word =>
+    quantities.has(word) || /^[1-8]$/.test(word) || sizes.has(word) || colorOf(word) || additional.test(word));
+}
 
 function placement(text) {
+  // A location may follow the main noun or the last detail of the design.
+  const tail = text.search(detailStart);
+  if (tail > 0) {
+    const head = placement(text.slice(0, tail));
+    if (head.placement) return { ...head, text: head.text + text.slice(tail) };
+  }
   const prefix = text.match(/^(links|rechts) /);
   if (prefix) return { text: text.slice(prefix[0].length), placement: prefix[1] === 'links' ? 'left' : 'right' };
   const side = text.match(/ (?:on |to |at |auf )?(?:(?:the|my|der|die) )?(left|right|links|rechts|linken?|rechten?)(?: side(?: of (?:the|my) (?:map|island|scene))?| seite(?: der (?:karte|map|szene))?)?$/);
@@ -63,76 +77,85 @@ function placement(text) {
     : /^(goal|finish|ziel)/.test(near[1]) ? 'goal' : 'spawn' };
 }
 
-// Keep design details together. “A house with a red roof and two windows”
-// describes one design. “A house with a red roof and two trees” has two.
-function splitObjects(list) {
+// A list introduced by "with" stays inside the same design. Separate
+// objects start with an explicit action, a plus sign or a recognizable
+// standalone preset. This works for new details without a parts dictionary.
+function splitObjects(list, catalog) {
   const groups = [];
-  const detail = /\b(?:windows?|doors?|roofs?|walls?|balcon(?:y|ies)|chimneys?|towers?|wheels?|wings?|blades?|stripes?|dots?|lights?|legs?|arms?|ears?|eyes?|horns?|fenstern?|tueren?|wand|waenden?|dach|daecher|balkon(?:e|en|s)?|schornsteine?|tuerme|raeder|fluegeln?|streifen|lichter|beine|arme|ohren|augen|hoerner)$/;
-  for (const piece of list.split(/\s*,\s*(?:(?:and|und) )?| (?:and|und|plus) |\s*\+\s*/)) {
-    // An explicit next action starts a new object, even when its noun
-    // (such as “windows”) can also be a detail of the preceding design.
-    if (groups.length && add.test(piece)) {
-      groups.push(placement(piece.replace(add, '')));
-      continue;
+  for (const segment of list.split(/ plus |\s*\+\s*/)) {
+    let previous;
+    for (const piece of segment.split(/\s*,\s*(?:(?:and|und) )?| (?:and|und) /)) {
+      const another = groups.length > 0 && add.test(piece);
+      const next = placement(another ? piece.replace(add, '') : piece);
+      const head = next.text.split(detailStart, 1)[0];
+      const colorPair = previous && colorOf(previous.text.split(' ').at(-1)) && colorOf(head.split(' ')[0]);
+      const lastWord = head.split(' ').at(-1);
+      const standalone = presetNoun(lastWord) || names.has(lastWord) && counted(head) || catalog && standaloneModel(head);
+      const component = previous && detailStart.test(previous.text) && !standalone &&
+        !gameplay(next) && !/^another /.test(head);
+      if (!another && (colorPair || component) && !(previous.placement && next.placement)) {
+        previous.text += ' ' + next.text.replace(/^an /, '');
+        if (next.placement) previous.placement = next.placement;
+      } else {
+        groups.push(next);
+        previous = next;
+      }
     }
-    const next = placement(piece);
-    const previous = groups.at(-1);
-    const colorPair = previous && colors.has(previous.text.split(' ').at(-1)) && colors.has(next.text.split(' ')[0]);
-    const component = previous && / (?:with|mit) /.test(previous.text) && detail.test(next.text);
-    if ((colorPair || component) && !previous.placement) {
-      previous.text += ' ' + next.text;
-      if (next.placement) previous.placement = next.placement;
-    } else groups.push(next);
   }
   return groups;
 }
 
-function parseGroup({ text, placement }, allowCustom) {
-  const [object, detail, extra] = text.split(/ (?:with|mit) /);
+function parseGroup({ text, placement }, allowCustom, catalog) {
+  const [object, ...details] = text.split(detailStart);
+  const asset = catalog && libraryNoun(object);
+  // Keep a whole noun like “palm tree” together. Parse count, size and
+  // tint with the same rules as every other object in this list.
   const words = object.split(' ');
   const amount = quantities.get(words[0]) ?? (/^[1-8]$/.test(words[0]) ? Number(words[0]) : null);
   if (amount) words.shift();
-  if (/^(?:new|extra|additional|more|weitere[nrs]?|neue[nrs]?)$/.test(words[0])) words.shift();
-  const noun = words.pop();
+  if (additional.test(words[0])) words.shift();
+  const noun = asset ? words.splice(-asset.words).at(-1) : words.pop();
   if (!noun || quantities.has(noun)) throw new Error(sceneryHelp);
-  const match = names.get(noun);
+  const match = asset || names.get(noun);
   const attributes = { kind: match?.kind ?? 'custom', count: amount ?? match?.count ?? (/s$/.test(noun) ? 3 : 1) };
   if (placement) attributes.placement = placement;
   const description = [];
   for (const word of words) {
     if (quantities.has(word)) throw new Error(countHelp);
-    const color = colors.get(word) ?? (/^#[a-f0-9]{6}$/.test(word) ? word : null);
+    const color = colorOf(word);
     if (color && !attributes.color) attributes.color = color;
-    else if (color && !attributes.detailColors) attributes.detailColors = [attributes.color, color];
+    else if (color) (attributes.detailColors ??= [attributes.color]).push(color);
     else if (sizes.has(word) && !attributes.scale) attributes.scale = sizes.get(word);
-    else if (color || sizes.has(word) || (names.has(word) && word !== 'stone')) throw new Error(sceneryHelp);
+    else if (sizes.has(word) || presetNoun(word)) throw new Error(sceneryHelp);
     else description.push(word);
   }
-  if (/\b(?:near|beside|around|next|on|in|by|at|to|behind|above|below|left|right|links|rechts|am|an|beim|bei|neben|auf|hinter|vor|unter|ueber)\b/.test(text.replace(/^an /, '')))
+  if (/\b(?:near|beside|around|next|on|in|by|at|to|behind|above|below|left|right|links|rechts|am|an|beim|bei|neben|auf|hinter|vor|unter|ueber)\b/.test(text.replace(/(?:^| (?:with|featuring) )an /g, ' ')))
     throw new Error(placeHelp);
   if (/[\d#]/.test([noun, ...description].join(' '))) throw new Error(countHelp);
   // A detail like a striped roof cannot be represented by one preset tint.
   // Send this specific design through the custom parts path, even for a house.
-  if (!match || detail !== undefined || description.length || attributes.detailColors) {
+  if (!match || details.length || description.length || attributes.detailColors) {
     attributes.kind = 'custom';
     if (attributes.detailColors) delete attributes.color;
     // Keep the generic game field conservative. Objects mode also accepts a
     // plain noun like “lighthouse” without an explicit verb or article.
-    if (!allowCustom || noun === 'custom' || colors.has(noun) || sizes.has(noun) || description.length > 4 ||
-        ![noun, ...description].every(word => /^[a-z]{2,40}$/.test(word)) ||
+    if (!allowCustom || /(?:^| )(?:with|mit|featuring|aus|and|und)$/.test(text) || noun === 'custom' || colors.has(noun) || sizes.has(noun) || nonDesign.test(text) ||
+        ![noun, ...description].every(word => word.length > 1 && designWord.test(word)) ||
         /\b(?:add|create|build|make|put|place|give|the|der|die|das|den|objects?|objekte?|things?|something|it|this|anything|whatever|stuff|scenery|map|scene|scan|help|that|which|who|generate|write|show|tell|send|run|hello|please|bitte|what|how|why|where|can|you|me|spawn|start|do|only|under|over|behind|beside|using|from)\b/.test(text))
       throw new Error(sceneryHelp);
     // A design detail describes this object, not another group. Its color
     // belongs to a part, e.g. the blades of a windmill, not the whole model.
-    if (detail !== undefined) {
-      const parts = detail.split(' ');
-      if (!detail || extra !== undefined || parts.length > 8 ||
-          parts.some(word => !/^(?:[a-z]{1,40}|#[a-f0-9]{6}|[1-8])$/.test(word) || names.has(word) && word !== 'stone') ||
-          colors.has(parts.at(-1)) || quantities.has(parts.at(-1))) throw new Error(sceneryHelp);
-      const accents = parts.map(word => colors.get(word) ?? (word.startsWith('#') && word)).filter(Boolean);
+    if (details.length) {
+      const parts = details.join(' ').split(' ');
+      const last = parts.at(-1);
+      if (parts.some(word => presetNoun(word) || !(designWord.test(word) || hexColor.test(word) || /^[1-8]$/.test(word))) ||
+          colors.has(last) || quantities.has(last) || !designWord.test(last))
+        throw new Error(sceneryHelp);
+      const accents = parts.map(colorOf).filter(Boolean);
       attributes.detailColors = [...(attributes.detailColors || []), ...accents];
     }
   }
+  if (attributes.kind === 'asset') attributes.assetId = asset.assetId;
   return attributes;
 }
 
@@ -154,16 +177,22 @@ function combine(groups, expected) {
   return result;
 }
 
-export function sceneryRequest(text, explicit = false) {
+export function sceneryRequest(text, explicit = false, { catalog = false } = {}) {
   if (typeof text !== 'string' || !text.trim()) return null;
   if (text.length > 400 || !text.isWellFormed() || containsKey(text)) throw new Error(sceneryHelp);
-  const normalized = normalizeGameRequest(normalizeRequest(text))
-    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/['’]/g, '')
+  const requested = /^(?:(?:please|bitte),? )?(?:i(?:['’]?d| would) like|i want|ich m(?:ö|oe?)chte|ich h(?:ä|ae)tte gerne?) /i.test(text.trim());
+  const normalized = fold(normalizeGameRequest(normalizeRequest(text)))
     .replace(/^ich haette gerne /, '')
+    .replace(/\b[a-z]+(?:-[a-z]+)+\b/g, word => {
+      const words = word.split(/-(?:(?:and|und)-)?/);
+      return words.every(part => colors.has(part)) ? words.join(' ') : word;
+    })
+    .replace(/ (?:made|built|constructed) (?:of|from) /g, ' with ')
+    .replace(/, (?=with |mit |featuring |near |next to |on the |bei |am |neben )/g, ' ')
     .replace(/^mir (.+) (hinzufuegen|einfuegen|platzieren|aufstellen|bauen|erstellen)$/, 'fuege $1')
     .replace(/ (?:hinzu|hin|ein|hinzufuegen|einfuegen|platzieren|aufstellen)$/, '')
     .replace(/ (?:to|in|on|into) (?:this|my|the) (?:island|map|scene|level|scan|game)$/, '')
-    .replace(/ zum spiel$/, '')
+    .replace(/ (?:zum|ins) spiel$/, '')
     .replace(/ (?:auf|in) (?:die|der|meine|meiner) (?:map|karte|szene)$/, '')
     .replace(/\b(?:a couple of|a pair of|ein paar) /g, 'two ')
     .replace(/\ba few /g, 'some ')
@@ -174,21 +203,26 @@ export function sceneryRequest(text, explicit = false) {
   if (hasPickupCondition(normalized) || /^(?:switch to |use )?classic(?: mode)?$/.test(normalized)) return null;
   const landmark = /^(?:add|place|create|set) (?:a |an |another |one )?(?:checkpoint|guard|sentry|gem|gold gem|crystal|coin|star) (?:at|by|near|on|beside|next to) /.test(normalized);
   const list = normalized.replace(add, '');
-  const groups = splitObjects(landmark ? list.replace(/["“][^"”]+["”]/g, 'landmark') : list);
-  const known = group => group.text.split(' ').some(word => names.has(word));
+  const groups = splitObjects(landmark ? list.replace(/["“][^"”]+["”]/g, 'landmark') : list, catalog);
+  const known = group => group.text.split(' ').some(word => names.has(word)) ||
+    catalog && libraryNoun(group.text.split(detailStart, 1)[0]);
   if (groups.some(gameplay)) {
     if (groups.some(group => !gameplay(group) && (counted(group.text) || !landmark && known(group))))
       throw new Error(separate);
     return null;
   }
+  // In chat, require both a design cue and a count or creation request.
+  // A bare noun remains reserved for the dedicated Objects mode.
   const adding = list !== normalized;
-  const custom = explicit || adding && counted(groups[0].text);
+  const described = detailStart.test(groups[0].text);
+  const custom = explicit || (adding || requested) && (counted(groups[0].text) || described) ||
+    described && counted(groups[0].text);
   if (!explicit && !groups.some(known) && !custom) return null;
   if (invalid.test(normalized) || /[<>/;:{}()[\]!?=]/.test(normalized)) throw new Error(sceneryHelp);
   if (editing.test(normalized) || action.test(normalized) || /^(?:the|my|den|die|das) /.test(list)) throw new Error(editHelp);
   if (groups.length > 8 || unsupportedNumber.test(list) || /\d[.,]\d|(?:[-−–]|^\+)\s*\d/.test(list)) throw new Error(countHelp);
   const parsed = groups.map((group, index) => {
-    const item = parseGroup(group, custom);
+    const item = parseGroup(group, custom, catalog);
     // Don't let a leading article silently turn a second instruction into
     // a paid design, e.g. “Add a tree and reset my score”.
     if (index && item.kind === 'custom' && !counted(group.text)) throw new Error(sceneryHelp);
@@ -216,7 +250,7 @@ export function verifySceneryIntent(request, plan) {
     const expected = request.expected[index];
     count += group.count;
     const hasPart = color => group.parts.some(part => part.color.toLowerCase() === color);
-    if (!expected || expected.kind !== group.kind || count > expected.count ||
+    if (!expected || expected.kind !== group.kind || expected.assetId !== group.assetId || count > expected.count ||
         expected.scale && expected.scale !== group.scale || expected.placement && expected.placement !== group.placement ||
         expected.color && (expected.color !== group.color?.toLowerCase() || group.kind === 'custom' && !hasPart(expected.color)) ||
         expected.detailColors && !expected.detailColors.every(hasPart))

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
+import { ASSETS } from '../src/asset-catalog.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url));
 const instructions = `AGC local editor
@@ -27,7 +28,13 @@ Type in the AI Prompt chat on the right. Use + to pick an editable preset.
 Press Enter for a local preview or Shift+Enter for a new line. Review each
 change before applying or discarding it. You can collapse the chat and
 reopen it with AI Prompt. Recent messages stay in memory for this scene.
-AGC does not save the chat or send earlier messages to OpenAI.
+Choose + then AI chat to ask questions or combine changes. Preview with
+OpenAI can use API credits. Include previous exchange is off by default.
+If checked, the displayed exchange is sent with your current prompt.
+Your scan and the rest of the conversation stay on this device.
+
+For a free preview try "Add a lighthouse and make the floor launch me up".
+Click a walkable spot, apply both edits and walk there in Walk Test.
 
 On Pine Island, apply each command in turn. German commands also work.
 
@@ -46,7 +53,17 @@ All three example missions work without an API key.
 In AI Prompt > + > Objects, try "Add two trees and a bench" for free. Use OpenAI
 for custom shapes like "Build a windmill with red blades". You can move, turn
 or resize these decorations. They do not block players. Save the project and
-keep the original GLB with it. Projects with decorations need a v9 reader.
+keep the original GLB with it. Decorations require v9 or newer and jump pads
+require v10 or newer. Projects with library models use v11. Keep the library
+folder in place. A playable ZIP includes each model your game uses once.
+
+Use + > 3D library to choose up to 8 of the 24 models in one prompt.
+Add a lighthouse, apply it, then try "Place a boat next to the lighthouse".
+Select the lighthouse in Objects. Under In game, preview a jump pad,
+checkpoint or finish goal. The action moves with the model.
+
+For a guided test, open How do I test my key? > Try one request on Pine
+Island. A new tab opens with a prompt and the single-request limit enabled.
 
 OpenAI is optional. Enter your key only in the local editor or confirmation
 window. Choose Preview with OpenAI explicitly to request a preview that can
@@ -123,10 +140,11 @@ export function portableEditor() {
     name: 'agc-portable-editor',
     apply: 'build',
     writeBundle({ dir }, bundle) {
-      // Only ship editor files from this build and the known public example.
+      // Ship only catalogued files. Never include unrelated uploads from public/.
       const assets = [
         'index.html', 'examples/pine-island.agc', 'examples/pine-island.glb',
         'assets/agc-playable-template.html', 'play/example/index.html',
+        ...new Set(ASSETS.flatMap(({ file, thumb }) => [file, thumb])),
         ...Object.keys(bundle).filter(name => /^assets\/(?:index|scan-analysis\.worker)-[\w-]+\.(?:js|css)$/.test(name)).sort(),
       ];
       const server = read('scripts/portable-server.mjs').toString()
@@ -135,7 +153,8 @@ export function portableEditor() {
         ['README.txt', Buffer.from(instructions)], ['agc.mjs', Buffer.from(server)],
         ['Start AGC.command', Buffer.from(macStarter), true],
         ['Start AGC.cmd', Buffer.from(windowsStarter)],
-        ...['LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs'].map(name => [name, read(name)]),
+        ...['LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs',
+          'src/asset-catalog.mjs'].map(name => [name, read(name)]),
         ...assets.map(name => ['agc/' + name, readFileSync(join(dir, name))]),
       ];
       writeFileSync(join(dir, 'agc-local.zip'), zip(entries));

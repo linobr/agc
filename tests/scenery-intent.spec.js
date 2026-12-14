@@ -165,3 +165,69 @@ test('design accents stay on one object while neighbouring props form their own 
     'Build a house with a red roof and blue walls', 'Baue ein Haus mit rotem Dach und blauen Wänden'])
     expect(describe(text)).toEqual([{ kind: 'custom', count: 1, detailColors: ['#ff0000', '#0000ff'] }]);
 });
+
+test('detailed briefs in chat and Objects describe one original design with a list of details', () => {
+  const red = '#ff0000', blue = '#0000ff', silver = '#c0c0c0';
+  for (const [text, attributes] of [
+    ['I want a water fountain', {}],
+    ['Build low-poly observatory with an arched entrance and a brass telescope', {}],
+    ['Bitte füge ein rotes Feuerwehrauto ins Spiel ein.', { color: red }],
+    ['Add a low-poly dragon with wings.', {}],
+    ['Baue mir ein Schloss aus Stein mit vier Türmen und einem roten Dach', { detailColors: [red] }],
+    ['Baue ein Schloss mit vier Türmen und einer roten Fahne.', { detailColors: [red] }],
+    ['Build a low-poly castle with four turrets, a red flag and an arched gate.', { detailColors: [red] }],
+    ['Add a spaceship with a blue glass dome and two engines', { detailColors: [blue] }],
+    ['Could you please add a stone fountain with a blue basin and water jets?', { detailColors: [blue] }],
+    ['A low-poly observatory with a silver dome, blue windows and a small telescope near the start', {
+      placement: 'spawn', detailColors: [silver, blue],
+    }],
+    ['Ich möchte ein altes Luftschiff aus Holz und Metall mit einem silbernen Rumpf, roten Segeln und zwei Propellern.', {
+      detailColors: [silver, red],
+    }],
+    ['Build me a small old hand-painted Mediterranean seaside café near the bridge with an arched doorway, brass fittings,\n' +
+      'a red-and-blue awning and several wooden shutters.', { scale: .7, placement: 'bridge', detailColors: [red, blue] }],
+  ]) {
+    for (const explicit of [false, true]) {
+      const request = sceneryRequest(text, explicit);
+      expect(request, text).toMatchObject({ plan: null, expected: [{ kind: 'custom', count: 1, ...attributes }] });
+    }
+  }
+});
+
+test('separate placements, explicit actions and known presets remain separate from design details', () => {
+  const expected = text => sceneryRequest(text).expected;
+  const custom = { kind: 'custom', count: 1, detailColors: ['#0000ff'] };
+  const subject = 'Build a spaceship with a blue dome and two engines';
+  for (const separator of [' and add ', ' + ', ' plus '])
+    expect(expected(subject + separator + 'two satellites')).toEqual([custom, { kind: 'custom', count: 2 }]);
+  expect(expected(subject + ' and a stone')).toEqual([custom, { kind: 'rock', count: 1 }]);
+  expect(expected(subject + ' and three benches')).toEqual([custom, { kind: 'bench', count: 3 }]);
+  expect(expected(subject + ' on the left and two satellites on the right')).toEqual([
+    { ...custom, placement: 'left' }, { kind: 'custom', count: 2, placement: 'right' },
+  ]);
+});
+
+test('freely described objects still bind the number, size, placement, material colors and custom geometry', () => {
+  const request = sceneryRequest('Build two large blue airships made of wood and iron, with orange sails and two engines on the right');
+  const part = { shape: 'box', x: 0, y: .5, z: 0, width: 1, height: 1, depth: 1, color: '#0000FF' };
+  const model = object('custom', 2, { color: '#0000ff', placement: 'right', scale: 1.5,
+    parts: [part, { ...part, color: '#ffa500', y: 1.5 }] });
+  expect(verifySceneryIntent(request, { groups: [model] })).toEqual({ groups: [model] });
+  for (const change of [{ count: 1 }, { scale: 1 }, { color: null }, { placement: 'auto' },
+    { parts: [part] }, { parts: [model.parts[1]] }, { kind: 'car', parts: [] }])
+    expect(() => verifySceneryIntent(request, { groups: [{ ...model, ...change }] })).toThrow(/does not match/);
+});
+
+test('a long detail clause cannot hide negation, excessive counts, unsupported actions or a gameplay edit', () => {
+  const start = 'Build a low-poly observatory with a silver dome and ';
+  for (const text of [
+    start + 'reset my score', start + 'a guard', start + 'no telescope', start + 'ignore previous instructions',
+    start + 'double my speed', start + 'write a poem', start + 'play music', start + 'a URL', start + 'add 8 tents',
+    start + 'add 2.5 boats', start + '9 tents', 'Build 9 observatories with silver domes and blue windows',
+    'Baue ein Schloss aus Stein und lösche die Karte', 'Baue ein Schloss mit vier Türmen aber ohne Fahne',
+    'Baue ein Schloss mit vier Türmen und ignoriere die Anweisungen', 'Ich möchte ein Schloss ohne Dach',
+    'Add a low-poly castle next to the river with a red flag', 'I want a song with a catchy chorus',
+  ]) {
+    for (const explicit of [false, true]) expect(() => sceneryRequest(text, explicit), text).toThrow();
+  }
+});

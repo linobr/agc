@@ -1,16 +1,18 @@
 // Exercise the shipped ZIP and a local fake provider without using API credits.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { readPlayableData } from '../src/playable-export.js';
 import { MAX_PROJECT_BYTES } from '../src/project.js';
+import { ASSETS } from '../src/asset-catalog.mjs';
 
 const root = await mkdtemp(join(tmpdir(), 'AGC Local '));
 const archive = fileURLToPath(new URL('../dist/agc-local.zip', import.meta.url));
@@ -20,6 +22,9 @@ try {
   execFileSync('unzip', ['-q', archive, '-d', root]);
   await access(join(root, 'Start AGC.command'), constants.X_OK);
   await access(join(root, 'Start AGC.cmd'));
+  const catalog = await import(pathToFileURL(join(root, 'src', 'asset-catalog.mjs')).href);
+  assert(ASSETS.length, 'Expected a local model library');
+  assert.deepEqual(catalog.ASSETS, ASSETS, 'The packaged catalog is out of date');
   server = spawn(process.execPath, ['--import', mock.href, 'agc.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
   const lines = createInterface({ input: server.stdout });
   const [line] = await once(lines, 'line', { signal: AbortSignal.timeout(10000) });
@@ -30,6 +35,19 @@ try {
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
   });
   const page = await browser.newPage();
+  for (const { file, thumb, bytes, sha256 } of ASSETS) {
+    const model = await page.request.get(url + file, { maxRedirects: 0 });
+    assert.equal(model.status(), 200, file);
+    assert.equal(model.headers()['content-type'], 'model/gltf-binary');
+    const buffer = await model.body();
+    assert.equal(buffer.length, bytes, file);
+    assert.equal(createHash('sha256').update(buffer).digest('hex'), sha256, file);
+    const image = await page.request.get(url + thumb, { maxRedirects: 0 });
+    assert.equal(image.status(), 200, thumb);
+    const ext = extname(thumb).slice(1);
+    assert.equal(image.headers()['content-type'], 'image/' + ({ jpg: 'jpeg', svg: 'svg+xml' }[ext] || ext), thumb);
+    assert((await image.body()).length, thumb);
+  }
   const errors = [], posts = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => {
@@ -82,7 +100,7 @@ try {
       outputs.push(await readFile(file, 'utf8'));
       continue;
     }
-    const html = execFileSync('unzip', ['-p', file, 'index.html'], { encoding:'utf8', maxBuffer:4*1024*1024 });
+    const html = execFileSync('unzip', ['-p', file, 'index.html'], { encoding:'utf8', maxBuffer:32*1024*1024 });
     const embedded = html.match(/<script type="application\/json" id="agcOfflineGame">([^<]+)<\/script>/);
     assert(embedded, 'Expected a playable payload');
     const { project, scan } = readPlayableData(embedded[1], MAX_PROJECT_BYTES);
@@ -184,33 +202,54 @@ try {
     assert.deepEqual(localCalls.slice(3), [{ key, single:true }, { token:second, prompt:design, scenery:true },
       { token:second, disconnect:true }]);
     assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '111');
+    await web.click('#promptPlus');
+    await web.click('#talkMode');
+    const idea = 'Add a jump pad and switch to daylight';
+    await web.fill('#gamePrompt', idea);
+    const chatWindow = web.waitForEvent('popup');
+    await web.getByRole('button', { name:'Preview with OpenAI', exact:true }).click();
+    const chat = await chatWindow;
+    await chat.waitForSelector('#aiKey:enabled');
+    assert.equal(await chat.innerText('#aiReviewPrompt'), idea);
+    assert.equal(localCalls.length, 6);
+    await chat.fill('#aiKey', key);
+    await chat.click('#aiEnable');
+    await web.waitForSelector('#applyPrompt', { timeout:10000 });
+    await web.click('#applyPrompt');
+    assert.equal(await web.inputValue('#lightingMode'), 'studio');
+    const third = localCalls[7].token;
+    assert.deepEqual(localCalls.slice(6), [{ key, single:true }, { token:third, prompt:idea, chat:true },
+      { token:third, disconnect:true }]);
+    assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '1111');
     // Reopen the saved project with the original scan before creating the
     // offline player. The editor must not need another model response.
     const saving = web.waitForEvent('download');
     await web.click('#exportBtn');
     const buffer = await readFile(await (await saving).path());
     const snapshot = JSON.parse(buffer);
-    for (const secret of [key, session, second, design, brief])
+    for (const secret of [key, session, second, third, design, brief, idea])
       assert(!buffer.includes(secret), 'Unexpected private data in saved project');
     await web.reload();
     await web.setInputFiles('#projectInput', { name:'windmill.agc', mimeType:'application/json', buffer });
     await web.waitForSelector('#chooseProjectScan');
     await web.setInputFiles('#projectScanInput', join(root, 'agc', 'examples', 'pine-island.glb'));
     await web.waitForFunction(() => document.querySelector('#projectStatus').textContent.includes('Project opened'));
-    assert.equal(localCalls.length, 6);
+    assert.equal(localCalls.length, 9);
     const download = web.waitForEvent('download');
     await web.click('#exportPlayableBtn');
     const zip = await (await download).path();
-    const html = execFileSync('unzip', ['-p', zip, 'index.html'], { encoding:'utf8', maxBuffer:4*1024*1024 });
+    const html = execFileSync('unzip', ['-p', zip, 'index.html'], { encoding:'utf8', maxBuffer:32*1024*1024 });
     const data = html.match(/<script type="application\/json" id="agcOfflineGame">([^<]+)<\/script>/);
     const project = new TextDecoder().decode(readPlayableData(data[1], MAX_PROJECT_BYTES).project);
     const game = JSON.parse(project);
+    assert.equal(game.version, 10);
+    assert.equal(game.gameplay.filter(o => o.type === 'launchpad').length, 1);
     assert.deepEqual(game.scenery, snapshot.scenery);
     assert.deepEqual(game.gameplay, snapshot.gameplay);
     assert.equal(game.scenery[0].kind, 'custom');
     assert.equal(game.scenery[0].parts.length, 4);
     assert.equal(game.timeLimit, 45);
-    for (const secret of [key, session, second, design, brief])
+    for (const secret of [key, session, second, third, design, brief, idea])
       assert(!project.includes(secret), 'Unexpected private data in exported game');
     execFileSync('unzip', ['-q', zip, 'index.html', '-d', join(root, 'player')]);
     await context.close();
@@ -222,7 +261,7 @@ try {
     await player.waitForFunction(() => document.querySelector('#gameHudCount').textContent.includes('0 / 2'));
     assert.match(await player.innerText('#gameHudTime'), /s left/);
     await offline.close();
-    console.log('Hosted mission and custom object previews passed with a simulated provider. Reopened project and started offline game.');
+    console.log('Hosted mission, custom object and AI chat previews passed with a simulated provider. Reopened project and started offline game.');
     if (url !== standard) console.log('Default port in use. Browser requests were routed to the isolated test server.');
   }
   assert.deepEqual(errors, []);

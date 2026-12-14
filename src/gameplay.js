@@ -1,7 +1,7 @@
 import { advanceEnemy, enemyState, enemyTouches, ENEMY_SIZE } from './enemies.js';
 
 // Deliberately finite vocabulary. Actions change state but never emit events.
-export const GAME_TYPES = ['trigger', 'goal', 'collectible', 'enemy', 'checkpoint'];
+export const GAME_TYPES = ['trigger', 'goal', 'collectible', 'enemy', 'checkpoint', 'launchpad'];
 export const COLLECTIBLE_SHAPES = Object.freeze({ coin: 'Coin', star: 'Star', chest: 'Treasure chest' });
 export const ACTION_TYPES = ['showMessage', 'activate', 'deactivate', 'completeObjective', 'finishGame'];
 export const GAME_LIMITS = { objects: 100, enemies: 8, rules: 8, name: 100, message: 500, objective: 100 };
@@ -17,7 +17,7 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
   const ids = new Set(sceneIds), gameplayIds = new Set();
   for (const o of definitions) {
     const fields = o?.type === 'enemy' ? ['behavior','speed','radius','axis']
-      : o?.type === 'goal' ? ['requireAll'] : o?.type === 'collectible' ? ['shape'] : [];
+      : o?.type === 'launchpad' ? ['surface'] : o?.type === 'goal' ? ['requireAll'] : o?.type === 'collectible' ? ['shape'] : [];
     keys(o, ['id','name','type','position','size','enabled','rules', ...fields]);
     check(string(o.id,100) && !ids.has(o.id), 'object IDs must be unique'); ids.add(o.id); gameplayIds.add(o.id);
     check(string(o.name,GAME_LIMITS.name), 'name'); check(GAME_TYPES.includes(o.type), 'object type');
@@ -28,6 +28,10 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
     if (o.type === 'collectible' && Object.hasOwn(o, 'shape'))
       check(typeof o.shape === 'string' && Object.hasOwn(COLLECTIBLE_SHAPES, o.shape), 'collectible shape');
     if (o.type === 'goal') { check(typeof o.requireAll === 'boolean', 'goal requireAll flag'); check(o.rules.length === 0, 'goals use the built-in win condition'); }
+    if (o.type === 'launchpad') {
+      check(!o.rules.length, 'jump pads use built-in launch behavior');
+      check(!Object.hasOwn(o, 'surface') || typeof o.surface === 'boolean', 'jump pad surface');
+    }
     if (o.type === 'checkpoint') check(!o.rules.length, 'checkpoints use built-in respawn behavior');
     if (o.type === 'enemy') {
       check(o.rules.length === 0, 'enemies cannot have rules');
@@ -144,7 +148,7 @@ export class GameSession {
     const events = [], active = new Map(this.enabled);
     // All contacts are sampled before actions. Enabling an occupied zone does not synthesize enter.
     for (const o of this.definitions) {
-      if (o.type === 'enemy') continue;
+      if (o.type === 'enemy' || o.type === 'launchpad') continue;
       const inside = touching(o,position), wasInside = this.inside.get(o.id) || false;
       if (o.type === 'checkpoint') {
         // Store the player's actual supported foot position. Never teleport
@@ -203,7 +207,7 @@ export function pickupHint(object, count = 0, total = 1) {
 // live coordinates so moving the player or reopening an export cannot stale it.
 export function simpleGameHint(session, player) {
   if (session.won || session.total !== 1 ||
-      session.definitions.filter(o => o.type !== 'enemy' && o.type !== 'checkpoint').length !== 2) return '';
+      session.definitions.filter(o => o.type !== 'enemy' && o.type !== 'checkpoint' && o.type !== 'launchpad').length !== 2) return '';
   const goal = session.definitions.find(o => o.type === 'goal');
   if (!goal?.requireAll || !session.enabled.get(goal.id)) return '';
   const returning = session.collected.size > 0;

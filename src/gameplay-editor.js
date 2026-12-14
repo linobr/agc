@@ -1,3 +1,4 @@
+import { attachedTo, checkPropRemoval } from './prop-actions.js';
 import { sceneryHitsObject } from './scenery-clearance.js';
 import * as THREE from 'three';
 import { ACTION_TYPES, COLLECTIBLE_SHAPES, GAME_TYPES, GAME_LIMITS, validateGameplay } from './gameplay.js';
@@ -7,6 +8,8 @@ import { makeEnemyModel } from './enemy-model.js';
 import { makeCollectibleModel } from './collectible-model.js';
 import { createStarterGame } from './starter-game.js';
 import { createCheckpoint } from './challenges.js';
+import { createLaunchpad } from './launchpad.js';
+import { makeLaunchpadModel } from './launchpad-model.js';
 const $ = id => document.getElementById(id);
 const colors = { trigger:0x3485dd, goal:0x23a965, checkpoint:0x1872ee };
 const labels = { showMessage:'Show message', activate:'Activate object', deactivate:'Deactivate object', completeObjective:'Mark objective complete', finishGame:'Finish game' };
@@ -14,6 +17,7 @@ const option = (value,text) => { const o=document.createElement('option'); o.val
 
 export class GameplayEditor {
   constructor(scene, { busy, select, position, walk, route, scenery, enemyPosition, notify, change }) {
+    this.launchpads = new Set();
     this.previewGroup = new THREE.Group(); scene.add(this.previewGroup);
     this.group=new THREE.Group(); scene.add(this.group); this.definitions=[]; this.nodes=new Map(); this.selectedId=null;
     this.busy=busy; this.onSelect=select; this.position=position; this.notify=notify; this.onChange=change;
@@ -56,13 +60,14 @@ export class GameplayEditor {
     const hasCollectibles = this.definitions.some(o => o.type === 'collectible');
     // Use a verified destination for a first goal or first pickup. A goal added
     // after pickups becomes a return goal. Never move an existing object.
-    if ((type === 'goal' && !this.definitions.length) || (type === 'collectible' && !hasCollectibles)) {
-      const route = createStarterGame(this.walk?.(), 1, null, scenery)?.route;
+    if ((type === 'goal' && this.definitions.every(o => o.type === 'launchpad')) || (type === 'collectible' && !hasCollectibles)) {
+      const route = createStarterGame(this.walk?.(), 1, null, scenery, this.definitions.filter(o => o.type === 'launchpad'))?.route;
       if (route) base = new THREE.Vector3().fromArray(route[(route.length - 1) / 2]);
     }
     let o;
-    if (type === 'checkpoint') {
-      try { o = createCheckpoint({ walk: this.walk(), definitions: this.definitions, route: this.route?.(), scenery }).object; }
+    if (type === 'checkpoint' || type === 'launchpad') {
+      const state = { walk: this.walk(), definitions: this.definitions, route: this.route?.(), scenery };
+      try { o = type === 'launchpad' ? createLaunchpad(state) : createCheckpoint(state).object; }
       catch (error) { return this.notify(error.message); }
     } else if (type === 'enemy') {
       const count = this.definitions.filter(o => o.type === 'enemy').length;
@@ -78,7 +83,19 @@ export class GameplayEditor {
       return this.notify('Scenery occupies this spot. Move the scenery or choose a different start.');
     this.definitions.push(o); this.createNode(o); this.select(o.id); this.onChange();
   }
+  tickLaunchpads(dt) {
+    for (const node of this.launchpads) {
+      if (node.visible && node.parent.visible) node.userData.spin(dt);
+    }
+  }
   makeNode(o) {
+    if (o.type === 'launchpad') {
+      const root = makeLaunchpadModel(o.surface);
+      root.traverse(node => { node.userData.gameId = o.id; });
+      root.userData.setPadState(o.enabled, false);
+      if (root.userData.spin) this.launchpads.add(root);
+      return root;
+    }
     if (o.type === 'collectible') {
       const root = makeCollectibleModel(o.shape);
       root.userData.gameId = o.id;
@@ -144,7 +161,11 @@ export class GameplayEditor {
     if (o.type !== 'enemy') root.scale.fromArray(o.size);
     root.updateMatrixWorld(true);
   }
-  disposeNode(root) { root.traverse(n=>{n.geometry?.dispose();n.material?.dispose();}); root.removeFromParent(); }
+  disposeNode(root) {
+    this.launchpads.delete(root);
+    root.traverse(n=>{n.geometry?.dispose();n.material?.dispose();});
+    root.removeFromParent();
+  }
   load(definitions) {
     validateGameplay(definitions);
     for(const n of this.nodes.values()) this.disposeNode(n);
@@ -181,6 +202,10 @@ export class GameplayEditor {
   }
   remove() {
     if(this.busy() || !this.selected) return;
+    if (this.scenery?.().some(item => attachedTo(item, this.selected))) {
+      try { checkPropRemoval(this.definitions, this.selected); }
+      catch (error) { return this.notify(error.message); }
+    }
     const id=this.selectedId; let removed=0;
     this.definitions=this.definitions.filter(o=>o.id!==id);
     for(const o of this.definitions) o.rules=o.rules.filter(r=>{ if(r.action.targetId===id){removed++;return false;} return true; });
@@ -199,7 +224,12 @@ export class GameplayEditor {
     $('collectibleShape').value = o.shape || 'gem';
     const enemy = o.type === 'enemy';
     $('enemyOptions').hidden = !enemy;
-    for (const axis of ['x', 'y', 'z']) $(`game-size-${axis}`).disabled = enemy;
+    const attached = this.scenery?.().some(item => attachedTo(item, o));
+    $('attachedPropHint').hidden = !attached;
+    for (const axis of ['x', 'y', 'z']) {
+      $(`game-position-${axis}`).disabled = !!attached;
+      $(`game-size-${axis}`).disabled = enemy || !!attached;
+    }
     if (enemy) {
       $('enemyBehavior').value = o.behavior;
       $('enemyAxis').value = o.axis;
@@ -209,7 +239,9 @@ export class GameplayEditor {
       $('enemySpeed').disabled = $('enemyRadius').disabled = o.behavior === 'guard';
     }
     $('checkpointHelp').hidden = o.type !== 'checkpoint';
-    $('gameRuleSection').hidden=o.type==='goal'||enemy||o.type==='checkpoint'; $('gameRules').replaceChildren();
+    $('launchpadHelp').hidden = o.type !== 'launchpad';
+    $('gameRuleSection').hidden = o.type !== 'trigger' && o.type !== 'collectible';
+    $('gameRules').replaceChildren();
     $('gameAddRule').disabled=o.rules.length>=8;
     o.rules.forEach((rule,i)=>{
       const row=document.createElement('div'); row.className='game-rule';
@@ -238,6 +270,13 @@ export class GameplayEditor {
     for(const o of this.definitions) {
       const root=this.nodes.get(o.id);
       root.visible=!session || (o.type!=='trigger' && session.enabled.get(o.id) && !session.collected.has(o.id));
+      if (o.type === 'launchpad') {
+        const enabled = session ? session.enabled.get(o.id) : o.enabled;
+        const editing = !session && !$('gameEditorFields').disabled;
+        root.visible = editing || enabled;
+        root.userData.setPadState(enabled, editing && this.selectedId === o.id);
+        continue;
+      }
       if (o.type === 'collectible') {
         root.userData.animate(session?.elapsed || 0, !session && this.selectedId===o.id, !!session || o.enabled);
         continue;

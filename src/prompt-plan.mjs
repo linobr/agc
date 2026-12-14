@@ -1,3 +1,5 @@
+import { assetById } from './asset-catalog.mjs';
+
 export const speeds = { slow: 0.65, normal: 1.2, fast: 2.4 };
 export const behaviors = { guard: 'stand guard', patrol: 'patrol', chase: 'chase you' };
 export const unsupported = 'Try “3 gems and a guard”, “Add a patrol”, “Make all enemies chase me” or “Remove all enemies”.';
@@ -62,6 +64,8 @@ export const sceneryHelp = 'Ask for up to 8 scenery objects, such as “Add two 
 const hexColor = value => typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
 const boundedArray = (values, max) => Array.isArray(values) && values.length <= max &&
   Object.keys(values).length === values.length;
+const groupFields = ['kind', 'count', 'scale', 'color', 'placement', 'parts'];
+const catalogFields = [...groupFields, 'assetId'];
 
 // Designs are inert, local geometry. Treat the model response, persisted
 // projects and messages from a different window as untrusted input.
@@ -69,9 +73,12 @@ export function validSceneryPlan(plan) {
   if (!hasFields(plan, ['groups']) || !boundedArray(plan.groups, 8) || !plan.groups.length) return false;
   let total = 0, partCount = 0;
   for (const group of plan.groups) {
-    if (!hasFields(group, ['kind', 'count', 'scale', 'color', 'placement', 'parts'])) return false;
+    const catalog = group?.kind === 'asset';
+    if (!hasFields(group, catalog ? catalogFields : groupFields)) return false;
     const { kind, count, scale, color, placement, parts } = group;
-    if (!sceneryKinds.includes(kind) || !Number.isInteger(count) || count < 1 ||
+    if (catalog ? typeof group.assetId !== 'string' || !assetById(group.assetId) : !sceneryKinds.includes(kind))
+      return false;
+    if (!Number.isInteger(count) || count < 1 ||
         !Number.isFinite(scale) || scale < .5 || scale > 2 || (color !== null && !hexColor(color)) ||
         !sceneryPlacements.includes(placement) || !boundedArray(parts, 16)) return false;
     total += count;
@@ -92,4 +99,37 @@ export function validSceneryPlan(plan) {
     if (kind === 'custom' && Math.abs(floor) > .01 + 1e-9) return false;
   }
   return true;
+}
+
+export const chatHelp = 'Describe your idea or ask a question about AGC. Try “Build a lighthouse and add a jump pad”.';
+
+// The model can translate free text into these short editor requests. Use
+// the same grammar for structured output and for untrusted replies. The
+// editor still has to interpret and check each request against the scene.
+const pickup = '(?:(?:a|1) (?:gem|coin|star|chest)|[2-5] (?:gems|coins|stars|chests))';
+const enemy = '(?:(?:a|1) (?:guard|(?:(?:slow|fast) )?(?:patrol|chaser))|' +
+  '[2-4] (?:guards|(?:(?:slow|fast) )?(?:patrols|chasers)))';
+export const chatCommandPattern = '^(?:' + [
+  'Make the (?:floor|spinner) launch me up', 'Add a jump pad',
+  'Make it (?:bigger|smaller|taller|' + Object.keys(sceneryColors).join('|') + ')', 'Turn it',
+  'Night', 'Daylight', 'Add a checkpoint', 'Time trial (?:[1-9][0-9]|[1-5][0-9]{2}|600) seconds',
+  'Add ' + pickup, 'Add ' + enemy, 'Create a game with ' + pickup + '(?: and ' + enemy + ')?',
+  'Make all enemies (?:faster|slower|chase me|patrol|stand still)',
+].join('|') + ')$';
+const chatCommand = new RegExp(chatCommandPattern);
+
+function validReply(text) {
+  if (typeof text !== 'string' || !text.trim() || [...text].length > 400 || !text.isWellFormed()) return false;
+  const plain = text.normalize('NFKC').toLowerCase();
+  return !containsKey(plain) && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>`]/u.test(plain) &&
+    !/(?:\/\/|\b(?:https?|javascript|vbscript|data|file|mailto):|\bwww\.|\]\s*\(|\bon\w+\s*=)/.test(plain) &&
+    !/(?:[\p{L}\d-]+\.)+\p{L}{2,}(?![\p{L}\d])|\b(?:\d{1,3}\.){3}\d{1,3}\b/u.test(plain);
+}
+
+export function validChatPlan(plan) {
+  if (!hasFields(plan, ['reply', 'groups', 'commands'])) return false;
+  const { reply, groups, commands } = plan;
+  return validReply(reply) && boundedArray(groups, 8) && (!groups.length || validSceneryPlan({ groups })) &&
+    boundedArray(commands, 4) && Array.from(commands).every(command =>
+      typeof command === 'string' && command.length <= 100 && chatCommand.test(command));
 }

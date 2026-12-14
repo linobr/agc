@@ -226,3 +226,95 @@
   .composer-tools :is(.chat-plus,.chat-send) { width: 38px; }
   #promptMenu summary { padding-block: 10px; }
 }
+
+#sceneCanvas.picking-launch { cursor: crosshair; }
+#launchTip {
+  position: absolute;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 28px);
+  text-align: center;
+  background: #113c32;
+  color: white;
+  border-radius: 12px;
+  padding: 9px 14px;
+  font-size: 13px;
+  z-index: 3;
+  pointer-events: none;
+}
+#tryChat, #contextOption { margin: 6px auto 0; font-size: 12px; }
+#contextOption label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+#contextPreview { white-space: pre-wrap; text-align: left; overflow-wrap: anywhere; max-height: 7em; overflow: auto; }
+
+/* Keep the photographic previews inside the picker until a model is requested. */
+#openLibrary {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; margin: 10px 0; padding: 10px;
+  color: #194a35; background: #eff6f1; border: 1px solid #d5e6db; border-radius: 10px;
+  font-weight: 650; text-align: left;
+}
+#openLibrary:hover { background: #e0f0e5; }
+#openLibrary small { margin-left: auto; font-weight: 500; }
+#modelLibrary {
+  width: min(680px, calc(100vw - 24px)); color: var(--ink);
+  overflow: hidden; border-radius: 20px;
+}
+#modelLibrary[open] { display: flex; flex-direction: column; }
+#modelLibrary header { position: relative; padding: 22px 22px 12px; }
+#libraryTitle { font-size: 23px; letter-spacing: -.7px; margin: 0; }
+#modelLibrary p { color: var(--muted); line-height: 1.5; margin: 6px 0 14px; }
+#librarySearch {
+  width: 100%; border: 1px solid #cfdbd3; border-radius: 10px;
+  padding: 11px 13px; color: var(--ink); background: #fbfcfa;
+}
+#modelLibrary :focus-visible { outline: 2px solid #28825d; outline-offset: 2px; }
+#modelCards, #modelSuggestions {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  overflow: auto; overscroll-behavior: contain; padding: 5px 22px 20px;
+}
+#modelCards:empty { display: none; }
+#modelCards button, #modelSuggestions button {
+  display: grid; justify-items: center; align-content: end; position: relative; gap: 5px;
+  padding: 8px 6px 13px; font-weight: 600; color: var(--ink); font-size: 13px;
+  border-radius: 13px; border: 1px solid var(--line); background: #f7f8f4;
+}
+#modelCards img, #modelSuggestions img {
+  display: block; width: 100%; max-height: 118px; aspect-ratio: 480 / 390; object-fit: contain;
+}
+#modelCards button:hover, #modelSuggestions button:hover { border-color: #659b82; }
+#modelCards [aria-pressed=true] {
+  border-color: var(--green); box-shadow: inset 0 0 0 1px var(--green); background: #eaf5ef;
+}
+#modelCards [aria-pressed=true]::after {
+  content: '✓'; position: absolute; top: 7px; right: 7px;
+  background: var(--green); color: white; width: 21px; line-height: 21px; border-radius: 50%;
+}
+#modelLibrary #libraryEmpty { padding: 10px 22px 22px; }
+#modelLibrary footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 15px 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px;
+}
+#modelSuggestions { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; padding: 4px 0; }
+#modelSuggestions button { font-size: 11px; padding: 3px 2px 7px; }
+#modelSuggestions img { height: 48px; }
+@media (max-width: 590px) {
+  #modelCards { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 16px; }
+  #modelLibrary header, #modelLibrary footer { padding-inline: 16px; }
+  #librarySearch { font-size: 16px; }
+}
+
+#modelLibrary footer { flex-wrap: wrap; }
+#libraryCredit, #libraryNote { margin-right: auto; }
+#libraryNote { color: #734619; }
+#modelCards button:disabled { opacity: .46; cursor: default; }
+#promptChoices { display: flex; gap: 6px; flex-wrap: wrap; max-height: 135px; overflow: auto; margin-top: 7px; }
+#promptChoices button { font-size: 12px; border-radius: 12px; padding: 7px 10px; }
+#sceneryManager .prop-function {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between;
+  margin-top: 9px; color: #26513d; font-weight: 600; font-size: 12px;
+}
+#sceneryManager .prop-function select { flex: 1; margin: 0; width: auto; font-weight: normal; }
+#modelLibrary:has(#replaceModels:not([hidden])) #libraryCredit { display: none; }
+#modelLibrary:has(#replaceModels:not([hidden])) footer { justify-content: flex-end; }

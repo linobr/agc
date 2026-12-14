@@ -1,13 +1,19 @@
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { roomFile } from '../tests/fixture.js';
+import { assetById } from '../src/asset-catalog.mjs';
+import { MAX_EMBEDDED_SCAN_BYTES, readPlayableData } from '../src/playable-export.js';
+import { MAX_PROJECT_BYTES, parseProject } from '../src/project.js';
 
 const url = process.argv[2] || 'http://127.0.0.1:4189/agc/';
+const lighthouse = assetById('lighthouse-small-v1');
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const browser = await chromium.launch({
   executablePath: process.env.AGC_CHROMIUM_EXECUTABLE,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
@@ -32,7 +38,7 @@ async function verifyDrop(page, selector) {
   assert.equal(page.url(), before);
 }
 
-async function verifyGame(gameURL, offline, { changeModeAfterWin = false, challenge = false } = {}) {
+async function verifyGame(gameURL, offline, { changeModeAfterWin = false, challenge = false, externalScan } = {}) {
   const player = await browser.newContext({ offline, viewport: { width: 1200, height: 800 } });
   const page = await player.newPage();
   const networking = [];
@@ -48,7 +54,13 @@ async function verifyGame(gameURL, offline, { changeModeAfterWin = false, challe
   await page.goto(gameURL);
   const play = page.getByRole('button', { name: 'Play', exact: true });
   const focus = id => page.waitForFunction(expected => document.activeElement?.id === expected, id);
+  if (externalScan) {
+    await page.locator('#offlineChoose').waitFor();
+    assert.equal(await play.isVisible(), false);
+    await page.setInputFiles('#offlineScan', externalScan);
+  }
   await page.waitForFunction(() => !document.querySelector('#offlineGamePlay').disabled, null, { timeout: 15_000 });
+  if (challenge) assert.deepEqual(await page.locator('#objectList [data-scenery]').allTextContents(), [lighthouse.name + ' 1']);
   assert.equal(await page.inputValue('#offlineMode'), challenge ? '45' : '0');
   await verifyDrop(page, '#offlineGameIntro');
   await play.click();
@@ -113,35 +125,73 @@ async function verifyGame(gameURL, offline, { changeModeAfterWin = false, challe
   await player.close();
 }
 
-let host;
-try {
+async function openEditor() {
   const editor = await browser.newPage();
-  await editor.route('**/api/game-prompt', route => route.fulfill({ json: { available: false } }));
+  await editor.route('**/api/**', route => route.fulfill({ json: { available: false } }));
   assert.equal((await editor.goto(url)).status(), 200);
-  await editor.getByRole('button', { name: 'Try example' }).click();
-  await editor.waitForFunction(() => document.querySelector('#projectStatus').textContent.includes('Project opened'));
-  for (const text of ['Add a checkpoint', 'Make it a 45-second race']) {
-    await editor.fill('#gamePrompt', text);
-    await editor.click('#previewPrompt');
-    await editor.click('#applyPrompt');
-  }
+  return editor;
+}
+
+async function exportGame(editor, directory, separate = false) {
   const download = editor.waitForEvent('download');
   await editor.getByRole('button', { name: 'Export playable ZIP' }).click();
   const artifact = await download;
   assert.equal(artifact.suggestedFilename(), 'agc-playable.zip');
-  await mkdir('test-results/playable', { recursive: true });
-  const archive = resolve('test-results/playable/agc-playable.zip');
+  await mkdir(directory, { recursive: true });
+  const archive = resolve(directory, 'agc-playable.zip');
   await artifact.saveAs(archive);
   await editor.context().close();
-  assert.equal(execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim(), 'index.html');
+  assert.equal(execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim(),
+    separate ? 'index.html\nscan.glb' : 'index.html');
   execFileSync('unzip', ['-tq', archive]); // Checks the stored bytes against the ZIP CRC.
   const html = execFileSync('unzip', ['-p', archive, 'index.html'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
   assert.match(html, /script-src 'sha256-[+\w/=]+' 'wasm-unsafe-eval'/);
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc=/i);
   assert.doesNotMatch(html, /<link\b[^>]*\bhref=/i);
-  const artifactPath = resolve('test-results/playable/index.html');
+  const payload = html.match(/<script type="application\/json" id="agcOfflineGame">([^<]+)<\/script>/);
+  const files = readPlayableData(payload[1], MAX_PROJECT_BYTES);
+  const project = parseProject(new TextDecoder().decode(files.project));
+  assert.equal(project.version, 11);
+  assert.equal(project.scenery[0].assetId, lighthouse.id);
+  assert.deepEqual([...files.assets.keys()], [lighthouse.id]);
+  assert.equal(digest(files.assets.get(lighthouse.id)), lighthouse.sha256);
+  assert.equal(files.externalScan, separate ? 'scan.glb' : undefined);
+  const externalScan = separate ? resolve(directory, 'scan.glb') : undefined;
+  if (separate) execFileSync('unzip', ['-oq', archive, 'scan.glb', '-d', directory]);
+  const artifactPath = resolve(directory, 'index.html');
   await writeFile(artifactPath, html);
-  await verifyGame(pathToFileURL(artifactPath).toString(), true, { challenge: true });
+  await verifyGame(pathToFileURL(artifactPath).toString(), true, { challenge: true, externalScan });
+  return { html, project, scan: files.scan };
+}
+
+let host;
+try {
+  const editor = await openEditor();
+  await editor.getByRole('button', { name: 'Try example' }).click();
+  await editor.waitForFunction(() => document.querySelector('#projectStatus').textContent.includes('Project opened'));
+  for (const text of ['Add a checkpoint', 'Make it a 45-second race', 'Add a lighthouse']) {
+    await editor.fill('#gamePrompt', text);
+    await editor.click('#previewPrompt');
+    await editor.click('#applyPrompt');
+  }
+  const { html, project, scan } = await exportGame(editor, 'test-results/playable');
+
+  // Reopen the same library project with a valid GLB just above the inline
+  // limit. An extra, ignored GLB chunk leaves Pine Island's geometry intact.
+  const large = Buffer.alloc(MAX_EMBEDDED_SCAN_BYTES + 4);
+  large.set(scan);
+  large.writeUInt32LE(large.length, 8);
+  large.writeUInt32LE(large.length - scan.length - 8, scan.length);
+  large.write('TEST', scan.length + 4);
+  const source = project.objects.find(o => o.kind === 'model').source;
+  Object.assign(source, { byteLength: large.length, sha256: digest(large) });
+  const reopened = await openEditor();
+  await reopened.setInputFiles('#projectInput', { name: 'island.agc', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(project)) });
+  await reopened.locator('#chooseProjectScan').waitFor();
+  await reopened.setInputFiles('#projectScanInput', { name: source.fileName, mimeType: 'model/gltf-binary', buffer: large });
+  await reopened.waitForFunction(() => document.querySelector('#projectStatus').textContent.includes('Project opened'));
+  await exportGame(reopened, 'test-results/playable/large', true);
   await verifyGame(new URL('play/example/', url).toString(), false, { changeModeAfterWin: true });
 
   host = createServer((request, response) => {
@@ -151,7 +201,7 @@ try {
   });
   await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
   await verifyGame(`http://127.0.0.1:${host.address().port}/index.html`, false, { challenge: true });
-  console.log('ZIP integrity, timed defaults, checkpoints, drop handling, pause, mode switching, jump, finish and restart verified across disk, hosted ZIP and production example.');
+  console.log('Verified the library lighthouse offline with embedded and separate scans, then the production example and hosted ZIP. Checked integrity, timers, checkpoints, drag and drop, pause, modes, jumps, finish and restart.');
 } finally {
   await browser.close();
   host?.close();

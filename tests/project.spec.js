@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { advanced, scanFile } from "./fixture.js";
 import { MAX_PROJECT_BYTES, parseProject, projectVersion } from "../src/project.js";
+import { ASSETS } from "../src/asset-catalog.mjs";
 
 const examplePath = new URL("../public/examples/production-game.agc", import.meta.url);
 const parseSaved = project => parseProject(JSON.stringify(project));
@@ -276,11 +277,43 @@ test("project versions 1–5 round-trip as v5 and cannot silently discard enemie
     expect(() => parseSaved({ ...legacy, gameplay: [enemy] })).toThrow("require version 6");
     expect(() => parseSaved({ ...legacy, route })).toThrow("require version 6");
   }
-  for (const version of ["6", 6.5, 10, null]) {
+  for (const version of ["6", 6.5, 12, null]) {
     expect(() => parseSaved({ ...project, version, route })).toThrow("Unsupported AGC project version");
   }
+  expect(() => parseSaved({ ...project, version: 10 })).toThrow("requires a jump pad");
+  expect(() => parseSaved({ ...project, version: 11 })).toThrow("requires a library asset");
   expect(() => parseSaved({ ...project, version: 6 })).toThrow("requires an enemy or a route");
   expect(() => parseSaved({ ...project, version: 8, route })).toThrow("requires a checkpoint or time limit");
+});
+
+test("v11 library references round-trip alongside v10 pads and v9 decorations", async () => {
+  const base = parseProject(await readFile(examplePath, "utf8"));
+  const tree = { id: 'tree', kind: 'tree', position: [2, 0, 2], color: null, scale: 1, yaw: 0, parts: [] };
+  const asset = { ...tree, id: 'placed', kind: 'asset', assetId: ASSETS[0].id, scale: .5, yaw: 1 };
+  const second = { ...asset, id: 'second', scale: 2, color: '#abcDEF', position: [-2, 0, 1] };
+  const pad = { id: 'pad', name: 'Jump pad', type: 'launchpad', enabled: true, rules: [],
+    size: [1.6, .24, 1.6], position: [1, .12, -2] };
+  const withPad = [...base.gameplay, pad];
+  for (const [version, gameplay, scenery] of [
+    [11, withPad, [asset, second, tree]], [11, base.gameplay, [asset]],
+    [10, withPad, [tree]], [9, base.gameplay, [tree]],
+  ]) {
+    expect(projectVersion(gameplay, null, base.presentation, null, scenery)).toBe(version);
+    const saved = { ...base, version, gameplay, scenery };
+    expect(parseSaved(saved)).toEqual(saved);
+  }
+  for (const version of [1, 5, 8, 9, 10])
+    expect(() => parseSaved({ ...base, version, scenery: [asset] })).toThrow('assets require version 11');
+  expect(() => parseSaved({ ...base, version: 11, scenery: [tree] })).toThrow('requires a library asset');
+  const saved = { ...base, version: 11 };
+  for (const invalid of [
+    { assetId: undefined }, { assetId: 'unknown-v1' }, { assetId: '__proto__' },
+    { assetId: 'https://example.invalid/asset.glb' }, { assetId: ASSETS[0].file }, { file: ASSETS[0].file },
+    { parts: [{}] }, { color: 'green' }, { color: 42 }, { scale: '1' }, { scale: .49 }, { scale: 2.01 },
+    { kind: 'tree' }, { position: [1, 2] }, { yaw: 7 }, { id: tree.id },
+  ]) {
+    expect(() => parseSaved({ ...saved, scenery: [asset, { ...second, ...invalid }, tree] })).toThrow();
+  }
 });
 
 test("project version 6 is selected only for an enemy or a non-empty route", async () => {

@@ -1,11 +1,13 @@
+import { propAction } from './prop-actions.js';
 import { sceneryName } from './scenery-layer.js';
 const $ = id => document.getElementById(id);
 const smallScreen = () => matchMedia('(max-width: 980px)').matches;
 
 // Decorations and scans share selection, but a decoration never attaches to
 // the scan transform gizmo. Both Move buttons enter this same placement mode.
-export function sceneryControls({ read, change, highlight, notify, showTool }) {
+export function sceneryControls({ read, change, highlight, notify, showTool, previewAction }) {
   const manager = $('sceneryManager'), select = $('scenerySelect'), size = $('scenerySize');
+  const action = $('propAction');
   const move = $('sceneryMove'), cancel = $('cancelSceneryMove');
   let previous, moving = false, visible = false;
   function arm(value) {
@@ -31,6 +33,7 @@ export function sceneryControls({ read, change, highlight, notify, showTool }) {
     $('sceneryActions').hidden = !target;
     highlight(visible && target?.id);
     if (!target) return;
+    action.value = propAction(read(), target.id);
     size.value = target.scale;
     $('sceneryScale').textContent = Number(target.scale.toFixed(2)) + '×';
   }
@@ -39,6 +42,8 @@ export function sceneryControls({ read, change, highlight, notify, showTool }) {
     const next = !!active && !!scenery.length;
     manager.hidden = !next;
     move.disabled = !walk?.spawn;
+    action.disabled = !walk?.spawn;
+    if (next && selected()) action.value = propAction(read(), select.value);
     if (move.disabled && moving) arm(false);
     if (previous === scenery && visible === next) return;
     visible = next;
@@ -59,14 +64,22 @@ export function sceneryControls({ read, change, highlight, notify, showTool }) {
     if (!current || !visible) return;
     arm(false);
     const { scenery } = read();
-    change(patch ? scenery.map(o => o === current ? { ...o, ...patch } : o)
+    const applied = change(patch ? scenery.map(o => o === current ? { ...o, ...patch } : o)
       : scenery.filter(o => o !== current));
+    if (applied === false) choose(current.id);
   }
   function returnToControls() {
     if (!visible) return;
     move.focus({preventScroll:true});
     manager.scrollIntoView({block:'nearest'});
   }
+  action.onchange = () => {
+    if (!visible || !selected()) return;
+    arm(false);
+    const type = action.value;
+    action.value = propAction(read(), select.value);
+    previewAction(select.value, type);
+  };
   select.onchange = () => choose(select.value);
   move.onclick = () => arm(!moving);
   cancel.onclick = () => { arm(false); returnToControls(); };

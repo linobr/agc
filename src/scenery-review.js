@@ -1,3 +1,4 @@
+import { attachedTo } from './prop-actions.js';
 import { sceneryName } from './scenery-layer.js';
 import { sceneryHitsObject, sceneryHitsRoute, sceneryHitsScenery, scenerySupported } from './scenery.js';
 
@@ -19,7 +20,7 @@ export function sceneryNotes(scenery, definitions, walk, route) {
   const start = { position: [walk.spawn.x, walk.spawn.y + .9, walk.spawn.z], size: [.6,1.8,.6] };
   for (const [index, item] of scenery.entries()) {
     const name = sceneryName(item, index);
-    const other = definitions.find(o => o.type !== 'trigger' && sceneryHitsObject(item, o));
+    const other = definitions.find(o => o.type !== 'trigger' && !attachedTo(item, o) && sceneryHitsObject(item, o));
     let message;
     if (other) message = name + ' may hide “' + other.name + '”.';
     else if (sceneryHitsObject(item, start)) message = name + ' is too close to the player start.';

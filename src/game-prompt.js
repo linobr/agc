@@ -96,12 +96,13 @@ export function proposeGame(plan, state, prompt = '') {
   const intent = interpret(prompt);
   verifyIntent(plan, intent);
   // Even the first “+ Patrol” on a fresh scan should produce a winnable objective.
-  const { action, gems, enemies } = plan.action === 'add' && !state.definitions.length
+  const padsOnly = state.definitions.every(o => o.type === 'launchpad');
+  const { action, gems, enemies } = plan.action === 'add' && padsOnly
     ? { ...plan, action: 'create', gems: 1 } : plan;
   if (!state.walk?.spawn) throw new Error('Recalculate the floor and check the start position first.');
   let definitions = structuredClone(state.definitions), route = state.route;
-  const extend = action === 'create' && definitions.length > 0 && intent.adds;
-  const replace = action === 'create' && definitions.length > 0 && !extend;
+  const extend = action === 'create' && !padsOnly && intent.adds;
+  const replace = action === 'create' && !padsOnly && !extend;
   const items = intent.pickups?.length ? intent.pickups : [{ count: gems }];
   const targetCount = items.map(({ shape, count }) => {
     const pickup = shape ? COLLECTIBLE_SHAPES[shape].toLowerCase() : 'gem';
@@ -112,9 +113,11 @@ export function proposeGame(plan, state, prompt = '') {
     route = extendRoute(state, definitions, gems);
     summary = 'Add ' + targetCount + ' and extend the route. Keep existing objects and rules. ';
   } else if (action === 'create') {
-    const game = createStarterGame(state.walk, gems, null, state.scenery);
+    const retained = padsOnly ? definitions : [];
+    const game = createStarterGame(state.walk, gems, null, state.scenery, retained);
     if (!game) throw new Error('No verified round trip for that many gems. Try fewer gems or move the start.');
     ({ definitions, route } = game);
+    definitions.push(...retained);
     summary = (replace ? 'Replace all ' + state.definitions.length + ' gameplay objects and their rules with ' : 'Create ') +
       targetCount + ' and a return goal. ';
   } else if (action === 'add') {

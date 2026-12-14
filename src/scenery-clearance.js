@@ -1,3 +1,5 @@
+import { assetById } from './asset-catalog.mjs';
+
 // Conservative horizontal radius and height. Reserve the whole crown of a
 // tree and room for the player to pass props on the generated route.
 const dimensions = {
@@ -5,8 +7,19 @@ const dimensions = {
   table:[.8,.79], chair:[.39,1.02], lamp:[.32,2.47], crate:[.58,.8], barrel:[.4,.99],
   fence:[.9,1.13], sign:[.54,1.38], tent:[1.36,1.56], house:[1.82,3.26], car:[1.49,1.28], mushroom:[.37,.65],
 };
-export function scenerySize({ kind, scale, parts }) {
-  const [radius,height] = kind === 'custom' ? [
+// Model files and their clearance boxes use the same centered, grounded
+// coordinates. The catalog already accounts for the GLB's native scale.
+export function placementParts(item) {
+  if (item.kind === 'custom') return item.parts;
+  if (item.kind === 'asset') {
+    const entry = assetById(item.assetId);
+    if (!entry) throw new Error('This model is not in the AGC library.');
+    return entry.parts;
+  }
+}
+export function scenerySize(item) {
+  const { kind, scale } = item, parts = placementParts(item);
+  const [radius,height] = parts ? [
     Math.max(...parts.map(p => Math.hypot(Math.abs(p.x)+p.width/2,Math.abs(p.z)+p.depth/2))),
     Math.max(...parts.map(p => p.y+p.height/2)),
   ] : dimensions[kind];

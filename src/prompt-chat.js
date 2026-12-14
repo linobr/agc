@@ -3,7 +3,18 @@ const $ = id => document.getElementById(id);
 export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt }) {
   const menu = $('promptMenu'), feed = $('chatFeed'), history = $('chatHistory');
   const triggers = [$('ideaPlus'), $('promptPlus'), $('chatMode')];
-  let opener;
+  let opener, previous = '';
+  const include = $('includeContext');
+  function remember(value) {
+    previous = value;
+    include.checked = false;
+    $('contextPreview').textContent = '';
+    $('contextPreview').hidden = true;
+  }
+  include.onchange = () => {
+    $('contextPreview').textContent = include.checked ? previous : '';
+    $('contextPreview').hidden = !include.checked;
+  };
   const field = () => $('welcomeGuide').hidden ? input : firstIdea;
 
   // Anchor the presets above the composer when possible. A mobile keyboard
@@ -100,6 +111,8 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt }) {
   }
   function clear() {
     history.replaceChildren();
+    remember('');
+    $('contextOption').hidden = true;
     sync();
   }
   $('clearChat').onclick = () => {
@@ -108,18 +121,24 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt }) {
   };
   // This log is only for the current scene. It is separate from both undo
   // snapshots and the single prompt that can be sent to a provider.
-  function append(text, summary) {
+  function append(text, summary, answer = '') {
+    // Never include automatic summaries. They can contain private scene labels.
+    remember('Previous request: ' + text + (answer ? '\nAssistant: ' + answer : ''));
     const turn = document.createElement('div');
     const question = document.createElement('p'), reply = document.createElement('p');
     const label = document.createElement('strong');
     question.textContent = text;
-    label.textContent = 'AGC · Applied';
-    reply.append(label, summary);
+    label.textContent = answer && !summary ? 'OpenAI' : 'AGC · Applied';
+    reply.append(label, summary || answer);
     turn.append(question, reply);
     history.append(turn);
     if (history.childElementCount > 20) history.firstChild.remove();
     requestAnimationFrame(() => { feed.scrollTop = feed.scrollHeight; });
   }
   sync();
-  return { close, clear, append, field, sync, resize };
+  return { close, clear, append, field, sync, resize,
+    get hasPrevious() { return !!previous; },
+    request(text) { return previous && include.checked ? previous + '\nCurrent request: ' + text : text; },
+    forgetSelection() { remember(previous); },
+  };
 }

@@ -1,10 +1,20 @@
 import * as THREE from 'three';
-import { routeGap, scenerySize, sceneryHitsObject, sceneryHitsRoute, sceneryHitsScenery } from './scenery-clearance.js';
+import { resolveScenery } from './scenery-reference.js';
+import { makeAsset } from './asset-loader.js';
+import { placementParts, routeGap, scenerySize, sceneryHitsObject, sceneryHitsRoute, sceneryHitsScenery } from './scenery-clearance.js';
 export { scenerySize, sceneryHitsObject, sceneryHitsRoute, sceneryHitsScenery };
 
-// Each prop has one draw call, no textures or external references, and no
-// shared GPU resources. All dimensions are metres. Local +Z faces the viewer.
-export function makeScenery({ kind, parts, color, position, yaw, scale }) {
+export function makeScenery(item) {
+  const root = item.kind === 'asset' ? makeAsset(item.assetId, item.color) : proceduralModel(item);
+  root.position.fromArray(item.position);
+  root.rotation.y = item.yaw;
+  root.scale.setScalar(item.scale);
+  return root;
+}
+
+// Procedural props use one draw call, with no textures or shared resources.
+// All dimensions are metres. Local +Z faces the viewer.
+function proceduralModel({ kind, parts, color }) {
   const vertices = [], colours = [];
   const wood = 0x854831, honey = 0xe59b4e, slate = 0x193c47, cream = 0xffefca;
   const sides = [-1, 1];
@@ -126,9 +136,6 @@ export function makeScenery({ kind, parts, color, position, yaw, scale }) {
   geometry.computeVertexNormals();
   const root = new THREE.Group();
   root.name = kind;
-  root.position.fromArray(position);
-  root.rotation.y = yaw;
-  root.scale.setScalar(scale);
   root.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .84 })));
   return root;
 }
@@ -155,7 +162,7 @@ const bases = {
   bench:[.6375,.235], chair:[.2375,.235], table:[.6375,.375], crate:[.4,.4],
   fence:[.87,.05,.08], sign:[.06,.06], tent:[.92,.99], house:[1.22,.98], car:[.785,.82],
 };
-function contacts({ kind, parts }) {
+function contacts(kind, parts) {
   const points = [[0,0]];
   function corners(w,d,z=0,x=0) {
     for (const side of [-w,w]) for (const end of [-d,d]) points.push([x+side,z+end]);
@@ -163,10 +170,10 @@ function contacts({ kind, parts }) {
   function ellipse(w,d,z=0,x=0) {
     points.push([x-w,z],[x+w,z],[x,z-d],[x,z+d]);
   }
-  if (kind === 'custom') {
+  if (parts) {
     for (const p of parts) if (p.y-p.height/2 <= .010001) {
       if (p.shape === 'sphere') points.push([p.x,p.z]);
-      else (p.shape === 'box' ? corners : ellipse)(p.width/2,p.depth/2,p.z,p.x);
+      else (kind === 'asset' || p.shape === 'box' ? corners : ellipse)(p.width/2,p.depth/2,p.z,p.x);
     }
   } else if (bases[kind]) corners(...bases[kind]);
   else {
@@ -181,7 +188,7 @@ const searchBudget = () => ({ probes: 6000, contacts: 550000, cells: 8000 });
 // An elevated part such as a windmill blade can be far from any foot.
 // Query nearby scan triangles and test in the design's own coordinates.
 // Boxes are exact, rounded primitives use conservative bounding boxes.
-function customFits({ position, yaw, scale, parts }, walk, budget) {
+function partsFit({ position, yaw, scale }, parts, walk, budget) {
   if (!walk.trianglesIn) return false;
   const world = new THREE.Matrix4().makeRotationY(yaw)
     .scale(new THREE.Vector3(scale,scale,scale)).setPosition(...position);
@@ -220,7 +227,8 @@ export function scenerySupported(item, walk, budget = searchBudget()) {
   }
   const cos = Math.cos(yaw)*scale, sin = Math.sin(yaw)*scale;
   const world = (x,z) => new THREE.Vector3(p.x+x*cos+z*sin,p.y,p.z+z*cos-x*sin);
-  for (const [x,z] of contacts(item)) {
+  const parts = placementParts(item);
+  for (const [x,z] of contacts(item.kind, parts)) {
     const q = world(x,z);
     if (walk.wallBetween(p,q,budget) || budget.cells<=0) return false;
     if (--budget.probes < 0 || (budget.contacts -= walk.nearby(q).length) < 0) return false;
@@ -229,7 +237,7 @@ export function scenerySupported(item, walk, budget = searchBudget()) {
     q.y = hit.height+.04;
     if (walk.cameraClearance(q,up,height) < height) return false;
   }
-  if (item.kind === 'custom') return customFits(item, walk, budget);
+  if (parts) return partsFit(item, parts, walk, budget);
   // Overhangs need free air, but no ground beneath them. Probe above
   // chest height as well so a ledge cannot cut through a roof or treetop.
   const overhangs = item.kind === 'tree' ? [[.42,0],[-.42,0],[0,.42],[0,-.42]]
@@ -277,7 +285,7 @@ function supportedSite(walk, startRegion, x, z, budget, bridge) {
   return [x,p.y-.04,z];
 }
 
-function layout(groups, { walk, definitions = [], scenery = [], route }) {
+function layout(groups, { walk, definitions = [], scenery = [], route }, neighbour) {
   const start = walk?.spawn && walk.validateSpawn(walk.spawn);
   if (!start?.valid) throw new Error('Set a valid player start before adding scenery.');
   const path = route?.length ? route : [walk.spawn.toArray(),
@@ -297,14 +305,18 @@ function layout(groups, { walk, definitions = [], scenery = [], route }) {
   for (const group of groups) {
     const { kind, count, scale, color, placement, parts } = group;
     const { radius } = scenerySize(group);
-    const anchor = anchorFor(placement,walk,definitions);
+    const anchor = neighbour ? new THREE.Vector3().fromArray(neighbour.position) : anchorFor(placement,walk,definitions);
+    const distance = neighbour ? radius + scenerySize(neighbour).radius + .25 : 0;
     const near = ['spawn','goal','bridge'].includes(placement);
     const bridge = placement === 'bridge' ? anchor : null;
-    const candidates = [], angles = bridge ? 48 : 24;
+    const candidates = [], angles = bridge || neighbour ? 48 : 24;
     // Sample the flanks first. Keep the forward view open and vary the angle
     // of adjacent rings to avoid lining up props in columns.
     for (let i=0;i<14;i++) {
-      const d = radius+.85+i*.56;
+      // Relative placements use the free space between the two silhouettes.
+      // Never silently fall back to a different part of the map.
+      if (neighbour && i >= 5) break;
+      const d = neighbour ? distance + i*.42 : radius+.85+i*.56;
       if (near && d>3.4) break;
       for (let j=0;j<angles;j++) {
         const a = (j+i*.5)*2*Math.PI/angles;
@@ -313,7 +325,7 @@ function layout(groups, { walk, definitions = [], scenery = [], route }) {
         if (Math.abs(x)>1e6 || Math.abs(z)>1e6) continue;
         if ((placement === 'left' && dx > -radius) || (placement === 'right' && dx < radius)) continue;
         if (Math.hypot(x-walk.spawn.x,z-walk.spawn.z) < radius+.85) continue;
-        const score = Math.abs(d-(near ? 2.1 : 3)) + Math.abs(dz+.95)*.48 + (routeGap(x,z,continuation) < radius+.42 ? 4 : 0);
+        const score = neighbour ? d-distance : Math.abs(d-(near ? 2.1 : 3)) + Math.abs(dz+.95)*.48 + (routeGap(x,z,continuation) < radius+.42 ? 4 : 0);
         candidates.push({ x,z,score });
       }
     }
@@ -323,14 +335,19 @@ function layout(groups, { walk, definitions = [], scenery = [], route }) {
       if (budget.probes<=0 || budget.contacts<=0 || budget.cells<=0) break;
       const position = supportedSite(walk,start.regionId,x,z,budget,bridge);
       if (!position) continue;
+      if (neighbour) {
+        const site = new THREE.Vector3().fromArray(position);
+        if (Math.abs(site.y - anchor.y) > .55 || walk.wallBetween(anchor,site,budget)) continue;
+      }
       const yaw = Math.atan2(anchor.x-x,anchor.z-z);
       const item = { kind, scale, color, position, yaw, parts };
+      if (kind === 'asset') item.assetId = group.assetId;
       if (sceneryHitsObject(item,startGoal) || sceneryHitsRoute(item,path) ||
           visible.some(o => sceneryHitsObject(item,o)) ||
           taken.some(o => sceneryHitsScenery(item,o,.23))) continue;
       // Wide rectangular bases can straddle the shore when facing the
       // player directly. Try a slight turn before rejecting a good site.
-      const turns = bases[kind] && radius > 1 ? [0,Math.PI/6,-Math.PI/6] : [0];
+      const turns = (bases[kind] || kind === 'asset') && radius > 1 ? [0,Math.PI/6,-Math.PI/6] : [0];
       if (!turns.some(turn => {
         item.yaw = yaw+turn;
         return scenerySupported(item,walk,budget);
@@ -344,8 +361,11 @@ function layout(groups, { walk, definitions = [], scenery = [], route }) {
   return added;
 }
 
-export function placeScenery(groups, state) {
-  const first = layout(groups, state);
+export function placeScenery(groups, state, relative) {
+  const neighbour = relative && resolveScenery(relative, state.scenery);
+  if (neighbour && groups.some(group => group.placement !== 'auto'))
+    throw new Error('Choose one location for these objects. You can add more in a second preview.');
+  const first = layout(groups, state, neighbour);
   if (first) return first;
   // One alternate pass reserves space for larger objects. Restore the
   // designer's original order for selection, undo and subsequent edits.
@@ -353,13 +373,15 @@ export function placeScenery(groups, state) {
     const order = groups.map((g,i) => ({ i, g, radius: scenerySize(g).radius }));
     order.sort((a,b) => b.radius-a.radius);
     if (order.every(({ i },j) => i === j)) order.reverse();
-    const retry = layout(order.map(o => o.g),state);
+    const retry = layout(order.map(o => o.g),state,neighbour);
     if (retry) {
       const sorted = [];
       for (const { i,g } of order) sorted[i] = retry.splice(0,g.count);
       return sorted.flat();
     }
   }
+  if (neighbour)
+    throw new Error('No clear space near ' + relative.label + '. Try smaller or fewer objects, or another location.');
   const advice = groups.some(g => g.kind === 'house' && g.scale > .7)
     ? 'Try “Add a small house”.' : 'Try smaller or fewer objects, or another location.';
   throw new Error('No clear space for all the scenery there. ' + advice);

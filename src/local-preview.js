@@ -1,4 +1,4 @@
-import { checkPlan, containsKey, missionHelp, sceneryHelp, validKey, validMission, validSceneryPlan } from './prompt-plan.mjs';
+import { checkPlan, containsKey, missionHelp, sceneryHelp, validKey, validMission, validSceneryPlan, validChatPlan, chatHelp } from './prompt-plan.mjs';
 import './local-preview.css';
 
 const site = 'https://linobr.github.io';
@@ -14,6 +14,8 @@ export const canLink = window === window.top && location.origin === site &&
   ['/agc/', '/agc/index.html'].includes(location.pathname);
 export const inPopup = window === window.top && location.href === popupUrl;
 export const sceneryUpdate = 'Update AGC Local and restart it to preview scenery with OpenAI. You can still use local scenery commands.';
+
+export const chatUpdate = 'Update AGC Local and restart it to use free-form chat with OpenAI.';
 
 const errors = {
   outdated: sceneryUpdate,
@@ -31,6 +33,7 @@ const errors = {
 const validText = text => typeof text === 'string' && text.trim() && text.length <= 400 &&
   text.isWellFormed() && !containsKey(text);
 function validResult(plan, mode) {
+  if (mode === 'chat') return validChatPlan(plan);
   if (mode === 'scenery') return validSceneryPlan(plan);
   try { return mode === true ? validMission(plan) : !!checkPlan(plan); }
   catch { return false; }
@@ -39,7 +42,7 @@ function validResult(plan, mode) {
 // Always open a fresh window from the user's preview click. No key, token,
 // prompt, or scene data belongs in a URL, a window name or browser storage.
 export function requestLocalPreview(prompt, signal, mode) {
-  if (!canLink || !validText(prompt) || signal.aborted || ![false, true, 'scenery'].includes(mode))
+  if (!canLink || !validText(prompt) || signal.aborted || ![false, true, 'scenery', 'chat'].includes(mode))
     throw new Error(errors.cancelled);
   const id = crypto.randomUUID();
   let popup;
@@ -66,6 +69,8 @@ export function requestLocalPreview(prompt, signal, mode) {
       signal.removeEventListener('abort', cancel);
       popup.close();
       if (plan) resolve({ plan, source: 'OpenAI via AGC Local' });
+      else if (mode === 'chat' && code === 'outdated') reject(new Error(chatUpdate));
+      else if (mode === 'chat' && code === 'invalid') reject(new Error(chatHelp));
       else if (mode === 'scenery' && code === 'invalid') reject(new Error(sceneryHelp));
       else if (mode === true && code === 'invalid') reject(new Error(missionHelp));
       else reject(new Error(typeof code === 'string' && Object.hasOwn(errors, code) ? errors[code] : errors.failed));
@@ -74,15 +79,15 @@ export function requestLocalPreview(prompt, signal, mode) {
       if (origin !== loopback || source !== popup || !data) return;
       if (!sent) {
         if (checking) {
-          if (data.type !== 'agc:scenery-ready' || data.id !== id) return;
+          if (data.type !== 'agc:' + mode + '-ready' || data.id !== id) return;
         } else if (data.type !== 'agc:ready') return;
-        else if (mode === 'scenery') {
+        else if (mode === 'scenery' || mode === 'chat') {
           // Older AGC Local only knows missions and ordinary edits. Check the
           // popup before sharing any text or asking for a one-use key.
           checking = true;
           clearTimeout(timer);
           timer = setTimeout(() => finish('outdated'), 5000);
-          popup.postMessage({ type: 'agc:scenery-check', id }, loopback);
+          popup.postMessage({ type: 'agc:' + mode + '-check', id }, loopback);
           return;
         }
         sent = true;
@@ -90,7 +95,7 @@ export function requestLocalPreview(prompt, signal, mode) {
         // The popup owns both phases. This fallback covers an unresponsive
         // window even if confirmation happens at the very end of review.
         timer = setTimeout(() => finish('timeout'), reviewMs + requestMs + cleanupMs);
-        const option = mode === 'scenery' ? { scenery: true } : { mission: mode };
+        const option = mode === 'chat' ? { chat: true } : mode === 'scenery' ? { scenery: true } : { mission: mode };
         popup.postMessage({ type: 'agc:preview', id, prompt, ...option }, loopback);
       } else if (data.id === id) {
         if (signal.aborted) return finish('cancelled');
@@ -160,14 +165,19 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     if (origin !== site || !owner || source !== owner || done) return;
     if (request && data?.type === 'agc:cancel' && data.id === request.id) return cancel();
     if (request || typeof data?.id !== 'string' || data.id.length !== 36) return;
+    if (data.type === 'agc:chat-check') {
+      owner.postMessage({ type: 'agc:chat-ready', id: data.id }, site);
+      return;
+    }
     if (data.type === 'agc:scenery-check') {
       owner.postMessage({ type: 'agc:scenery-ready', id: data.id }, site);
       return;
     }
     if (data.type !== 'agc:preview' || Object.keys(data).length !== 4 || !validText(data.prompt) ||
-        (data.scenery !== true && typeof data.mission !== 'boolean')) return;
-    request = { id: data.id, prompt: data.prompt, mode: data.scenery === true ? 'scenery' : data.mission };
-    if (request.mode === 'scenery') $('aiTitle').textContent = 'Confirm one scenery preview';
+        (data.chat !== true && data.scenery !== true && typeof data.mission !== 'boolean')) return;
+    request = { id: data.id, prompt: data.prompt, mode: data.chat === true ? 'chat' : data.scenery === true ? 'scenery' : data.mission };
+    if (request.mode === 'chat') $('aiTitle').textContent = 'Confirm one chat request';
+    else if (request.mode === 'scenery') $('aiTitle').textContent = 'Confirm one scenery preview';
     else if (request.mode) $('aiTitle').textContent = 'Confirm one mission preview';
     $('aiPrivacy').textContent = 'Check this prompt from linobr.github.io. Confirming sends it to OpenAI and may use API credits. Your scan stays in the editor.';
     $('aiReviewPrompt').textContent = request.prompt;
@@ -200,7 +210,7 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       if (!token) return finish('unavailable');
       const response = await submit(token, request.prompt, controller.signal, request.mode);
       if (done) return;
-      if (request.mode === 'scenery' && [400, 404].includes(response.status)) return finish('outdated');
+      if (['chat', 'scenery'].includes(request.mode) && [400, 404].includes(response.status)) return finish('outdated');
       if (response.status === 429) {
         const error = await response.json().catch(() => null);
         return finish(error?.error === 'quota' ? 'quota' : 'busy');

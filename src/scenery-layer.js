@@ -1,10 +1,7 @@
 import * as THREE from 'three';
+export { sceneryName } from './scenery-reference.js';
+import { detachAsset } from './asset-loader.js';
 import { makeScenery, scenerySize } from './scenery.js';
-
-export function sceneryName(item, index) {
-  const kind = item.kind === 'custom' ? 'Custom object' : item.kind[0].toUpperCase() + item.kind.slice(1);
-  return kind + ' ' + (index + 1);
-}
 
 // Keep decorative meshes out of walk analysis, collision bodies, and rule
 // targets. A preview owns only its added objects, never the authored nodes.
@@ -13,15 +10,20 @@ export function createSceneryLayer(scene, dispose) {
   const outline = new THREE.Box3Helper(new THREE.Box3(), 0x188660);
   outline.visible = false;
   scene.add(placed, preview, outline);
-  let items = [];
+  let items = [], meshCount = 0;
+  function release(root) {
+    detachAsset(root);
+    dispose(root);
+  }
   function reset(group) {
-    for (const root of group.children) dispose(root);
+    for (const root of group.children) release(root);
     group.clear();
   }
   const rootFor = id => id ? placed.children[items.findIndex(o => o.id === id)] : undefined;
   return {
     rootFor,
     get items() { return items; },
+    get meshCount() { return meshCount; },
     get previewCount() { return preview.children.length; },
     load(next) {
       // Editor changes replace the edited item. Reuse the other meshes by
@@ -32,14 +34,21 @@ export function createSceneryLayer(scene, dispose) {
         previous.delete(item);
         return root || makeScenery(item);
       });
-      for (const root of previous.values()) dispose(root);
+      for (const root of previous.values()) release(root);
       placed.clear();
       if (roots.length) placed.add(...roots);
       outline.visible = false;
       items = next;
+      // A GLB may contain several primitives. Exclude temporary review rings.
+      meshCount = 0;
+      placed.traverse(node => { if (node.isMesh) meshCount++; });
     },
     preview(additions) {
       reset(preview);
+      // A preview can replace an existing decoration. Restore the original
+      // if the user discards, without mutating its geometry or material.
+      const replaced = new Set(additions?.map(item => item.id));
+      items.forEach((item, i) => { placed.children[i].visible = !replaced.has(item.id); });
       for (const item of additions || []) {
         const root = makeScenery(item);
         // Mark new objects on the ground only during review. They can otherwise
@@ -57,7 +66,7 @@ export function createSceneryLayer(scene, dispose) {
     highlight(id) {
       const root = rootFor(id);
       outline.visible = !!root;
-      if (root) outline.box.setFromObject(root).expandByScalar(.035);
+      if (root) outline.box.setFromObject(root, true).expandByScalar(.035);
     },
     pick(raycaster) {
       const hit = raycaster.intersectObjects(placed.children, true)[0];

@@ -1,8 +1,13 @@
 import { MAX_GLB_BYTES, parseProject } from './project.js';
+import { ASSETS, assetById } from './asset-catalog.mjs';
 
 export const MAX_EMBEDDED_SCAN_BYTES = 16 * 1024 * 1024;
 const externalName = 'scan.glb';
 export const PLAYABLE_TEMPLATE_MARKER = 'AGC_EMBEDDED_GAME_V1';
+const encodedLength = bytes => Math.ceil(bytes / 3) * 4;
+// Each trusted catalog entry can occur at most once in the offline payload.
+const maxAssetText = ASSETS.reduce((total, entry) =>
+  total + encodedLength(entry.bytes) + entry.id.length + 8, 0);
 
 function encode(bytes) {
   let binary = '';
@@ -12,11 +17,32 @@ function encode(bytes) {
   return btoa(binary);
 }
 
+function requiredAssets(project) {
+  const ids = new Set();
+  if (Array.isArray(project?.scenery)) {
+    for (const item of project.scenery) if (item?.kind === 'asset') ids.add(item.assetId);
+  }
+  return ids;
+}
+
+function encodeAssets(project, assets) {
+  const ids = requiredAssets(project);
+  if (!(assets instanceof Map) || assets.size !== ids.size)
+    throw new Error('The library assets do not match this project.');
+  if (!ids.size) return;
+  return Array.from(ids, id => {
+    const bytes = assets.get(id);
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength !== assetById(id).bytes)
+      throw new Error('Missing or incomplete library asset. Reopen the project and export again.');
+    return [id, encode(bytes)];
+  });
+}
+
 export function makePlayableHTML(template, projectText, scanBytes) {
   return renderGame(template, projectText, scanBytes);
 }
 
-function renderGame(template, projectText, scanBytes, externalScan) {
+function renderGame(template, projectText, scanBytes, externalScan, assets) {
   const marker = template.indexOf(PLAYABLE_TEMPLATE_MARKER);
   if (marker < 0 || !template.slice(0, marker).endsWith(' id="agcOfflineGame">')) {
     throw new Error('The playable template is unavailable. Open the production build and try again.');
@@ -27,14 +53,13 @@ function renderGame(template, projectText, scanBytes, externalScan) {
   const data = JSON.stringify({
     project: encode(new TextEncoder().encode(projectText)),
     scan: scanBytes ? encode(new Uint8Array(scanBytes)) : '',
-    externalScan,
+    externalScan, assets,
   });
   return template.slice(0, marker) + data + template.slice(marker + PLAYABLE_TEMPLATE_MARKER.length);
 }
 
 export function readPlayableData(text, maxProjectBytes) {
-  const maxEncodedLength = bytes => Math.ceil(bytes / 3) * 4;
-  if (text.length > maxEncodedLength(maxProjectBytes) + maxEncodedLength(MAX_EMBEDDED_SCAN_BYTES) + 100) {
+  if (text.length > encodedLength(maxProjectBytes) + encodedLength(MAX_EMBEDDED_SCAN_BYTES) + maxAssetText + 100) {
     throw new Error('The embedded game exceeds the export size limit.');
   }
   const data = JSON.parse(text);
@@ -42,7 +67,7 @@ export function readPlayableData(text, maxProjectBytes) {
     throw new Error('Invalid external scan reference.');
   }
   const decode = (encoded, maxBytes) => {
-    if (typeof encoded !== 'string' || encoded.length > maxEncodedLength(maxBytes)) {
+    if (typeof encoded !== 'string' || encoded.length > encodedLength(maxBytes)) {
       throw new Error('The embedded file exceeds its size limit.');
     }
     const raw = atob(encoded);
@@ -51,9 +76,35 @@ export function readPlayableData(text, maxProjectBytes) {
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
     return bytes;
   };
+  const project = decode(data?.project, maxProjectBytes);
+  const settings = JSON.parse(new TextDecoder().decode(project));
+  const ids = requiredAssets(settings);
+  let assets;
+  if (ids.size || settings?.version === 11 || data.assets !== undefined) {
+    if (settings?.version !== 11 || !ids.size || !Array.isArray(data.assets) || data.assets.length !== ids.size)
+      throw new Error('The embedded library assets do not match this project.');
+    // Validate the complete ID list and base64 sizes before decoding any GLBs.
+    // The model loader verifies each digest before using the geometry.
+    for (const pair of data.assets) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !ids.delete(pair[0]))
+        throw new Error('Unexpected or duplicate embedded library asset.');
+      const [id, encoded] = pair;
+      const entry = assetById(id);
+      if (!entry || typeof encoded !== 'string' || encoded.length !== encodedLength(entry.bytes) ||
+          encoded.length / 4 * 3 - (encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0) !== entry.bytes)
+        throw new Error('Invalid embedded library asset or size.');
+    }
+    assets = new Map(data.assets.map(([id, encoded]) => {
+      const size = assetById(id).bytes;
+      const bytes = decode(encoded, size);
+      if (bytes.length !== size) throw new Error('Incomplete embedded library asset.');
+      return [id, bytes];
+    }));
+  }
   return {
-    project: decode(data?.project, maxProjectBytes),
+    project,
     scan: decode(data?.scan, MAX_EMBEDDED_SCAN_BYTES),
+    ...(assets && { assets }),
     ...(data.externalScan ? { externalScan: externalName } : {}),
   };
 }
@@ -111,7 +162,7 @@ export function archivePlayableHTML(html) {
   return archive(html);
 }
 
-export async function archivePlayableGame(template, projectText, scan, { signal, onProgress } = {}) {
+export async function archivePlayableGame(template, projectText, scan, { signal, onProgress, assets = new Map() } = {}) {
   signal?.throwIfAborted();
   const size = scan instanceof Blob ? scan.size : scan?.byteLength;
   if (!size || size > MAX_GLB_BYTES) throw new Error('Select the original GLB up to 250 MiB.');
@@ -120,16 +171,17 @@ export async function archivePlayableGame(template, projectText, scan, { signal,
   if (!source?.sha256 || size !== source.byteLength) {
     throw new Error('Reopen the original GLB over HTTPS or localhost before exporting.');
   }
+  const embedded = encodeAssets(project, assets);
   if (size <= MAX_EMBEDDED_SCAN_BYTES) {
     const bytes = scan instanceof Blob ? await scan.arrayBuffer() : scan;
     signal?.throwIfAborted();
-    return archivePlayableHTML(makePlayableHTML(template, projectText, bytes));
+    return archivePlayableHTML(renderGame(template, projectText, bytes, undefined, embedded));
   }
 
   // The player checks the original SHA-256 on file selection. Retain the File
   // in the download Blob and only read small slices to compute the ZIP CRC.
   source.fileName = externalName;
-  const html = renderGame(template, JSON.stringify(project), null, externalName);
+  const html = renderGame(template, JSON.stringify(project), null, externalName, embedded);
   const file = scan instanceof Blob ? scan : new Blob([scan]);
   const chunk = 2 * 1024 * 1024;
   let crc = 0xffffffff;

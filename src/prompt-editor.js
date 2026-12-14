@@ -1,10 +1,19 @@
+import { resolveScenery } from './scenery-reference.js';
+import { propCommand, previewPropAction, syncPropActions } from './prop-actions.js';
+import { chatIntent, checkChatObjects, newObjectRole, resolveAnchor } from './prompt-objects.js';
+import { assetById } from './asset-catalog.mjs';
+import { prepareAssets } from './asset-loader.js';
+import { initLibrary } from './library-ui.js';
+import { objectFollowup, changeObject, withLaunch, conversationPreview } from './conversation.js';
 import { initPromptChat } from './prompt-chat.js';
 import { initOpenAiSettings } from './openai-settings.js';
 import { containsKey, sceneryKinds } from './prompt-plan.mjs';
 import { MAX_SCENERY } from './project.js';
 import { placeScenery } from './scenery.js';
 import { preflightScenery } from './scenery-preflight.js';
-import { sceneryRequest, verifySceneryIntent } from './scenery-intent.js';
+import { objectRequest } from './object-prompt.js';
+import { createLaunchpad } from './launchpad.js';
+import { verifySceneryIntent } from './scenery-intent.js';
 import { sceneryControls } from './scenery-controls.js';
 import { normalizeRequest } from './prompt-language.js';
 import { interpret, verifyIntent } from './prompt-intent.js';
@@ -17,6 +26,12 @@ import { missions, localMission, designMission } from './missions.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/game-prompt';
+
+// Route open questions directly to chat. Ordinary commands, including
+// polite requests like “Could you add a guard?”, keep the local path.
+function isQuestion(text) {
+  return /^(?:what|why|how|which|where|when (?:can|will|do|is|should)|who|any ideas|was|warum|wieso|wie|welche[snrm]?|wo|wann|wer)\b/i.test(text.trim());
+}
 
 // Only explicit lighting requests bypass the game planner.
 function lightingPreview(text, settings) {
@@ -95,13 +110,18 @@ function checkCapacity(plan, state) {
     throw new Error('A scene holds up to ' + MAX_SCENERY + ' decorations. Remove an object first.');
 }
 
-function describeScenery(groups) {
-  const labels = groups.map(({ count, kind }) => {
+function describeScenery(groups, combined = false) {
+  const labels = groups.map(({ count, kind, assetId, scale }) => {
+    if (kind === 'asset') {
+      const entry = assetById(assetId);
+      return count + ' ' + (count === 1 ? entry.name.toLowerCase() : entry.plural) +
+        (scale === 1 ? '' : ' (' + scale + '×)');
+    }
     const word = kind === 'custom' ? 'custom object' : kind;
     const plural = kind === 'bench' || kind === 'bush' ? 'es' : 's';
     return count + ' ' + word + (count === 1 ? '' : plural);
   });
-  return 'Add ' + labels.join(', ') + '. Decorative only. Your game stays the same.';
+  return 'Add ' + labels.join(', ') + (combined ? '.' : '. Decorative only. Your game stays the same.');
 }
 
 export function initPromptEditor({ openExample, read, write, busy, display, reveal, openingProject, highlight, notify, showTool }) {
@@ -116,6 +136,49 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     past.length = future.length = 0;
     anchor = null;
   }
+  const pick = $('pickLaunchpad');
+  function needsSpot() {
+    return !!proposal?.launch?.surface && !proposal.pad;
+  }
+  function picking() {
+    return needsSpot() && !$('inspector').hidden && !$('createTools').hidden && !$('promptPanel').hidden && !openingProject();
+  }
+  function syncPicker() {
+    const active = picking();
+    pick.hidden = !proposal?.launch?.surface;
+    pick.textContent = needsSpot() ? 'Choose spot on scan' : 'Change jump spot';
+    $('launchTip').hidden = !active;
+    $('sceneCanvas').classList.toggle('picking-launch', active);
+    if (active) $('launchTip').textContent = proposal.launch.spinner ?
+      'Click the Fidget Spinner on the scan.' : 'Click the launch spot on the scan.';
+  }
+  function describeLaunch() {
+    const action = needsSpot() ?
+      (proposal.launch.spinner ? 'Click the Fidget Spinner in your scan.' : 'Click the launch spot in your scan.') :
+      'Step on the marked spot in Walk Test to launch upward.';
+    message(proposal.summary + ' ' + action);
+  }
+  function placePad(point) {
+    if (!picking() || busy() || !current(proposal)) return refresh();
+    const state = read();
+    try {
+      const pad = createLaunchpad({ ...state, ...proposal, definitions: proposal.beforePad }, point ?? null, proposal.launch.spinner);
+      proposal = { ...proposal, pad, definitions: proposal.beforePad.concat(pad) };
+      describeLaunch();
+      refresh();
+      if (smallScreen()) apply.scrollIntoView({ block: 'center' });
+    } catch (error) {
+      message(error.message, true);
+      $('launchTip').textContent = error.message;
+    }
+  }
+  pick.onclick = () => {
+    if (!proposal?.launch?.surface || busy() || !current(proposal)) return refresh();
+    proposal = { ...proposal, pad: null, definitions: proposal.beforePad };
+    describeLaunch();
+    refresh();
+    $('sceneCanvas').scrollIntoView({ block: 'center' });
+  };
   const firstIdea = $('firstIdea');
   const chat = initPromptChat({
     firstIdea, input,
@@ -132,7 +195,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     if (preview.hidden || preview.disabled) return;
     if (!$('connectForObjects').hidden) {
       $('connectForObjects').focus();
-    } else if (preview.hasAttribute('data-cloud')) {
+    } else if (preview.hasAttribute('data-cloud') && !preview.hasAttribute('data-local-launch')) {
       message('Choose “Preview with OpenAI” to confirm this request. API credits may be used.');
     } else {
       runPreview(false);
@@ -147,25 +210,44 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
   // a draft or changing the destination of an in-flight request.
   function targetMode() {
     const text = input.value.trim();
-    if (text && mode !== 'mission' && !containsKey(text)) {
-      try { return sceneryRequest(text, mode === 'scenery') ? 'scenery' : 'edit'; }
+    if (text && mode !== 'mission' && mode !== 'talk' && !containsKey(text)) {
+      try { return objectRequest(text, mode === 'scenery') ? 'scenery' : 'edit'; }
       catch { /* Partial or invalid text keeps the current label. */ }
     }
     return mode;
   }
   function updateLabel(target = targetMode()) {
-    label.textContent = target === 'mission' ? 'Design a mission' : target === 'scenery' ? 'Add objects' :
+    label.textContent = target === 'talk' ? 'Chat with OpenAI' : target === 'mission' ? 'Design a mission' : target === 'scenery' ? 'Add objects' :
       mode === 'scenery' ? 'Edit game' : 'Describe your game';
   }
-  const drafts = { edit: '', mission: '', scenery: '' };
-  const controls = sceneryControls({ read, highlight, notify, showTool, change: scenery => {
-    if (busy() || proposal || pending || openingProject()) return;
-    record({ scenery });
-    message('Objects updated.');
-    refresh();
-  } });
+  const drafts = { edit: '', mission: '', scenery: '', talk: '' };
+  const controls = sceneryControls({ read, highlight, notify, showTool,
+    change(scenery) {
+      if (busy() || proposal || pending || openingProject()) return false;
+      try {
+        record(syncPropActions(read(), { scenery }));
+        message('Objects updated.');
+        refresh();
+        return true;
+      } catch (error) {
+        message(error.message, true);
+        return false;
+      }
+    },
+    previewAction(id, type) {
+      if (busy() || proposal || pending || openingProject()) return;
+      try {
+        proposal = { ...snapshot(), ...previewPropAction(read(), id, type), direct: true };
+        message(proposal.summary);
+      } catch (error) {
+        message(error.message, true);
+      }
+      refresh();
+      if (proposal) apply.focus();
+    },
+  });
   for (const kind of sceneryKinds) {
-    if (kind === 'custom') continue;
+    if (kind === 'custom' || kind === 'asset') continue;
     const button = document.createElement('button');
     button.textContent = kind[0].toUpperCase() + kind.slice(1);
     button.dataset.prompt = 'Add a ' + kind;
@@ -196,14 +278,15 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     }
     $('sceneryLibrary').hidden = !decorating;
     $('chatMode').hidden = mode === 'edit';
-    $('chatMode').textContent = designing ? 'Mission' : 'Objects';
-    input.placeholder = designing ? 'A moonlit treasure hunt where the first coin wakes a slow pursuer'
+    $('chatMode').textContent = mode === 'talk' ? 'Chat' : designing ? 'Mission' : 'Objects';
+    input.placeholder = mode === 'talk' ? 'Ask a question or describe several changes at once…' : designing ? 'A moonlit treasure hunt where the first coin wakes a slow pursuer'
       : decorating ? 'Add two trees and a bench near the bridge' : defaultPlaceholder;
     firstIdea.placeholder = mode === 'edit' ? 'Describe your game…' : input.placeholder;
     const cloud = openAi.active && !openAi.limited;
     const notice = 'Only “Preview with OpenAI” can use API credits. Your scan stays here.';
-    if (decorating) help.textContent = cloud ? 'Objects are decorative. ' + notice :
-      'Free presets for decorations you can walk through. Use OpenAI for custom shapes.';
+    if (mode === 'talk') help.textContent = 'Free-form chat · ' + notice;
+    else if (decorating) help.textContent = cloud ? 'Objects are decorative. ' + notice :
+      'Choose a model with +. Set In game to make it a jump pad, checkpoint or goal.';
     else if (designing) help.textContent = cloud ? notice : 'Try a free mission or use AI setup to design your own.';
     else help.textContent = cloud ? notice :
       apple ? 'Use English or German. Only your text goes to the local model on this Mac.' : defaultHelp;
@@ -211,7 +294,8 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
   function chooseMode(value) {
     if (mode === value) return;
     const field = chat.field();
-    const carry = field === input && !drafts[value] && value === targetMode();
+    const carry = field === input && !drafts[value] && (value === targetMode() || value === 'talk');
+    chat.forgetSelection();
     drafts[mode] = carry ? '' : field.value;
     mode = value;
     if (!carry) field.value = drafts[mode];
@@ -221,6 +305,15 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     chat.resize(field);
   }
   for (const name of Object.keys(drafts)) $(name + 'Mode').onclick = () => chooseMode(name);
+  $('tryChat').onclick = () => {
+    if (pending || proposal) return;
+    const text = input.value;
+    chooseMode('talk');
+    input.value = text;
+    input.oninput();
+    input.focus();
+  };
+  $('includeContext').addEventListener('change', () => refresh());
   $('connectForObjects').onclick = () => $('aiSettings').click();
   function updatePlaces(landmarks) {
     $('landmarkTools').hidden = mode !== 'edit' || !landmarks?.length;
@@ -241,6 +334,34 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     const now = snapshot();
     return saved.walk === now.walk && saved.sceneryRef === now.sceneryRef && saved.key === now.key;
   };
+  const choices = $('promptChoices');
+  let choice = null;
+  function clearChoices() {
+    choices.hidden = true;
+    choices.replaceChildren();
+    choice = null;
+  }
+  function clarify(items) {
+    const source = snapshot();
+    choices.replaceChildren(...items.map(({ id, name }) => {
+      const button = document.createElement('button');
+      button.className = 'quiet-button';
+      button.textContent = name;
+      button.onclick = () => {
+        if (!current(source) || pending || proposal || busy()) return refresh();
+        clearChoices();
+        choice = { ...source, id };
+        // Choosing a scene object is never consent to spend API credits.
+        if (preview.hasAttribute('data-cloud')) {
+          message('Use ' + name + '. Choose Preview with OpenAI to confirm.');
+          preview.focus();
+        } else runPreview(false);
+      };
+      return button;
+    }));
+    choices.hidden = false;
+    choice = source;
+  }
   function message(text = '', error = false) {
     status.textContent = text;
     status.hidden = !text;
@@ -248,6 +369,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     $('trySmallHouse').hidden = !error || !text.includes('Try “Add a small house”.');
   }
   function discard(text = '') {
+    clearChoices();
     controls.stop();
     pending?.controller.abort();
     pending = null;
@@ -256,6 +378,10 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
   }
   function refresh(playing = false) {
     if (playing) chat.close();
+    if (choice && (playing || !current(choice))) {
+      clearChoices();
+      message('Scene changed. Preview your idea again.');
+    }
     if (playing && (proposal || pending)) discard('Preview closed. Your game is unchanged.');
     if (!openAi.active && !availability && !$('promptPanel').hidden) {
       availability = localModelAvailable();
@@ -282,34 +408,49 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     const ready = !blocked && !!read().walk?.spawn && !$('promptPanel').hidden;
     preview.disabled = !text || !ready;
     preview.title = blocked ? $('pendingPrompt').textContent : ready ? '' : 'Find a player start before previewing changes.';
-    const designing = mode === 'mission';
-    let cloud = false, custom = false, target = mode;
-    if (ready && text && !preview.hidden && !containsKey(text)) {
+    const designing = mode === 'mission', talking = mode === 'talk' || mode === 'edit' && isQuestion(text);
+    const role = !designing && text && propCommand(text);
+    const createRole = !designing && text && newObjectRole(text);
+    const followup = !designing && text && objectFollowup(text);
+    const contextual = mode === 'talk' && $('includeContext').checked;
+    let cloud = false, custom = false, localLaunch = false, target = mode;
+    let unknown = false;
+    if (talking && !role && !createRole && (!followup || contextual && !followup.reference) && ready && !preview.hidden) {
+      cloud = openAi.active && !openAi.limited;
+      custom = true;
+    } else if (ready && !role && !followup && text && !preview.hidden && !containsKey(text)) {
       try {
         const state = read();
-        const objects = !designing && sceneryRequest(text, mode === 'scenery');
+        const objects = !designing && objectRequest(createRole?.design || text, mode === 'scenery');
         if (!designing) target = objects ? 'scenery' : 'edit';
         if (objects) {
           checkCapacity(objects.plan ?? { groups: objects.expected }, state);
           custom = !objects.plan;
+          localLaunch = !!objects.launch && !custom;
+          if (objects.launch && state.definitions.length >= GAME_LIMITS.objects) throw new Error('A game supports up to 100 objects.');
         }
         if (openAi.active && !openAi.limited) {
-          cloud = designing ? !localMission(text) : !!objects ||
+          cloud = designing ? !localMission(text) : objects ? !!objects.expected.length && !(objects.plan && (createRole || objects.plan.groups.some(g => g.kind === 'asset'))) :
             !isRuleRequest(text) && !lightingPreview(text, state.presentation) &&
             !landmarkRequest(text, state) && !challengeRequest(text) && !previewPlan(text, state).local;
         }
-      } catch { /* Invalid edits stay local. Show the precise issue on preview. */ }
+      } catch { unknown = true; }
     }
     updateLabel(preview.hidden ? targetMode() : target);
     const review = !!(proposal || pending);
+    library.suggest(!review && ready && !designing && !talking && (custom || unknown) ? text : '');
     $('promptPanel').classList.toggle('editing-object', mode === 'scenery' && !text && !!read().scenery.length && !review);
     $('promptPanel').classList.toggle('reviewing', review);
     $('connectForObjects').hidden = !custom || cloud || review;
-    $('connectForObjects').textContent = openAi.limited ? 'Reconnect for a custom object' : 'Set up OpenAI for a custom object';
+    $('tryChat').hidden = !choices.hidden || review || designing || talking || !ready || !text ||
+      !(unknown || status.classList.contains('warning'));
+    $('contextOption').hidden = mode !== 'talk' || !chat.hasPrevious || review;
+    $('connectForObjects').textContent = talking ? (openAi.limited ? 'Reconnect OpenAI to chat' : 'Set up OpenAI to chat') : openAi.limited ? 'Reconnect for a custom object' : 'Set up OpenAI for a custom object';
     controls.refresh(!$('inspector').hidden && mode === 'scenery' && !review && !blocked && !$('createTools').hidden && !$('promptPanel').hidden);
     $('starSwitch').hidden = !canUseStarSwitch(read().definitions);
     updatePlaces(read().walk?.landmarks);
     preview.toggleAttribute('data-cloud', cloud);
+    preview.toggleAttribute('data-local-launch', localLaunch);
     preview.textContent = cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
     if (!preview.disabled) preview.title = cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
     localPreview.hidden = !cloud || designing || custom;
@@ -317,7 +458,9 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     meter.hidden = !openAi.active && !previewNotice;
     meter.textContent = openAi.active ? openAi.usage() : previewNotice;
     apply.hidden = !proposal;
-    apply.disabled = undo.disabled = redo.disabled = blocked;
+    syncPicker();
+    apply.disabled = blocked || needsSpot();
+    undo.disabled = redo.disabled = blocked;
     apply.textContent = proposal?.replace ? 'Replace gameplay' : 'Apply changes';
     cancel.hidden = !proposal && !pending;
     cancel.textContent = pending ? 'Cancel' : 'Discard';
@@ -337,11 +480,12 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     $('ideaWarning').textContent = invalid ? 'Enter API keys only in AI settings in AGC Local.' : '';
   };
   function reset(keepFirstIdea = false) {
+    library.close();
     clearHistory();
     chat.close();
     chat.clear();
     if (!keepFirstIdea || !firstIdea.value.trim()) mode = 'edit';
-    drafts.edit = drafts.mission = drafts.scenery = '';
+    drafts.edit = drafts.mission = drafts.scenery = drafts.talk = '';
     $('sceneryLibrary').open = $('landmarkTools').open = false;
     updateMode();
     input.value = keepFirstIdea && !containsKey(firstIdea.value) ? firstIdea.value : '';
@@ -369,6 +513,18 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     field.oninput();
     field.focus();
   };
+  const library = initLibrary({
+    open() { chat.close(); },
+    field: chat.field,
+    insert(text, preserveMode = false) {
+      if (proposal || pending) return;
+      if (!preserveMode && mode !== 'edit' && mode !== 'scenery') chooseMode('scenery');
+      const field = chat.field();
+      field.value = text;
+      field.oninput();
+      field.focus();
+    },
+  });
   $('trySmallHouse').onclick = () => {
     input.value = 'Add a small house';
     input.oninput();
@@ -381,17 +537,26 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
   $('previewBadge').onclick = () => {
     reveal();
     apply.parentElement.scrollIntoView({ block: smallScreen() ? 'center' : 'end' });
-    apply.focus({ preventScroll: true });
+    (needsSpot() ? pick : apply).focus({ preventScroll: true });
   };
   cancel.onclick = () => { discard(); refresh(); input.focus(); };
   // Only the explicitly labelled action can spend credits. Re-evaluate
   // eligibility at dispatch so stale UI cannot turn a local click into a paid one.
   preview.onclick = () => runPreview(preview.hasAttribute('data-cloud'));
   localPreview.onclick = () => runPreview(false);
+  async function loadModels(items, request) {
+    message('Loading 3D models…');
+    await prepareAssets(items, { signal: request.controller.signal });
+    if (pending !== request) return false;
+    if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+    return true;
+  }
   async function runPreview(allowCloud) {
     const text = input.value.trim();
     if (busy() || pending || proposal || !text || text.length > 400 || !read().walk?.spawn || $('promptPanel').hidden) return;
     if (containsKey(text)) return input.oninput();
+    const chosenId = choice && current(choice) ? choice.id : null;
+    clearChoices();
     const request = pending = { ...snapshot(), controller: new AbortController() };
     // The confirmation window manages its own separate approval and response timeouts.
     const timer = openAi.linked ? null : setTimeout(() => request.controller.abort(), 105000);
@@ -399,6 +564,54 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     refresh();
     try {
       const asking = openAi.linked ? 'Confirm this prompt in AGC Local…' : 'Asking OpenAI for a game edit…';
+      const role = mode !== 'mission' && propCommand(text);
+      if (role) {
+        const state = read();
+        const id = role.name ? resolveScenery(role.name, state.scenery, chosenId).id :
+          controls.selectionId || state.scenery.at(-1)?.id;
+        proposal = { ...snapshot(), ...previewPropAction(state, id, role.type) };
+        message(proposal.summary);
+        return;
+      }
+      const createRole = mode !== 'mission' && newObjectRole(text);
+      const edit = mode !== 'mission' && objectFollowup(text);
+      if (edit && (edit.reference || !(mode === 'talk' && $('includeContext').checked))) {
+        proposal = { ...snapshot(), ...changeObject(edit, read(), controls.selectionId, chosenId), followup: true };
+        message(proposal.summary);
+        return;
+      }
+      if (!createRole && (mode === 'talk' || mode === 'edit' && isQuestion(text))) {
+        if (!allowCloud || !openAi.active || openAi.limited) throw new Error('Connect OpenAI first, then choose Preview with OpenAI.');
+        const prompt = mode === 'talk' ? chat.request(text) : text;
+        if (prompt.length > 400 || containsKey(prompt))
+          throw new Error('Uncheck the previous exchange or shorten the message. The total limit is 400 characters.');
+        const intent = isQuestion(text) ? {} : chatIntent(text);
+        const relative = resolveAnchor(intent.relative, read(), chosenId);
+        message(openAi.linked ? asking : 'Asking OpenAI…');
+        const { plan } = await openAi.plan(prompt, request.controller.signal, 'chat');
+        if (pending !== request) return;
+        if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+        checkChatObjects(intent, plan);
+        const changes = conversationPreview(plan, read(), controls.selectionId, { lightingPreview, checkCapacity, describeScenery, relative });
+        if (!changes) {
+          chat.append(text, '', plan.reply);
+          drafts[mode] = '';
+          if (mode !== 'talk') {
+            mode = 'talk';
+            updateMode();
+          }
+          input.value = drafts.talk = '';
+          chat.resize(input);
+          message();
+          input.focus({ preventScroll: true });
+          return;
+        }
+        if (changes.additions?.some(o => o.kind === 'asset') && !await loadModels(changes.additions, request)) return;
+        proposal = { ...snapshot(), ...changes, answer: plan.reply, summary: plan.reply + ' · ' + changes.summary };
+        if (proposal.launch) describeLaunch();
+        else message(proposal.summary);
+        return;
+      }
       if (mode === 'mission') {
         const preset = localMission(text);
         if (!preset && !(allowCloud && openAi.active && !openAi.limited))
@@ -412,31 +625,52 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
         message(source + ' · ' + proposal.summary, proposal.replace);
         return;
       }
-      const objects = sceneryRequest(text, mode === 'scenery');
+      const objects = objectRequest(createRole?.design || text, mode === 'scenery');
+      if (createRole && !objects) throw new Error('Choose one scenery object for this action.');
       if (objects) {
         const state = read();
         checkCapacity(objects.plan ?? { groups: objects.expected }, state);
-        const useCloud = allowCloud && openAi.active && !openAi.limited;
+        const { launch } = objects;
+        const relative = resolveAnchor(objects.relative, state, chosenId);
+        if (createRole && (launch || objects.expected.length !== 1 || objects.expected[0].count !== 1))
+          throw new Error('Choose one new object for this action, then add the others separately.');
+        if (launch && state.definitions.length >= GAME_LIMITS.objects) throw new Error('A game supports up to 100 objects.');
+        const useCloud = objects.expected.length && allowCloud && openAi.active && !openAi.limited;
         if (!objects.plan && !useCloud)
           throw new Error('Custom objects need OpenAI. Choose a free preset in Objects or open AI setup.');
         // Avoid paying for a known placement that cannot fit on this map.
-        let plan = objects.plan;
-        if (!plan) preflightScenery(objects.expected, state);
-        let additions = plan && placeScenery(plan.groups, state);
+        let plan = useCloud && objects.localTower ? null : objects.plan;
+        if (!plan) preflightScenery(objects.expected, state, relative);
+        let additions = !objects.expected.length ? [] : plan && placeScenery(plan.groups, state, relative);
         let source = 'Local objects';
         if (useCloud) {
           message(openAi.linked ? asking : 'Designing your objects with OpenAI…');
-          const reply = await openAi.plan(text, request.controller.signal, 'scenery');
+          const reply = await openAi.plan(objects.design, request.controller.signal, 'scenery');
           if (pending !== request) return;
           if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
           const verified = verifySceneryIntent(objects, reply.plan);
           checkCapacity(verified, state);
-          if (JSON.stringify(verified) !== JSON.stringify(plan)) additions = placeScenery(verified.groups, state);
+          if (JSON.stringify(verified) !== JSON.stringify(plan)) additions = placeScenery(verified.groups, state, relative);
           plan = verified;
           source = reply.source;
         }
-        proposal = { ...snapshot(), additions, scenery: state.scenery.concat(additions) };
-        message(source + ' · ' + describeScenery(plan.groups));
+        if (additions.some(o => o.kind === 'asset') && !await loadModels(additions, request)) return;
+        const scenery = state.scenery.concat(additions);
+        const changes = additions.length ? { additions, scenery } : {};
+        const description = (objects.localTower ? 'Add a lighthouse.' : describeScenery(plan.groups, !!launch || !!createRole)) +
+          (relative ? ' Near ' + relative.label + '.' : '');
+        if (createRole) {
+          const behavior = previewPropAction({ ...state, scenery }, additions[0].id, createRole.type);
+          proposal = { ...snapshot(), ...changes, ...behavior, summary: description + ' ' + behavior.summary };
+          message(source + ' · ' + proposal.summary);
+        } else if (launch) {
+          changes.summary = additions.length ? source + ' · ' + description : '';
+          proposal = { ...snapshot(), ...withLaunch(changes, state, launch) };
+          describeLaunch();
+        } else {
+          proposal = { ...snapshot(), ...changes };
+          message(source + ' · ' + description);
+        }
         return;
       }
       const lighting = lightingPreview(text, read().presentation);
@@ -482,6 +716,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
       if (pending === request) {
         const timeout = openAi.active ? openAi.timeoutMessage() : 'Timed out. Try a shorter prompt.';
         message(request.controller.signal.aborted ? timeout : error.message, true);
+        if (error.choices && !request.controller.signal.aborted) clarify(error.choices);
       }
     } finally {
       clearTimeout(timer);
@@ -490,7 +725,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
         refresh();
         if (proposal && !$('inspector').hidden && !$('createTools').hidden) {
           // Keep keyboard submission in the text field. Holding Enter cannot apply an edit.
-          if (document.activeElement !== input) apply.focus({ preventScroll: true });
+          if (document.activeElement !== input) (needsSpot() ? pick : apply).focus({ preventScroll: true });
           // Keep Apply and Discard visible together, even below a long brief.
           apply.parentElement.scrollIntoView({ block: 'nearest' });
         } else if (!$('inspector').hidden && !$('createTools').hidden) status.scrollIntoView({ block: 'nearest' });
@@ -515,19 +750,30 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     const before = capture(next);
     proposal = null;
     commit(next);
+    if (next.selectedProp) controls.choose(next.selectedProp);
     past.push({ before, after: capture(next) });
     if (past.length > 20) past.shift();
     future.length = 0;
   }
   apply.onclick = () => {
-    if (!proposal || busy() || openingProject() || !current(proposal)) return refresh();
-    const added = !!proposal.scenery;
-    const question = input.value.trim(), summary = status.textContent;
+    if (!proposal || needsSpot() || busy() || openingProject() || !current(proposal)) return refresh();
+    const direct = proposal.direct;
+    const behavior = proposal.propAction;
+    const launched = !!proposal.pad;
+    const answer = proposal.answer;
+    const onlyObjects = proposal.scenery && !proposal.definitions && !proposal.presentation;
+    const added = !!proposal.scenery && !launched && !answer && !proposal.followup;
+    const question = direct ? '' : input.value.trim(), summary = status.textContent;
     record(proposal);
-    if (question && !containsKey(question)) chat.append(question, summary);
-    message(added ? 'Objects added.' : 'Changes applied. Try Game Test.');
+    if (question && !containsKey(question)) chat.append(question, summary, answer);
+    message(launched ? 'Changes applied. Step on the marker in Walk Test.' : behavior ? 'Object behavior updated.' : added ? 'Objects added.' : onlyObjects ? 'Objects updated.' : 'Changes applied. Try Game Test.');
+    if (direct) {
+      refresh();
+      $('propAction').focus({ preventScroll: true });
+      return;
+    }
     drafts[mode] = '';
-    mode = added ? 'scenery' : 'edit';
+    mode = answer || mode === 'talk' ? 'talk' : added ? 'scenery' : 'edit';
     updateMode();
     input.value = drafts[mode];
     chat.resize(input);
@@ -563,9 +809,19 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     $('sceneryManager').scrollIntoView({ block: 'nearest' });
   }
   function navigate(toPrompts) {
+    syncPicker();
     chat.close();
     if (toPrompts) requestAnimationFrame(() => chat.resize(chat.field()));
     controls.refresh(toPrompts && mode === 'scenery' && !proposal && !pending && !openingProject() && !$('promptPanel').hidden);
   }
-  return { refresh, reset, selectObject, controls, navigate };
+  // An opt-in local demo. No URL text or secrets are read into the composer.
+  function prepareOpenAiTest() {
+    chooseMode('talk');
+    input.value = 'Add a lighthouse and a palm tree';
+    input.oninput();
+    $('aiSingle').checked = true;
+    $('aiSettings').click();
+    $('aiKeyHelp').open = true;
+  }
+  return { refresh, reset, selectObject, controls, navigate, placePad, prepareOpenAiTest, get picking() { return picking(); } };
 }

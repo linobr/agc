@@ -1,5 +1,5 @@
-import { missionHelp, sceneryHelp, unsupported, validKey, validSceneryPlan } from './prompt-plan.mjs';
-import { canLink, inPopup, requestLocalPreview, confirmLocalPreview, sceneryUpdate } from './local-preview.js';
+import { missionHelp, sceneryHelp, unsupported, validKey, validSceneryPlan, validChatPlan, chatHelp } from './prompt-plan.mjs';
+import { canLink, inPopup, requestLocalPreview, confirmLocalPreview, sceneryUpdate, chatUpdate } from './local-preview.js';
 
 const $ = id => document.getElementById(id);
 const endpoint = import.meta.env.BASE_URL + 'api/openai';
@@ -16,7 +16,7 @@ function post(body, signal, keepalive = false) {
 }
 
 function submit(token, prompt, signal, mode) {
-  const option = mode === 'scenery' ? { scenery: true } : mode === true ? { mission: true } : {};
+  const option = mode === 'chat' ? { chat: true } : mode === 'scenery' ? { scenery: true } : mode === true ? { mission: true } : {};
   return post({ token, prompt, ...option }, signal);
 }
 
@@ -213,6 +213,8 @@ export function initOpenAiSettings(onChange) {
   $('aiDisconnect').onclick = disconnect;
   if (local) $('aiContext').textContent = 'AGC LOCAL · THIS DEVICE';
   $('aiKeyHelp').hidden = inPopup;
+  if ($('testOpenAiLink') && location.hash === '#test-openai')
+    $('testOpenAiLink').parentElement.textContent = 'Pine Island is ready. Expect a lighthouse and a palm tree. The one-request limit is selected for this test.';
   // Only release builds that ship the signed Mac archive advertise it.
   // No device probing or extra requests just to open settings.
   if (!local && import.meta.env.VITE_AGC_MAC_APP === '1') {
@@ -238,7 +240,7 @@ export function initOpenAiSettings(onChange) {
   else window.addEventListener('pagehide', disconnect);
 
   async function plan(prompt, signal, mode = false) {
-    if (![false, true, 'scenery'].includes(mode)) throw new Error(unsupported);
+    if (![false, true, 'scenery', 'chat'].includes(mode)) throw new Error(unsupported);
     if (linked) return requestLocalPreview(prompt, signal, mode);
     const id = token;
     if (!id || limited()) throw new Error('Reconnect in AI settings to send another request.');
@@ -264,6 +266,10 @@ export function initOpenAiSettings(onChange) {
       }
     }
     if (signal.aborted || token !== id) throw new Error('Preview cancelled.');
+    if (mode === 'chat') {
+      if (res.status === 400 || res.status === 404) throw new Error(chatUpdate);
+      if (res.status === 422 || (res.ok && !validChatPlan(data?.plan))) throw new Error(chatHelp);
+    }
     if (mode === 'scenery') {
       if (res.status === 400 || res.status === 404) throw new Error(sceneryUpdate);
       if (res.status === 422 || (res.ok && !validSceneryPlan(data?.plan))) throw new Error(sceneryHelp);
