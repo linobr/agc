@@ -38,7 +38,8 @@ test('a searchable library fills the composer and a German retry reuses the same
   await expect(page.locator('#libraryEmpty')).toBeVisible();
   for (const [query, name] of [['Leuchtturm', 'Lighthouse'], ['palme', 'Palm tree'], ['fire pit', 'Fire pit']]) {
     await page.fill('#librarySearch', query);
-    await expect(cards).toHaveCount(1);
+    // Several packs may contain the same model. Keep the original exact match first.
+    await expect(cards.first()).toBeVisible();
     await expect(cards.first()).toHaveText(name);
     await cards.first().click();
     await expect(cards.first()).toHaveAttribute('aria-pressed', 'true');
@@ -98,7 +99,8 @@ test('category choices and named follow-ups never silently pick the wrong model'
   await page.goto('./');
   await page.setInputFiles('#fileInput', floor());
   await page.fill('#gamePrompt', 'Add a tower');
-  await expect(page.locator('#modelSuggestions button')).toHaveCount(2);
+  await expect(page.locator('#modelSuggestions button')).toHaveCount(3);
+  await expect(page.locator('#modelSuggestions button').first()).toHaveText('Tower');
   await page.locator('#modelSuggestions button').filter({ hasText: 'Stone tower' }).click();
   await expect(page.locator('#gamePrompt')).toHaveValue('Add a stone tower');
   await send(page, 'Add a stone tower and a lighthouse');

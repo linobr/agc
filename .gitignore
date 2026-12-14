@@ -149,6 +149,8 @@ uploads/
 !public/examples/pine-island.glb
 # Reviewed, versioned catalog models only. User scans remain ignored.
 !/public/library/*-v[0-9]*.glb
+!/public/cozy/*-v[0-9]*.glb
+!/public/kenney/*-v[0-9]*.glb
 test-results/
 playwright-report/
 blob-report/

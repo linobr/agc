@@ -18,7 +18,7 @@ Turn a 3D scan into a playable collection game in your browser. Import a self-co
 
 **Try it without an account.** Open the [editor](https://linobr.github.io/agc/), choose **Try example** and enter “Create a game with a star, a coin, a treasure chest and a guard.” Press **Enter**, review the route, choose **Replace gameplay** and start **Game Test**.
 
-- **Build locally** with [24 library models](#add-scenery), 16 built-in designs, [jump pads](#try-a-jump-pad-for-free) and editable rules. These work without an API key.
+- **Build locally** with [826 library models](#add-scenery), 16 built-in designs, [jump pads](#try-a-jump-pad-for-free) and editable rules. These work without an API key.
 - **Ask for advice or combine edits** in [AI chat](#ask-a-question-or-combine-edits) with your own OpenAI API key. [Download AGC Local](https://linobr.github.io/agc/agc-local.zip) and follow the [one-request test](#connect-your-own-openai-key).
 - **Share a game** as a [playable ZIP](#share-a-playable-zip). Keep the original GLB with the project if you want to edit it later.
 
@@ -92,7 +92,7 @@ Press **Esc** and try “Make it bigger” in **Edit game**. This local edit tar
 
 ### Ask a question or combine edits
 
-Connect OpenAI using the [current AGC Local package](#connect-your-own-openai-key). Quit and replace older copies before using **+ → AI chat**. Ask “How could I make my game more challenging?” for advice without changing the scene. Or try “Make it night, add a guard and build a small observatory with a gold dome”. Select **Preview with OpenAI** to send a request. Even a question can use API credits.
+You can [add library models](#add-scenery) in **+ → AI chat** without a key. For advice and mixed requests, connect OpenAI using the [current AGC Local package](#connect-your-own-openai-key). Quit and replace older copies before connecting. Ask “How could I make my game more challenging?” for advice without changing the scene. Or try “Make it night, add a guard and build a small observatory with a gold dome”. Select **Preview with OpenAI** to send a request. Even a question can use API credits.
 
 AGC checks up to four supported actions plus scenery together before **Apply changes**. AI chat cannot run arbitrary code or replace an existing game. Use **Edit game** to review a replacement.
 
@@ -102,7 +102,11 @@ Answer a clarification with “u decide”, “you choose”, “the first one�
 
 ### Add scenery
 
-Open **+ → 3D library** and search in English or German. Select up to eight models and choose **Use in prompt**. If you already have a draft, **Add to prompt** keeps your text and **Replace draft** starts over.
+In **+ → AI chat**, leave **Search 3D libraries first** checked (the default). Try “Add a house, a river, trees and a bridge”. For requests that only add objects, choose **Preview library models** to search both bundled libraries locally. It works without an API key or credits, even offline in AGC Local.
+
+AGC lists missing models and previews the ones it can load and place. It skips missing items without substituting other designs. Review the preview and choose **Apply changes** to place the models. If nothing can be placed, the scene stays unchanged. To request a custom design from OpenAI, uncheck **Search 3D libraries first** before sending your prompt.
+
+To browse, open **+ → 3D library** and search in English or German. Select up to eight models and choose **Use in prompt**. If you already have a draft, **Add to prompt** keeps your text and **Replace draft** starts over.
 
 ![AGC’s 3D library with a lighthouse, a palm tree and a fire pit selected](docs/assets/agc-library.png)
 
@@ -117,13 +121,13 @@ For a free example, start with a fresh **Pine Island**. In **Edit game** or **Ob
 
 Use one reference object per placement request. When several objects match, choose one or use its number from **Scene objects**. If the area is crowded, try a smaller model or move another object first. The boat stays where it was placed if you later move the lighthouse.
 
-The library includes 24 [Grab3D CC0 models](https://grab3d.com/license/). The editor loads models from its own installation as needed. The project records versioned model IDs. **Export playable ZIP** embeds one copy of each used model. See the [source list](scripts/library-sources.json) and [import guide](docs/asset-import.md).
+The **826 CC0 models** include the [original 24 from Grab3D](scripts/library-sources.json), [53 from Grab3D’s Cozy kits](docs/cozy-sources.md) and [749 from 12 Kenney packs](docs/kenney-sources.md). The editor loads files from its own installation as needed. The project records versioned model IDs. **Export playable ZIP** embeds one copy of each used model. See the [import guide](docs/asset-import.md).
 
 Choose **Try example** and type “Add two trees and a bench” in the chat. Browse 16 free presets under **+ → Objects → All object presets**. If OpenAI is connected, choose **Preview locally** for a free preview. Check the placement and select **Apply changes**.
 
-Try “Add a house, a river, trees and a bridge” in **Edit game** for a free preview. You can also choose **Preview locally** in AI chat for a fully recognized design. If OpenAI proposes the wrong objects or size for such a request, AGC can discard that proposal and show a labelled local draft without a second request. Review the object list and sizes before applying.
+You can also preview supported scenery commands for free in **Edit game**. If OpenAI proposes the wrong objects or size for such a request, AGC can discard that proposal and show a labelled local draft without a second request. Review the object list and sizes before applying.
 
-The short river and wooden bridge are separate decorations on supported ground. Placement does not guarantee that the bridge spans the water. They add no walking surface, current, swimming or terrain changes. Select **Bridge** or **River** in the scene to move it. “Make the bridge red” edits a placed bridge. “Near the bridge” refers to a detected landmark. Use a numbered reference such as “near Bridge 6” for a particular placed object.
+The river and bridge are separate decorations on supported ground. Placement does not guarantee that the bridge spans the water. They add no walking surface, current, swimming or terrain changes. Select either model in the scene to move it. “Make the bridge red” edits a placed bridge. “Near the bridge” refers to a detected landmark. Use a numbered reference such as “near Bridge 6” for a particular placed object.
 
 For a custom design, choose **+ → Objects → Windmill · AI** or type “Build a small lighthouse with a red roof”. Choose **Preview with OpenAI** to request a design made from simple 3D shapes. This can use API credits even if you discard the result. If prompted to update, quit AGC Local, download the current package and start that copy.
 
@@ -279,12 +283,12 @@ AGC’s built-in **Commands** mode understands short English and German requests
 3. Review “Add a lighthouse and a palm tree” in **AI chat**. Click **Preview with OpenAI** to send it. This can use API credits. A successful reply confirms the connection.
 4. Look for both models in the preview. Choose **Apply changes** or **Discard**. Use **OpenAI → Disconnect** to end the session.
 
-In **Edit game** or **Objects**, the same two library models can be previewed locally for free. The guided test uses **AI chat** specifically to exercise the API.
+In **Edit game** or **Objects**, the same two library models can be previewed locally for free. The guided test opens **AI chat** with **Search 3D libraries first** unchecked so you can test the API.
 
 #### Keep a scene open in the hosted editor
 
 1. Start the latest [AGC Local](https://linobr.github.io/agc/agc-local.zip). If it shows `http://127.0.0.1:41683/agc/`, choose **AI setup → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). If the port differs or your browser blocks pop-ups, use AGC Local directly.
-2. Choose **+ → AI chat**, enter a prompt and click **Preview with OpenAI**. In the local window, check the address and prompt. Enter or import your key there.
+2. Choose **+ → AI chat** and type your request. For a custom design, uncheck **Search 3D libraries first**. Click **Preview with OpenAI**. In the local window, check the address and prompt. Enter or import your key there.
 3. For a conversation, check **Keep key for this tab** in the local window and leave it open. Without this choice the key expires after one request.
 4. In AI chat, optionally check **Send the next 5 chats from the editor** before confirming locally. Enable this only for a tab you trust. After this first confirmation, click **Preview with OpenAI** in the editor for each additional chat request. These clicks may spend credits without another local prompt. Failed attempts count too. After five requests, confirm locally again. Other modes always require local confirmation.
 5. Choose **Disconnect** to end the session. Closing the local window, reloading the editor or 30 minutes without a request also ends reuse. The hosted editor receives the validated reply and proposal. The key and session token stay off the website.
@@ -330,7 +334,7 @@ These screenshots show an earlier prototype. The original scan is private. A [Ge
 | Walk Test | Check connected regions, slopes, step heights, ground contact and spawn |
 | Starter game | Generate a round trip with 1–5 gems and a return goal |
 | AI Prompt | Preview game edits, ask questions in optional AI chat and undo or redo changes |
-| 3D library | Search 24 models, place them near other objects and give them a gameplay role |
+| 3D library | Search 826 models, place them near other objects and give them a gameplay role |
 | Jump pads | Mark a point on the scan or use a placed model to launch the player upward |
 | Enemies | Add up to eight guards, patrolling enemies or chasers and adjust each one |
 | Game Test | Check win conditions for up to 100 gameplay objects and up to eight rules per object |
@@ -392,13 +396,15 @@ See [package.json](package.json) for dependencies and scripts. From the reposito
 ```sh
 npx playwright install chromium
 node scripts/import-library.mjs --check
+node scripts/import-cozy.mjs --check
+node scripts/import-kenney.mjs --check
 npm test -- --workers=1
 npm run build
 node scripts/verify-portable.js
 npm run preview
 ```
 
-The preview normally runs at [127.0.0.1:4173/agc/](http://127.0.0.1:4173/agc/). The library check verifies model hashes, catalog entries and thumbnails offline. The portable check uses a simulated provider and unpacks the editor from `dist/agc-local.zip`. The [Pages workflow](.github/workflows/pages.yml) builds and tests the app and publishes `dist/` from `main`.
+The preview normally runs at [127.0.0.1:4173/agc/](http://127.0.0.1:4173/agc/). The library checks verify model hashes, catalog entries and the original thumbnails offline. The portable check uses a simulated provider and unpacks the editor from `dist/agc-local.zip`. The [Pages workflow](.github/workflows/pages.yml) builds and tests the app and publishes `dist/` from `main`.
 
 <details>
 <summary>Source map and additional verification</summary>
@@ -474,4 +480,4 @@ Animated or instanced meshes, thin floors, incorrect scale and dense vegetation 
 - [Development log](AGC_PROGRESS.md) records earlier work and checks.
 - [Geometry sample](docs/assets/geometry-sample.json) contains the measurements used in the diagrams.
 
-Keep private source scans, credentials and local verification files outside the repository. AGC code uses the [ISC license](LICENSE). The [bundled library models](scripts/library-sources.json) are CC0. Dependencies retain their respective licenses.
+Keep private source scans, credentials and local verification files outside the repository. AGC code uses the [ISC license](LICENSE). The bundled models from [Grab3D](https://grab3d.com/license/) and [Kenney](docs/kenney-sources.md) are CC0. Dependencies retain their respective licenses.

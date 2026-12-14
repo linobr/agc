@@ -1,7 +1,9 @@
 import { customName, resolveScenery } from './scenery-reference.js';
 import { propCommand, previewPropAction, syncPropActions } from './prop-actions.js';
 import { chatIntent, checkChatObjects, newObjectRole, placeRequested, resolveAnchor } from './prompt-objects.js';
-import { assetById } from './asset-catalog.mjs';
+import { assetById, LIBRARY } from './asset-catalog.mjs';
+import { queryLibrary } from './library-query.js';
+import { libraryPreview } from './library-preview.js';
 import { prepareAssets } from './asset-loader.js';
 import { initLibrary } from './library-ui.js';
 import { objectFollowup, changeObject, withLaunch, conversationPreview } from './conversation.js';
@@ -114,7 +116,8 @@ function describeScenery(groups, combined = false) {
   const labels = groups.map(({ count, kind, assetId, scale, parts }) => {
     if (kind === 'asset') {
       const entry = assetById(assetId);
-      return count + ' ' + (count === 1 ? entry.name.toLowerCase() : entry.plural) +
+      return count + (entry.name.toLowerCase() === entry.plural ? ' × ' : ' ') +
+        (count === 1 ? entry.name.toLowerCase() : entry.plural) +
         (scale === 1 ? '' : ' (' + scale + '×)');
     }
     const name = kind === 'custom' ? customName(parts).toLowerCase() : kind;
@@ -285,7 +288,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     firstIdea.placeholder = mode === 'edit' ? 'Describe your game…' : input.placeholder;
     const cloud = openAi.active && !openAi.limited;
     const notice = 'Only “Preview with OpenAI” can use API credits. Your scan stays here.';
-    if (mode === 'talk') help.textContent = 'Free-form chat · ' + notice;
+    if (mode === 'talk') help.textContent = notice;
     else if (decorating) help.textContent = cloud ? 'Objects are decorative. ' + notice :
       'Choose a model with +. Set In game to make it a jump pad, checkpoint or goal.';
     else if (designing) help.textContent = cloud ? notice : 'Try a free mission or use AI setup to design your own.';
@@ -376,6 +379,45 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     proposal = null;
     message(text);
   }
+  const libraryFirst = $('libraryFirst');
+  libraryFirst.onchange = () => { message(); refresh(); input.focus(); };
+  // Use exactly the same routing for the visible send button and dispatch.
+  // A failed search must never turn a local click into a paid request.
+  function findModels(text) {
+    if (!text || mode === 'mission' || containsKey(text)) return;
+    const selected = library.selection(text);
+    if (selected) return selected;
+    if ((mode === 'talk' && !libraryFirst.checked) || isQuestion(text)) return;
+    if (mode === 'talk' && $('includeContext').checked) {
+      const context = chat.designContext(text);
+      if (!context?.decided || context.details.length) return;
+      text = context.brief;
+    }
+    let result;
+    try {
+      result = queryLibrary(text, LIBRARY);
+      if (!result && mode === 'talk') {
+        // A short list or a model title also works without a leading verb.
+        const bare = queryLibrary(text, LIBRARY, { bare: true });
+        if (bare?.groups.length || bare && /^(?:an?|ein(?:e[nmrs]?)?|\d+) /i.test(text)) result = bare;
+      }
+    } catch (error) {
+      if (mode === 'talk') throw error;
+      return;
+    }
+    if (!result) return;
+    // AI chat searches every addition. The command modes retain dedicated
+    // built-in commands. Use the catalog for other lists, before generation.
+    if (mode !== 'talk') {
+      if (!result.groups.length) return;
+      if (!result.missing.length) {
+        let existing;
+        try { existing = objectRequest(text); } catch { /* the full list is already parsed */ }
+        if (existing?.plan && !existing.plan.groups.some(g => g.kind === 'custom')) return;
+      }
+    }
+    return result;
+  }
   function currentChatIntent(text) {
     if (isQuestion(text)) return {};
     const context = mode === 'talk' && chat.designContext(text);
@@ -435,7 +477,14 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     const contextual = mode === 'talk' && $('includeContext').checked;
     let cloud = false, custom = false, localLaunch = false, target = mode;
     let unknown = false;
-    if (talking && !role && !createRole && (!followup || contextual && !followup.reference) && ready && !preview.hidden) {
+    let searching = false;
+    if (ready && !role && !createRole && !followup && !preview.hidden) {
+      try { searching = !!findModels(text); }
+      catch { searching = mode === 'talk' && libraryFirst.checked; }
+    }
+    if (searching) {
+      target = talking ? 'talk' : 'scenery';
+    } else if (talking && !role && !createRole && (!followup || contextual && !followup.reference) && ready && !preview.hidden) {
       cloud = openAi.active && !openAi.limited;
       custom = !localChatDesign(text);
     } else if (ready && !role && !followup && text && !preview.hidden && !containsKey(text)) {
@@ -458,21 +507,26 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     }
     updateLabel(preview.hidden ? targetMode() : target);
     const review = !!(proposal || pending);
-    library.suggest(!review && ready && !designing && !talking && (custom || unknown) ? text : '');
+    library.suggest(!review && ready && !designing && !talking && (custom || unknown || searching) ? text : '');
     $('promptPanel').classList.toggle('editing-object', mode === 'scenery' && !text && !!read().scenery.length && !review);
     $('promptPanel').classList.toggle('reviewing', review);
     $('connectForObjects').hidden = !custom || cloud || review;
     $('tryChat').hidden = !choices.hidden || review || designing || talking || !ready || !text ||
       !(unknown || status.classList.contains('warning'));
+    $('libraryOption').hidden = review || mode !== 'talk';
+    $('libraryOption').title = 'Search ' + LIBRARY.length + ' local models from Grab3D and Kenney. Uncheck for custom designs.';
+    if (mode === 'talk') help.textContent = searching ? 'Grab3D + Kenney · Free local search.' :
+      'Only “Preview with OpenAI” can use API credits. Your scan stays here.';
     $('contextOption').hidden = mode !== 'talk' || !chat.hasPrevious || review;
     $('connectForObjects').textContent = talking ? (openAi.limited ? 'Reconnect OpenAI to chat' : 'Set up OpenAI to chat') : openAi.limited ? 'Reconnect for a custom object' : 'Set up OpenAI for a custom object';
     controls.refresh(!$('inspector').hidden && mode === 'scenery' && !review && !blocked && !$('createTools').hidden && !$('promptPanel').hidden);
     $('starSwitch').hidden = !canUseStarSwitch(read().definitions);
     updatePlaces(read().walk?.landmarks);
     preview.toggleAttribute('data-cloud', cloud);
+    preview.toggleAttribute('data-library', searching);
     preview.toggleAttribute('data-local-launch', localLaunch);
-    preview.textContent = cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
-    if (!preview.disabled) preview.title = cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
+    preview.textContent = searching ? 'Preview library models' : cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
+    if (!preview.disabled) preview.title = searching ? 'Search 3D libraries locally (Enter)' : cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
     if (cloud && overContextLimit) {
       preview.disabled = true;
       preview.title = $('contextNotice').textContent;
@@ -517,7 +571,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     $('ideaWarning').textContent = invalid ? 'Enter API keys only in AI settings in AGC Local.' : '';
   };
   function reset(keepFirstIdea = false) {
-    library.close();
+    library.close(keepFirstIdea);
     clearHistory();
     chat.close();
     chat.clear();
@@ -555,7 +609,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     field: chat.field,
     insert(text, preserveMode = false) {
       if (proposal || pending) return;
-      if (!preserveMode && mode !== 'edit' && mode !== 'scenery') chooseMode('scenery');
+      if (!preserveMode && mode === 'mission') chooseMode('scenery');
       const field = chat.field();
       field.value = text;
       field.oninput();
@@ -615,6 +669,18 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
       const edit = mode !== 'mission' && objectFollowup(text);
       if (edit && (edit.reference || !(mode === 'talk' && $('includeContext').checked))) {
         proposal = { ...snapshot(), ...changeObject(edit, read(), controls.selectionId, chosenId), followup: true };
+        message(proposal.summary);
+        return;
+      }
+      const models = !createRole && !edit && findModels(text);
+      if (models) {
+        const state = read();
+        checkCapacity(models, state);
+        message('Checking the 3D libraries…');
+        const changes = await libraryPreview(models, state, request.controller.signal, describeScenery);
+        if (pending !== request) return;
+        if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+        proposal = { ...snapshot(), ...changes };
         message(proposal.summary);
         return;
       }
@@ -825,9 +891,10 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
     const onlyObjects = proposal.scenery && !proposal.definitions && !proposal.presentation;
     const added = mode !== 'talk' && !!proposal.scenery && !launched && !answer && !proposal.followup;
     const question = direct ? '' : input.value.trim(), summary = status.textContent;
+    const result = proposal.libraryResult;
     record(proposal);
-    if (question && !containsKey(question)) chat.append(question, summary, answer);
-    message(launched ? 'Changes applied. Step on the marker in Walk Test.' : behavior ? 'Object behavior updated.' : added ? 'Objects added.' : onlyObjects ? 'Objects updated.' : 'Changes applied. Try Game Test.');
+    if (question && !containsKey(question)) chat.append(question, result || summary, answer);
+    message(result ? '' : launched ? 'Changes applied. Step on the marker in Walk Test.' : behavior ? 'Object behavior updated.' : added ? 'Objects added.' : onlyObjects ? 'Objects updated.' : 'Changes applied. Try Game Test.');
     if (direct) {
       refresh();
       $('propAction').focus({ preventScroll: true });
@@ -878,6 +945,7 @@ export function initPromptEditor({ openExample, read, write, busy, display, reve
   }
   // An opt-in local demo. No URL text or secrets are read into the composer.
   function prepareOpenAiTest() {
+    libraryFirst.checked = false; // The guided API test explicitly exercises the provider.
     chooseMode('talk');
     input.value = 'Add a lighthouse and a palm tree';
     input.oninput();

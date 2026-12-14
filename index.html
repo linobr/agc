@@ -355,6 +355,7 @@
                 <div class="chat-options">
                   <div id="modelSuggestions" hidden></div>
                   <button id="tryChat" class="quiet-button" hidden>Try free-form chat with OpenAI</button>
+                  <label id="libraryOption" hidden><input type="checkbox" id="libraryFirst" checked /> Search 3D libraries first</label>
                   <div id="contextOption" hidden>
                     <label><input type="checkbox" id="includeContext" /> Include previous exchange</label>
                     <p id="contextPreview" hidden></p>
@@ -682,10 +683,15 @@
           <p id="libraryHint">Choose up to eight models. You can edit the prompt before previewing.</p>
           <input type="search" id="librarySearch" placeholder="Search in English or German" aria-label="Search 3D models" autocomplete="off" autofocus />
         </header>
+        <div id="modelPages">
+          <span id="libraryCount" role="status"></span>
+          <button id="libraryBack" aria-label="Previous models">←</button>
+          <button id="libraryNext" aria-label="More models">→</button>
+        </div>
         <div id="modelCards" role="group" aria-label="Available models"></div>
         <p id="libraryEmpty" role="status" hidden>No matching models. Try a shorter name or describe a custom design in the chat.</p>
         <footer>
-          <span id="libraryCredit">Grab3D · CC0</span>
+          <span id="libraryCredit">Grab3D + Kenney · CC0</span>
           <span id="libraryNote" role="status" hidden></span>
           <button id="replaceModels" class="quiet-button" hidden>Replace draft</button>
           <button id="insertModels" class="primary-button" disabled>Use in prompt</button>

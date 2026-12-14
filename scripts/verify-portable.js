@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { readPlayableData } from '../src/playable-export.js';
 import { MAX_PROJECT_BYTES } from '../src/project.js';
-import { ASSETS } from '../src/asset-catalog.mjs';
+import { LIBRARY } from '../src/asset-catalog.mjs';
 
 const root = await mkdtemp(join(tmpdir(), 'AGC Local '));
 const archive = fileURLToPath(new URL('../dist/agc-local.zip', import.meta.url));
@@ -23,8 +23,8 @@ try {
   await access(join(root, 'Start AGC.command'), constants.X_OK);
   await access(join(root, 'Start AGC.cmd'));
   const catalog = await import(pathToFileURL(join(root, 'src', 'asset-catalog.mjs')).href);
-  assert(ASSETS.length, 'Expected a local model library');
-  assert.deepEqual(catalog.ASSETS, ASSETS, 'The packaged catalog is out of date');
+  assert(LIBRARY.length, 'Expected a local model library');
+  assert.deepEqual(catalog.LIBRARY, LIBRARY, 'The packaged catalog is out of date');
   server = spawn(process.execPath, ['--import', mock.href, 'agc.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
   const lines = createInterface({ input: server.stdout });
   const [line] = await once(lines, 'line', { signal: AbortSignal.timeout(10000) });
@@ -35,7 +35,7 @@ try {
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
   });
   const page = await browser.newPage();
-  for (const { file, thumb, bytes, sha256 } of ASSETS) {
+  for (const { file, thumb, bytes, sha256 } of LIBRARY) {
     const model = await page.request.get(url + file, { maxRedirects: 0 });
     assert.equal(model.status(), 200, file);
     assert.equal(model.headers()['content-type'], 'model/gltf-binary');

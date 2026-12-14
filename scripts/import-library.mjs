@@ -171,7 +171,13 @@ export const ASSETS = entries.map(entry => ({
   file: \`library/\${entry.id}.glb\`,
   thumb: \`library/\${entry.id}.png\`,
 }));
-const catalog = new Map(ASSETS.map(entry => [entry.id, entry]));
+// Keep the provider schema small. Search and validation use all installed packs.
+import { COZY } from './cozy-catalog.mjs';
+import { KENNEY } from './kenney-catalog.mjs';
+const packs = [...COZY, ...KENNEY].map(entry => ({ ...entry, thumb: 'previews/' + entry.id + '.webp' }));
+export const LIBRARY = Object.freeze([...ASSETS, ...packs]);
+const catalog = new Map(LIBRARY.map(entry => [entry.id, entry]));
+if (catalog.size !== LIBRARY.length) throw new Error('Duplicate library model ID.');
 export function assetById(id) {
   return catalog.get(id);
 }

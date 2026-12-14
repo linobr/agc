@@ -40,6 +40,7 @@ async function openChat(page, plans, withGame = false) {
   }
   await page.click('#promptPlus');
   await page.locator('#promptMenu #talkMode').click();
+  await page.uncheck('#libraryFirst'); // Exercise the explicit AI design path.
   await expect(page.locator('#talkMode')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#chatMode')).toHaveText(/chat/i);
   await page.locator('#gamePrompt').focus();

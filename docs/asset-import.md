@@ -1,18 +1,35 @@
 # Import and verify library models
 
-Use Node.js 22 or newer with the project's locked dependencies and Playwright Chromium installed. Run the commands from the repository root. Both import and verification work offline.
+The [combined catalog](../src/asset-catalog.mjs) contains **826 CC0 models**. The editor searches two bundled libraries locally and loads matching GLBs from the same AGC installation.
 
-The current library has 24 static models. Their GLBs total 14.62 MiB. Each model was selected from the [Grab3D catalog](https://grab3d.com/developers/) with a procedural origin and a [CC0 license](https://grab3d.com/license/). The [source manifest](../scripts/library-sources.json) records each model page, exact GLB URL, license and digest. The chosen variants have at most 15,000 triangles per model and textures up to 1024 pixels per side.
+| Collection | Models | Source and import instructions |
+| --- | ---: | --- |
+| Original Grab3D selection | 24 | [Source manifest](../scripts/library-sources.json) and the steps below |
+| Grab3D Cozy | 53 | [Three Cozy kits](cozy-sources.md) |
+| Kenney | 749 | [Twelve packs and pinned GLB distribution](kenney-sources.md) |
 
-## Check the shipped library
+The editor shows the original 24 provider thumbnails and 802 local renders of the imported GLBs. Run `node scripts/render-library.mjs` to rebuild the WebP previews after importing new models.
+
+## Check all shipped models
+
+Use Node.js 22 or newer with the project's locked dependencies and Playwright Chromium installed. From the repository root run the offline checks.
 
 ```sh
 node scripts/import-library.mjs --check
+node scripts/import-cozy.mjs --check
+node scripts/import-kenney.mjs --check
+node scripts/render-library.mjs --check
 ```
 
-This is also the default when no flags are supplied. The check reads `scripts/library-sources.json` and `public/library/*.glb`, verifies each SHA-256 digest, and loads each GLB with the editor's local resource restrictions. It compares the generated catalog and 480 × 390 PNG previews byte for byte with the checkout. If previews differ after a Chromium upgrade, stage a fresh render and review the images before replacing anything.
+Each check verifies its own files against the pinned catalog and measures geometry with the editor's local GLB checks. See the linked guides for the Cozy and Kenney import procedures.
 
-## Stage a change
+## Original Grab3D selection
+
+The original selection has 24 static models. Their GLBs total 14.62 MiB. Each model was selected from the [Grab3D catalog](https://grab3d.com/developers/) with a procedural origin and a [CC0 license](https://grab3d.com/license/). The [source manifest](../scripts/library-sources.json) records each model page, exact GLB URL, license and digest. The chosen variants have at most 15,000 triangles per model and textures up to 1024 pixels per side.
+
+Running `node scripts/import-library.mjs` without flags also checks this selection. It reads `scripts/library-sources.json` and `public/library/*.glb`, verifies each SHA-256 digest, and loads each GLB with the editor's local resource restrictions. It compares the generated catalog and 480 × 390 PNG previews byte for byte with the checkout. If previews differ after a Chromium upgrade, stage a fresh render and review the images before replacing anything.
+
+### Stage a change to the original selection
 
 1. Review the model page and license. Record the exact Grab3D page, download URL, `CC0-1.0` license and SHA-256 digest in `scripts/library-sources.json`. The importer checks the local file against this record. License review happens at selection time.
 2. Give each distinct model file a versioned ID such as `palm-tree-v1`. Keep published IDs, file contents and default dimensions stable so saved projects can reopen. For changes to bytes or scale, use a new version.
@@ -31,7 +48,7 @@ diff -qr public/library "$work/stage/public/library"
 
 The staging directory mirrors the project layout. Files with matching names there are overwritten. Review the proposed catalog, thumbnails and GLBs, then copy the approved changes into `src/asset-catalog.mjs` and `public/library`. Run `--check` again and test placement, save, reopen and playable export in AGC.
 
-## How AGC measures each model
+### Measuring the original models
 
 AGC preserves the authored transforms and scales the model uniformly to fit within 2 m across each horizontal axis and 3 m vertically. Smaller models keep their original size. An optional `maxSpan` in the source manifest lowers the horizontal limit for wide models. It must be a positive number of metres up to 2. The cottage and shipwreck use 1.75 m, the dome tent uses 1.55 m and the flying saucer uses 1.85 m. Each fits individually on Pine Island with its original player start, collectible and goal. The editor still applies the requested relative scale after normalization.
 

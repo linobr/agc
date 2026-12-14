@@ -258,7 +258,10 @@ base remains independent. No extra field or new file version is required.
 }
 ```
 
-`assetId` must match a versioned entry in the [catalog](src/asset-catalog.mjs).
+`assetId` must match a versioned entry in the [combined catalog](src/asset-catalog.mjs).
+The same v11 record works for the [original Grab3D selection](docs/asset-import.md),
+[Grab3D Cozy](docs/cozy-sources.md) and [Kenney](docs/kenney-sources.md).
+Only applied placements are saved. Search terms and missing models are excluded.
 Every placement has its own unique `id`. Multiple placements can share an
 `assetId`. The color is an optional tint and scale is relative to the normalized
 model. The `parts` array must be empty. Paths, URLs, scripts and model bytes

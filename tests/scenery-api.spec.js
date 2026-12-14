@@ -124,7 +124,7 @@ async function setup({ context, request, baseURL }, replies) {
       return route.fulfill(await replies.shift());
     }
     if (url.pathname.endsWith('/local-preview.css')) return route.fulfill({ contentType: 'text/javascript', body: '' });
-    if (!/^\/agc\/src\/(openai-settings\.js|local-preview\.js|prompt-plan\.mjs|asset-catalog\.mjs)$/.test(url.pathname)) return route.abort();
+    if (!/^\/agc\/src\/(openai-settings\.js|local-preview\.js|prompt-plan\.mjs|(?:asset|cozy|kenney)-catalog\.mjs)$/.test(url.pathname)) return route.abort();
     const response = await request.get(new URL(url.pathname, baseURL).href, { maxRedirects: 0 });
     return route.fulfill({ response });
   });

@@ -296,3 +296,7 @@ export function verifySceneryIntent(request, plan) {
   if (index !== request.expected.length) throw new Error(error);
   return plan;
 }
+
+// Keep the library and the design parser consistent on modifiers and commands.
+export { quantities, sizes, colorOf, countHelp, placement, add, additional,
+  gameplay, invalid, editing, action, nonDesign, unsupportedNumber };

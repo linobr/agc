@@ -80,7 +80,7 @@ export function checkChatObjects({ request, launch, relative }, plan) {
 // Plain rivers and bridges have portable designs. Use them in chat only
 // after checking the provider's plan against the original request.
 export function placeRequested(groups, state, relative, request) {
-  if (!request?.localRiver && !request?.localBridge) return { groups, additions: placeScenery(groups, state, relative) };
+  if (!request?.library && !request?.localRiver && !request?.localBridge) return { groups, additions: placeScenery(groups, state, relative) };
   if (groups !== request.plan.groups) verifySceneryIntent(request, { groups });
   const local = request.plan.groups;
   try {

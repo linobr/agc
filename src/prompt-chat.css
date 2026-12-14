@@ -164,15 +164,15 @@
 .composer-tools .chat-send:enabled:hover { background: #c6f5dd; color: #152d22; }
 .composer-tools .chat-send:disabled { opacity: .45; cursor: default; }
 #sendIdea { margin-left: auto; }
-#previewPrompt:not([data-cloud]) {
+#previewPrompt:not([data-cloud], [data-library]) {
   font-size: 0;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%2324262a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20V4m-7 7 7-7 7 7'/%3E%3C/svg%3E");
   background-position: center;
   background-repeat: no-repeat;
   background-size: 20px;
 }
-#previewPrompt[data-cloud] { width: auto; padding: 0 12px; font-weight: 650; }
-#composer:has([data-cloud]) #chatMode,
+#previewPrompt:is([data-cloud], [data-library]) { width: auto; padding: 0 12px; font-weight: 650; }
+#composer:has([data-cloud], [data-library]) #chatMode,
 #promptPanel:has(#connectForObjects:not([hidden])) #previewPrompt { display: none; }
 .chat-options { text-align: center; }
 #localPreview, #promptImport {
@@ -330,3 +330,12 @@
 #sceneryManager .prop-function select { flex: 1; margin: 0; width: auto; font-weight: normal; }
 #modelLibrary:has(#replaceModels:not([hidden])) #libraryCredit { display: none; }
 #modelLibrary:has(#replaceModels:not([hidden])) footer { justify-content: flex-end; }
+
+#libraryOption {
+  display: inline-flex; align-items: center; gap: 6px; margin: 7px auto 0;
+  font-size: 12px; color: #15553e; cursor: pointer;
+}
+#libraryOption input { accent-color: var(--green); }
+#modelPages { display: flex; align-items: center; gap: 6px; margin: 0 22px 8px; }
+#libraryCount { font-size: 12px; color: var(--muted); margin-right: auto; }
+#modelPages button { min-width: 36px; min-height: 30px; border-radius: 9px; }

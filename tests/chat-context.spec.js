@@ -31,6 +31,7 @@ async function open(page, plans) {
   await expect(page.locator('#playState')).toHaveText('Walk ready');
   await page.click('#promptPlus');
   await page.click('#talkMode');
+  await page.uncheck('#libraryFirst'); // Exercise the explicit AI design path.
   return prompts;
 }
 

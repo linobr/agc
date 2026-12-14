@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { ASSETS } from '../src/asset-catalog.mjs';
+import { LIBRARY } from '../src/asset-catalog.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url));
 const instructions = `AGC local editor
@@ -28,7 +28,11 @@ Type in the AI Prompt chat on the right. Use + to pick an editable preset.
 Press Enter for a local preview or Shift+Enter for a new line. Review each
 change before applying or discarding it. You can collapse the chat and
 reopen it with AI Prompt. Recent messages stay in memory for this scene.
-Choose + then AI chat to ask questions or combine changes. Preview with
+Choose + then AI chat. Search 3D libraries first matches simple object
+lists against local Kenney and Grab3D models. Check the names and any
+missing items, then choose Apply changes. Browse all packs in + > 3D
+library. Uncheck the search option to request a custom design.
+You can also ask questions or combine changes. Preview with
 OpenAI can use API credits. For replies such as "you decide" after a question,
 Include previous exchange is checked automatically. Review what will be sent
 or uncheck it to send just the current message. A new command starts fresh.
@@ -150,7 +154,7 @@ export function portableEditor() {
       const assets = [
         'index.html', 'examples/pine-island.agc', 'examples/pine-island.glb',
         'assets/agc-playable-template.html', 'play/example/index.html',
-        ...new Set(ASSETS.flatMap(({ file, thumb }) => [file, thumb])),
+        ...new Set(LIBRARY.flatMap(({ file, thumb }) => [file, thumb])),
         ...Object.keys(bundle).filter(name => /^assets\/(?:index|scan-analysis\.worker)-[\w-]+\.(?:js|css)$/.test(name)).sort(),
       ];
       const server = read('scripts/portable-server.mjs').toString()
@@ -160,7 +164,7 @@ export function portableEditor() {
         ['Start AGC.command', Buffer.from(macStarter), true],
         ['Start AGC.cmd', Buffer.from(windowsStarter)],
         ...['LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs',
-          'src/asset-catalog.mjs'].map(name => [name, read(name)]),
+          'src/asset-catalog.mjs', 'src/cozy-catalog.mjs', 'src/kenney-catalog.mjs'].map(name => [name, read(name)]),
         ...assets.map(name => ['agc/' + name, readFileSync(join(dir, name))]),
       ];
       writeFileSync(join(dir, 'agc-local.zip'), zip(entries));

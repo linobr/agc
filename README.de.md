@@ -31,7 +31,7 @@
 <table>
   <tr>
     <td width="33%" valign="top"><strong>01 · Original erhalten</strong><br /><br />Bereinige, beschneide oder vereinfache deinen Scan. Die ursprüngliche GLB-Datei bleibt unverändert.</td>
-    <td width="33%" valign="top"><strong>02 · Szene gestalten</strong><br /><br />Wähle aus 24 Modellen oder beschreibe deine Idee im Chat. Prüfe jede Änderung vor dem Übernehmen.</td>
+    <td width="33%" valign="top"><strong>02 · Szene gestalten</strong><br /><br />Wähle aus 826 Modellen oder beschreibe deine Idee im Chat. Prüfe jede Änderung vor dem Übernehmen.</td>
     <td width="33%" valign="top"><strong>03 · Spiel testen</strong><br /><br />Lege ein Ziel fest, setze Sprungfelder und exportiere das fertige Spiel als ZIP für den Offlinebetrieb.</td>
   </tr>
 </table>
@@ -65,7 +65,7 @@ Diese beiden Aufnahmen stammen aus einer früheren Version. Die private GLB-Quel
 | **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
 | **Create starter game** | Eine Route mit Kurven und 1–5 Kristallen prüfen, ein Rückkehrziel setzen und direkt spielen. |
 | **AI Prompt** | Lokale Befehle ausprobieren oder mit OpenAI Fragen stellen und mehrere Änderungen kombinieren. Vorschläge vor der Übernahme prüfen, verwerfen oder später rückgängig machen. |
-| **3D library** | 24 Modelle durchsuchen, in der Szene platzieren und als Sprungfeld, Kontrollpunkt oder Ziel nutzen. |
+| **3D library** | 826 Modelle durchsuchen, in der Szene platzieren und als Sprungfeld, Kontrollpunkt oder Ziel nutzen. |
 | **Sprungfelder** | Eine begehbare Stelle im Scan anklicken oder AGC einen freien Platz suchen lassen. |
 | **Gegner** | Bis zu acht Gegner einzeln einstellen. Sie können Wache halten, patrouillieren oder die Spielfigur verfolgen. |
 | **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
@@ -167,7 +167,7 @@ Drücke **Esc** und probiere unter **Edit game** den Befehl «Mach ihn grösser�
 
 ### Fragen stellen und Änderungen kombinieren
 
-Verbinde OpenAI über die [aktuelle Version von AGC Local](#openai-mit-eigenem-schlüssel-optional). Beende und ersetze ältere Versionen, bevor du **+ → AI chat** öffnest. Auf «Wie mache ich mein Spiel schwieriger?» bekommst du Tipps, ohne die Szene zu ändern. Für mehrere Änderungen probiere «Mach es Nacht, füge eine Wache hinzu und baue eine Sternwarte mit goldener Kuppel». Klicke zum Senden auf **Preview with OpenAI**. Auch eine reine Frage kann API-Guthaben kosten.
+Für [Bibliotheksmodelle](#die-szene-dekorieren) kannst du **+ → AI chat** ohne Schlüssel nutzen. Für Fragen und kombinierte Änderungen verbinde OpenAI über die [aktuelle Version von AGC Local](#openai-mit-eigenem-schlüssel-optional). Beende und ersetze ältere Versionen, bevor du die Verbindung herstellst. Auf «Wie mache ich mein Spiel schwieriger?» bekommst du Tipps, ohne die Szene zu ändern. Für mehrere Änderungen probiere «Mach es Nacht, füge eine Wache hinzu und baue eine Sternwarte mit goldener Kuppel». Klicke zum Senden auf **Preview with OpenAI**. Auch eine reine Frage kann API-Guthaben kosten.
 
 AGC prüft bis zu vier unterstützte Aktionen und zusätzliche Dekorationen gemeinsam vor **Apply changes**. **AI chat** kann keinen beliebigen Code ausführen und kein bestehendes Spiel ersetzen. Einen vollständigen Ersatz kannst du unter **Edit game** prüfen.
 
@@ -219,15 +219,19 @@ Unter **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 1
 
 ### Die Szene dekorieren
 
-Öffne **AI Prompt → + → 3D library**. Suche auf Deutsch oder Englisch und wähle bis zu acht Modelle. **Use in prompt** übernimmt deine Auswahl ins leere Eingabefeld. **Add to prompt** ergänzt einen vorhandenen Entwurf. Mit **Replace draft** ersetzt du ihn.
+Öffne **+ → AI chat** und lass **Search 3D libraries first** aktiviert. Das ist die Standardeinstellung. Probiere «Add a house, a river, trees and a bridge». Wenn du nur Objekte hinzufügen möchtest, wähle **Preview library models**. AGC durchsucht beide mitgelieferten Bibliotheken lokal. Dafür brauchst du weder einen API-Schlüssel noch Guthaben. Mit AGC Local funktioniert die Suche auch offline.
+
+AGC nennt fehlende Modelle und lässt sie ohne Ersatz aus. Die Vorschau zeigt die Modelle, die AGC laden und platzieren kann. Mit **Apply changes** übernimmst du sie. Ist keine Platzierung möglich, bleibt die Szene unverändert. Für einen eigenen Entwurf mit OpenAI entferne den Haken bei **Search 3D libraries first**.
+
+Zum Stöbern öffne **AI Prompt → + → 3D library**. Suche auf Deutsch oder Englisch und wähle bis zu acht Modelle. **Use in prompt** übernimmt deine Auswahl ins leere Eingabefeld. **Add to prompt** ergänzt einen vorhandenen Entwurf. Mit **Replace draft** ersetzt du ihn.
 
 ![AGC-Modellbibliothek mit ausgewähltem Leuchtturm, einer Palme und einer Feuerstelle](docs/assets/agc-library.png)
 
-Probiere «Add a house, a river, trees and a bridge» in **Edit game** für eine kostenlose Vorschau. Erkennt AGC die gesamte Beschreibung, kannst du auch in **AI chat** auf **Preview locally** klicken. Weicht ein OpenAI-Vorschlag bei Objekten oder Grössen ab, kann AGC ihn verwerfen und einen gekennzeichneten lokalen Entwurf ohne zweiten API-Aufruf anzeigen. Prüfe die Vorschau vor dem Übernehmen.
+Unter **Edit game** kannst du unterstützte Befehle für Dekorationen ebenfalls kostenlos ausprobieren. Weicht ein OpenAI-Vorschlag bei Objekten oder Grössen ab, kann AGC ihn verwerfen und einen gekennzeichneten lokalen Entwurf ohne zweiten API-Aufruf anzeigen. Prüfe die Vorschau vor dem Übernehmen.
 
-Fluss und Holzbrücke sind getrennte Dekorationen auf dem Boden. Die Brücke überspannt den Fluss nicht automatisch. Beide lassen das Gelände unverändert. Sie fügen keine begehbare Fläche, Strömung oder Schwimmfunktion hinzu. Über **Bridge** und **River** kannst du die Objekte verschieben. «Make the bridge red» färbt eine platzierte Brücke um. «Near the bridge» bezeichnet eine erkannte Stelle im Scan. «Near Bridge 6» bezieht sich auf ein nummeriertes Objekt.
+Fluss und Brücke sind getrennte Dekorationen auf dem Boden. Die Brücke überspannt den Fluss nicht automatisch. Beide lassen das Gelände unverändert. Sie fügen keine begehbare Fläche, Strömung oder Schwimmfunktion hinzu. Zum Verschieben wählst du das jeweilige Objekt in der Szene aus. «Make the bridge red» färbt eine platzierte Brücke um. «Near the bridge» bezeichnet eine erkannte Stelle im Scan. «Near Bridge 6» bezieht sich auf ein nummeriertes Objekt.
 
-Die Bibliothek enthält 24 [CC0-Modelle von Grab3D](https://grab3d.com/license/). AGC lädt die benötigten Dateien aus der eigenen Installation. Es gibt keine Live-Suche bei externen Anbietern. Die Projektdatei speichert die Modellkennungen samt Version. **Export playable ZIP** enthält jedes verwendete Modell einmal und funktioniert offline. Die [Quellen](scripts/library-sources.json) und die [Importanleitung](docs/asset-import.md) stehen im Projekt.
+Die **826 CC0-Modelle** umfassen die [ursprünglichen 24 von Grab3D](scripts/library-sources.json), [53 aus den Cozy-Paketen von Grab3D](docs/cozy-sources.md) und [749 aus 12 Paketen von Kenney](docs/kenney-sources.md). AGC lädt die benötigten Dateien aus der eigenen Installation. Es gibt keine Live-Suche bei externen Anbietern. Die Projektdatei speichert die Modellkennungen samt Version. **Export playable ZIP** enthält jedes verwendete Modell einmal und funktioniert offline. Die [Importanleitung](docs/asset-import.md) beschreibt die Prüfung aller Modelle.
 
 Probiere auf **Pine Island** diese Befehle in der angegebenen Reihenfolge. Drücke in **Edit game** oder **Objects** jeweils **Enter** für die lokale Vorschau und bestätige sie mit **Apply changes**.
 
@@ -271,7 +275,7 @@ Falls **Download for Mac** angeboten wird, kannst du stattdessen die [Mac-App](d
 
 #### Eine Anfrage auf Pine Island testen
 
-1. Öffne im lokalen Editor **AI setup → How do I test my key? → Try one request on Pine Island**. Im neuen Tab sind der Text «Add a lighthouse and a palm tree» und das Limit **Limit this session to one OpenAI request** voreingestellt.
+1. Öffne im lokalen Editor **AI setup → How do I test my key? → Try one request on Pine Island**. Im neuen Tab sind der Text «Add a lighthouse and a palm tree» und das Limit **Limit this session to one OpenAI request** voreingestellt. Für diesen API-Test ist **Search 3D libraries first** deaktiviert.
 2. Füge den Schlüssel dort ein oder wähle über **Import .txt** eine kleine Textdatei, die nur den Schlüssel enthält. Bewahre Schlüsseldateien ausserhalb des Projektordners auf. Klicke auf **Use OpenAI**. Beim Einlesen erfolgt noch keine Anfrage an OpenAI.
 3. Prüfe den Text und wähle **Preview with OpenAI**. Jetzt sendet AGC Local die Anfrage an [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Die erste erfolgreiche Antwort bestätigt die Verbindung. Prüfe Leuchtturm und Palme in der Vorschau. Wähle **Apply changes** oder **Discard**. Auch eine verworfene Vorschau kann Guthaben kosten.
 
@@ -280,7 +284,7 @@ Das Limit gilt für die aktuelle Sitzung und zählt auch abgebrochene oder fehlg
 #### Im Web-Editor weiterarbeiten
 
 1. Starte die neueste Version von [AGC Local](https://linobr.github.io/agc/agc-local.zip). Zeigt sie `http://127.0.0.1:41683/agc/` an, wähle im Web-Editor **AI setup → Use AGC Local for this tab**. Bei einer anderen Portnummer oder blockierten Pop-ups kannst du direkt im lokalen Editor weiterarbeiten.
-2. Wähle **+ → AI chat**, gib deinen Wunsch ein und klicke auf **Preview with OpenAI**. Prüfe im lokalen Fenster die Adresse und den Text. Gib den Schlüssel nur dort ein.
+2. Öffne **+ → AI chat** und gib deinen Wunsch ein. Für einen eigenen Entwurf deaktiviere **Search 3D libraries first**. Klicke auf **Preview with OpenAI**. Prüfe im lokalen Fenster die Adresse und den Text. Gib den Schlüssel nur dort ein.
 3. Für mehrere Anfragen aktiviere **Keep key for this tab** im lokalen Fenster und lass es offen. Ohne Haken gilt der Schlüssel für eine Anfrage.
 4. In **AI chat** kannst du zusätzlich **Send the next 5 chats from the editor** aktivieren. Wähle das nur für einen vertrauenswürdigen Tab. Bestätige die erste Anfrage lokal. Für bis zu fünf weitere Chat-Anfragen genügt jeweils ein Klick auf **Preview with OpenAI** im Webeditor. Diese Klicks können API-Guthaben verbrauchen. Fehlversuche zählen mit. Danach bestätigst du erneut lokal. Die anderen Modi benötigen weiterhin für jede Anfrage eine lokale Bestätigung.
 5. Mit **Disconnect** beendest du die Sitzung. Sie endet auch beim Schliessen des lokalen Fensters, beim Neuladen des Editors oder nach 30 Minuten ohne Anfrage. Die Website erhält die geprüfte Antwort und den Vorschlag. Schlüssel und Sitzungskennung bleiben lokal.
@@ -373,12 +377,14 @@ npx playwright install chromium
 
 npm test
 node scripts/import-library.mjs --check
+node scripts/import-cozy.mjs --check
+node scripts/import-kenney.mjs --check
 npm run build
 node scripts/verify-portable.js
 npm run preview
 ```
 
-Die [lokale Vorschau](http://127.0.0.1:4173/agc/) verwendet standardmässig Port 4173. Die Bibliotheksprüfung vergleicht die Modellprüfsummen, Vorschaubilder und Katalogeinträge. Die Prüfung des portablen ZIP verwendet simulierte OpenAI-Antworten und benötigt keinen API-Schlüssel.
+Die [lokale Vorschau](http://127.0.0.1:4173/agc/) verwendet standardmässig Port 4173. Die Bibliotheksprüfungen vergleichen alle Modellprüfsummen und Katalogeinträge. Für die ursprüngliche Auswahl prüfen sie zusätzlich die Vorschaubilder. Die Prüfung des portablen ZIP verwendet simulierte OpenAI-Antworten und benötigt keinen API-Schlüssel.
 
 Der [Pages-Workflow](.github/workflows/pages.yml) verteilt die Tests auf acht Gruppen. Er prüft auch das portable ZIP, die Beispielszene und den Spieleexport. Nach erfolgreichen Prüfungen veröffentlicht er den Build von `main` auf GitHub Pages.
 
@@ -432,7 +438,7 @@ AGC ist ein **MVP für spielbare 3D-Scans**. Die folgenden Grenzen gelten für d
 | Cleanup bis 600’000 Dreiecke | Für unterstützte statische Meshes. Dichtere Scans können die Bearbeitung einschränken. |
 | Walk-Eingabe bis 100’000 Dreiecke | Weitere Dichte-, Regions- und Spawn-Grenzen gelten zusätzlich |
 | Chat | 400 Zeichen einschliesslich optionalem Kontext, bis zu vier unterstützte Aktionen plus Dekorationen pro KI-Vorschlag |
-| Dekorationen | 24 Bibliotheksmodelle und 16 Vorlagen. Bis zu 8 Objekte pro Anfrage und 48 pro Szene. |
+| Dekorationen | 826 Bibliotheksmodelle und 16 Vorlagen. Bis zu 8 Objekte pro Anfrage und 48 pro Szene. |
 | Eigene 3D-Entwürfe | 1–16 einfache Formen je Entwurf, maximal 32 Formen pro Vorschlag vor der Vervielfältigung |
 | Spielobjekte | Bis zu 100 pro Spiel, davon maximal 8 Gegner. Eine zugewiesene Spielaktion zählt als eigenes Spielobjekt. |
 | `.agc` bis 2 MiB | Einstellungen und Rezepte, kein eingebetteter Scan |
@@ -457,8 +463,8 @@ Beim Scanimport und Projektöffnen zeigt AGC den Fortschritt der Analyse. **Canc
 | --- | --- |
 | Exaktes Verhalten, Algorithmen und Grenzwerte | [Technische Referenz](docs/TECHNICAL_GUIDE.md) |
 | JSON-Felder, Validierung und Migration | [Projektformat](AGC_PROJECT_FORMAT.md) |
-| Modelle prüfen und ergänzen | [Importanleitung](docs/asset-import.md) · [Quellen und Lizenzen](scripts/library-sources.json) |
+| Modelle prüfen und ergänzen | [Importanleitung](docs/asset-import.md) · [Grab3D Cozy](docs/cozy-sources.md) · [Kenney](docs/kenney-sources.md) |
 | Bisherige Prüfungen und Entwicklungsstand | [Arbeitsprotokoll](AGC_PROGRESS.md) |
 | Konkrete Daten hinter dem Diagramm | [Geometrie-Beispiel](docs/assets/geometry-sample.json) |
 
-Die private Scan-Quelldatei, Zugangsdaten und lokale Prüfartefakte gehören nicht ins Repository. Der AGC-Code steht unter der [ISC-Lizenz](LICENSE). Die 24 mitgelieferten Bibliotheksmodelle stammen von [Grab3D](https://grab3d.com/license/) und stehen unter CC0. Abhängigkeiten behalten ihre jeweiligen Lizenzen.
+Die private Scan-Quelldatei, Zugangsdaten und lokale Prüfartefakte gehören nicht ins Repository. Der AGC-Code steht unter der [ISC-Lizenz](LICENSE). Die mitgelieferten Modelle von [Grab3D](https://grab3d.com/license/) und [Kenney](docs/kenney-sources.md) stehen unter CC0. Abhängigkeiten behalten ihre jeweiligen Lizenzen.

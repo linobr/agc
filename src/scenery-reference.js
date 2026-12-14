@@ -1,6 +1,6 @@
 import { bridgeCount, isBridgeDesign } from './bridge.js';
 import { riverCount, isRiverDesign } from './river.js';
-import { ASSETS, assetById } from './asset-catalog.mjs';
+import { LIBRARY, assetById } from './asset-catalog.mjs';
 import { containsKey, sceneryKinds } from './prompt-plan.mjs';
 
 // A built-in object is available without a model. Keep singular and plural
@@ -45,8 +45,9 @@ export function sceneryName(item, index) {
 const categories = {
   tree: 'baum', baum: 'tree', tower: 'turm', turm: 'tower', boat: 'boot', boot: 'boat',
 };
-const models = ASSETS.map(({ id, aliases, tags = '' }) => ({
-  id, aliases: aliases.map(fold), tags: tags.split(' '),
+const models = LIBRARY.map(({ id, name, aliases, tags = '' }) => ({
+  id, aliases: [name.toLowerCase(), ...aliases].map(fold), tags: tags.split(' '),
+  family: name.toLowerCase().match(/^(?:small|miniature|compact|tiny) (.+)$/)?.[1],
 }));
 
 export function sceneryReference(text) {
@@ -63,7 +64,7 @@ export function sceneryReference(text) {
     (['custom object', 'eigenes objekt', 'eigenen objekt'].includes(noun) ? 'custom' : null);
   const exact = models.filter(model => model.aliases.includes(noun)).map(model => model.id);
   const category = Object.hasOwn(categories, noun) ? [noun, categories[noun]] : [];
-  const related = models.filter(model => category.some(word => model.tags.includes(word) ||
+  const related = models.filter(model => model.family === noun || (kind && model.family === kind) || category.some(word => model.tags.includes(word) ||
     model.aliases.some(alias => alias.endsWith(' ' + word) ||
       (['baum', 'turm', 'boot'].includes(word) && alias.endsWith(word))))).map(model => model.id);
   if (!design && !kind && !exact.length && !related.length) return null;

@@ -1,13 +1,13 @@
-import { MAX_GLB_BYTES, parseProject } from './project.js';
-import { ASSETS, assetById } from './asset-catalog.mjs';
+import { MAX_GLB_BYTES, MAX_SCENERY, parseProject } from './project.js';
+import { LIBRARY, assetById } from './asset-catalog.mjs';
 
 export const MAX_EMBEDDED_SCAN_BYTES = 16 * 1024 * 1024;
 const externalName = 'scan.glb';
 export const PLAYABLE_TEMPLATE_MARKER = 'AGC_EMBEDDED_GAME_V1';
 const encodedLength = bytes => Math.ceil(bytes / 3) * 4;
 // Each trusted catalog entry can occur at most once in the offline payload.
-const maxAssetText = ASSETS.reduce((total, entry) =>
-  total + encodedLength(entry.bytes) + entry.id.length + 8, 0);
+const maxAssetText = LIBRARY.map(entry => encodedLength(entry.bytes) + entry.id.length + 8)
+  .sort((a, b) => b - a).slice(0, MAX_SCENERY).reduce((sum, size) => sum + size, 0);
 
 function encode(bytes) {
   let binary = '';
