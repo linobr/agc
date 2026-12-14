@@ -87,6 +87,16 @@ Check the objects and dashed route in the scene. Collapse the chat for more spac
 - **Discard** closes the preview without changing your game.
 - **Undo** and **Redo** let you revisit up to 20 applied prompts. Editing the map, gameplay or lighting manually, or switching projects, clears that history.
 
+### Build a walkable connection
+
+1. Choose **Try example**. In **AI Prompt**, type “Add a new island connected by a bridge” and press **Enter**. The local preview works without an API key.
+2. Check the new island and both bridge ends in the 3D view. AGC tests the path in both directions with the player controller. Choose **Apply changes**, then **Walk Test**. Follow the movement hint in the chat. On a fresh Pine Island, hold **S** to cross and **W** to return.
+3. Press **Esc**. **Undo** removes the entire addition in one step. **Save Project** and **Export playable ZIP** keep the solid parts.
+
+“Build a walkable platform on the left” adds a connected platform. “Build a pier” extends the shore. “Connect the two islands with a bridge” requires two existing, reachable banks at about the same height. If AGC cannot find a clear level crossing, move the player start near the desired edge or choose another side. Request one connection per edit.
+
+“Add an island and a bridge” asks for two decorative library models. Specify a connection when you want to walk between them. An existing decoration stays in place unless you remove it.
+
 ### Try a jump pad for free
 
 1. With a scan open, choose **+ → Edit game**. If your scan contains a spinner, type “Add a lighthouse and make the spinner launch me up” and press **Enter**.
@@ -97,7 +107,9 @@ Press **Esc** and try “Make it bigger” in **Edit game**. This local edit tar
 
 ### Ask a question or combine edits
 
-You can [add library models](#add-scenery) in **+ → AI chat** without a key. For advice and mixed requests, connect OpenAI using the [current AGC Local package](#connect-your-own-openai-key). Quit and replace older copies before connecting. Ask “How could I make my game more challenging?” for advice without changing the scene. Or try “Make it night, add a guard and build a small observatory with a gold dome”. Select **Preview with OpenAI** to send a request. Even a question can use API credits.
+In **+ → AI chat**, you can [add library models](#add-scenery) and combine simple edits without a key. Try “Make it night, add a guard and build a lighthouse”. With **Search 3D libraries first** enabled, AGC checks the entire request locally. Review all three changes in one preview. **Undo** removes them together.
+
+For advice and more complex requests, connect OpenAI using the [current AGC Local package](#connect-your-own-openai-key). Quit and replace older copies before connecting. Ask “How could I make my game more challenging?” for advice without changing the scene. Or try “Make it night, add a guard and build a small observatory with a gold dome”. Select **Preview with OpenAI** to send a request. Even a question can use API credits.
 
 AGC checks up to four supported actions plus scenery together before **Apply changes**. AI chat cannot run arbitrary code or replace an existing game. Use **Edit game** to review a replacement.
 

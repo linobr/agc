@@ -58,7 +58,7 @@ export function isRuleRequest(text) {
   return hasPickupCondition(input) || /\b(?:disable|enable|(?:de)?activate|(?:de)?aktivier\w*)\b/.test(input);
 }
 
-function parseRule(text) {
+export function parseRule(text) {
   let input = normalizeRequest(text);
   const reversed = input.match(/^([^,]+?),? ((?:if|when|whenever|once|as soon as|after|on collecting|on picking up|on grabbing|wenn|sobald|beim) .+)$/);
   if (reversed) input = reversed[2] + ', ' + reversed[1];

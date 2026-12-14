@@ -109,7 +109,12 @@ export const chatHelp = 'Describe your idea or ask a question about AGC. Try “
 const pickup = '(?:(?:a|1) (?:gem|coin|star|chest)|[2-5] (?:gems|coins|stars|chests))';
 const enemy = '(?:(?:a|1) (?:guard|(?:(?:slow|fast) )?(?:patrol|chaser))|' +
   '[2-4] (?:guards|(?:(?:slow|fast) )?(?:patrols|chasers)))';
+// Request a purpose and a side only. The editor owns dimensions, supports
+// and collision checks. A crossing must use two existing banks.
+const walkBuild = 'Build walkable (island|platform|bridge|pier|crossing) (auto|left|right|front|back)';
+const walkCommand = new RegExp('^' + walkBuild + '$');
 export const chatCommandPattern = '^(?:' + [
+  walkBuild,
   'Make the (?:floor|spinner) launch me up', 'Add a jump pad',
   'Make it (?:bigger|smaller|taller|' + Object.keys(sceneryColors).join('|') + ')', 'Turn it',
   'Night', 'Daylight', 'Add a checkpoint', 'Time trial (?:[1-9][0-9]|[1-5][0-9]{2}|600) seconds',
@@ -131,5 +136,14 @@ export function validChatPlan(plan) {
   const { reply, groups, commands } = plan;
   return validReply(reply) && boundedArray(groups, 8) && (!groups.length || validSceneryPlan({ groups })) &&
     boundedArray(commands, 4) && Array.from(commands).every(command =>
-      typeof command === 'string' && command.length <= 100 && chatCommand.test(command));
+      typeof command === 'string' && command.length <= 100 && chatCommand.test(command) &&
+      (!walkCommand.test(command) || (commands.length === 1 && groups.length === 0)));
+}
+
+export function buildFromChat(plan) {
+  if (!validChatPlan(plan) || plan.commands.length !== 1) return null;
+  const match = walkCommand.exec(plan.commands[0]);
+  if (!match) return null;
+  const [, kind, direction] = match;
+  return kind === 'crossing' ? { kind: 'bridge', direction, existing: true } : { kind, direction };
 }

@@ -10,6 +10,9 @@ function replyType(text, question) {
   // An explicit reference can also follow an explanation or suggestion.
   if (/^(?:do that|let['’]?s do that|that sounds good|what do you mean(?: by that)?|how does that work|tell me more(?: about (?:it|that))?)$/.test(reply) ||
       /^(?:was meinst du damit|wie meinst du das|wie geht das|das klingt gut|klingt gut|erzähl mir mehr(?: darüber)?|mach das so)$/.test(reply)) return 'reference';
+  if (/^(?:ja |ok(?:ay)? |bitte )?(?:f(?:ü|ue)hr(?:e)? (?:es |das )?aus|mach(?:e)? (?:es |das )?so|setz(?:e)? (?:es |das )?um)$/.test(reply) ||
+      /^(?:yes |ok(?:ay)? )?(?:go ahead and (?:build|do) it|please proceed|make it happen|proceed)$/.test(reply))
+    return 'yes';
   if (!question) return '';
   if (/^(?:(?:no questions )?just (?:add|build|do) it|mach einfach|entscheide? einfach)$/.test(reply) ||
       /^(?:(?:you|u) (?:can )?(?:decide|choose|pick)|(?:decide|choose|pick) for me|(?:it['’]?s )?up to (?:you|u)|your (?:call|choice))$/.test(reply) ||
@@ -247,6 +250,13 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
   sync();
   return { close, clear, append, field, sync, resize,
     get hasPrevious() { return !!original; },
+    // A confirmation can refer only to a previous user request. Never
+    // execute commands taken from a provider's prose or an applied turn.
+    confirmedBrief(text) {
+      if (!include.checked || exchanges.some(item => item.detail)) return;
+      const type = replyType(text, question);
+      if (type === 'yes' || type === 'delegate') return original;
+    },
     request: text => compose(text).body, reviewContext, forgetSelection, forgetContext, designContext,
   };
 }

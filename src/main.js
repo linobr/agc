@@ -25,6 +25,7 @@ import { findEnemyPosition } from './enemies.js';
 import { initGameAudio } from './game-audio.js';
 import { initDrafts } from './drafts.js';
 import { createSceneryLayer, sceneryName } from './scenery-layer.js';
+import { prepareBuild, buildPreview } from './build-layer.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { detectLandmarks } from './landmarks.js';
 import { containsKey } from './prompt-plan.mjs';
@@ -194,6 +195,7 @@ const showPanel = initInspector({
     }
   },
 });
+const constructionPreview = buildPreview(scene, camera, orbit, cleanNode);
 const prompts = offlineGame ? null : initPromptEditor({
   openExample,
   openingProject: () => !!pendingProject,
@@ -217,11 +219,21 @@ const prompts = offlineGame ? null : initPromptEditor({
     renderLighting(proposal?.presentation || presentation);
     gameplayEditor.showPreview(proposal?.definitions ? proposal : null);
     sceneryLayer.preview(proposal?.additions);
+    constructionPreview.show(proposal?.construction, walkData?.spawn);
+  },
+  planBuild(intent) {
+    const change = prepareBuild(intent, { walk: walkData, walkSettings, entries: objects,
+      definitions: gameplayEditor.definitions, scenery: sceneryLayer.items });
+    const project = projectData();
+    project.objects.push(...change.construction.objects);
+    serializeProject(project);
+    return change;
   },
   busy: () => gameplayEditor.busy() || !!pendingProject,
-  read: () => ({ walk: walkData, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
+  read: () => ({ walk: walkData, sceneName: objects.find(entry => entry.kind === 'model')?.name, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
     timeLimit: Number($('gameMode').value) }),
   write: state => {
+    if (state.construction) applyConstruction(state.construction);
     if (state.scenery) {
       sceneryLayer.load(state.scenery);
       updateStats();
@@ -404,7 +416,7 @@ function centeredPosition(root) {
   position.y += box.size.y / 2;
   return position;
 }
-function addEntry(root, name, kind = "model", position = centeredPosition(root)) {
+function createEntry(root, name, kind, position) {
   root.position.copy(position);
   root.updateMatrixWorld(true);
   const entry = {
@@ -434,7 +446,6 @@ function addEntry(root, name, kind = "model", position = centeredPosition(root))
       o.receiveShadow = true;
     }
   });
-  scene.add(root);
   const edges = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
     new THREE.LineBasicMaterial({
@@ -445,8 +456,12 @@ function addEntry(root, name, kind = "model", position = centeredPosition(root))
   );
   edges.visible = false;
   edges.renderOrder = 5;
-  scene.add(edges);
   entry.overlay = edges;
+  return entry;
+}
+function addEntry(root, name, kind = "model", position = centeredPosition(root)) {
+  const entry = createEntry(root, name, kind, position);
+  scene.add(root, entry.overlay);
   objects.push(entry);
   select(entry);
   updateStats();
@@ -459,11 +474,15 @@ function removeEntry(entry) {
   scanEditor.cancelPreview();
   disposeWalk();
   if (!entry) return;
+  detachEntry(entry);
+  scanEditor.cropping=false;
+  updateStats();
+}
+function detachEntry(entry) {
   if (entry.body) world.removeBody(entry.body);
   scene.remove(entry.root, entry.overlay);
   disposeScan(entry.scan);
   cleanNode(entry.root);
-  scanEditor.cropping=false;
   entry.overlay.geometry.dispose();
   entry.overlay.material.dispose();
   objects = objects.filter((o) => o !== entry);
@@ -472,7 +491,6 @@ function removeEntry(entry) {
     transform.detach();
     select(null);
   }
-  updateStats();
 }
 function projectMessage(message) {
   $("projectStatus").textContent = message;
@@ -692,9 +710,11 @@ function addPrimitive() {
   if (objects.length >= 500) return notify("A project can hold up to 500 scene objects.");
   resetTest();
   addEntry(primitiveRoot(), `Test box ${objects.filter((o) => o.kind === "primitive").length + 1}`, "primitive");
+  if (objects.some(entry => entry.kind === 'model')) rebuildWalk();
   notify("Test box added. Select Physics to try it.");
 }
 function projectData() {
+  const savedView = walkView || constructionPreview.savedView;
   const timeLimit = Number($('gameMode').value);
   return {
     format: "agc-project", version: projectVersion(gameplayEditor.definitions, gameRoute, presentation, timeLimit, sceneryLayer.items),
@@ -713,7 +733,7 @@ function projectData() {
     })),
     editor: {
       selectedId: selected?.id || null, tool, collidersVisible,
-      camera: { position: (walkView?.position || camera.position).toArray(), target: (walkView?.target || orbit.target).toArray(), near: walkView?.near ?? camera.near, far: walkView?.far ?? camera.far },
+      camera: { position: (savedView?.position || camera.position).toArray(), target: (savedView?.target || orbit.target).toArray(), near: walkView?.near ?? camera.near, far: walkView?.far ?? camera.far },
     },
   };
 }
@@ -1797,6 +1817,47 @@ function invalidateWalk() {
     scanEditor.updateProxyStatus();
   }
 }
+// Validate the complete collision set before adding or removing any parts.
+// Rebuild once per operation, even for bridges with many rails and supports.
+function applyConstruction({ objects: parts, present }) {
+  const ids = new Set(parts.map(o => o.id));
+  const existing = objects.filter(o => ids.has(o.id));
+  if ((present && (existing.length || objects.length + parts.length > 500)) ||
+      (!present && (existing.length !== parts.length || existing.some(o => o.kind !== 'primitive'))))
+    throw new Error('The scene changed. Preview the connection again.');
+  const additions = [];
+  let checked;
+  try {
+    for (const data of present ? parts : []) {
+      const root = primitiveRoot(data.color);
+      restorePose(root, data.transform);
+      const entry = createEntry(root, data.name, 'primitive', root.position);
+      entry.id = data.id;
+      additions.push(entry);
+    }
+    checked = analyzeWalk(objects.filter(o => !ids.has(o.id)).concat(additions), walkSettings);
+    const spawn = walkSettings.spawnMode === 'manual' ? walkData.spawn : checked.autoSpawn;
+    if (!spawn?.equals(walkData.spawn) || !checked.validateSpawn(spawn).valid)
+      throw new Error('This connection would move or block your start. Choose another side.');
+  } catch (error) {
+    for (const entry of additions) { cleanNode(entry.root); cleanNode(entry.overlay); }
+    throw error;
+  }
+  const route = gameRoute;
+  constructionPreview.keepView();
+  setSpawnMode(false);
+  disposeWalk();
+  for (const entry of existing) detachEntry(entry);
+  for (const entry of additions) {
+    scene.add(entry.root, entry.overlay);
+    objects.push(entry);
+    refreshCollider(entry);
+  }
+  installWalk(checked);
+  setGameRoute(route);
+  syncInspector();
+  updateStats();
+}
 function rebuildWalk() {
   if (walkPlayer || testMode) return false;
   const previousRoute = walkSignature === signature() ? gameRoute : null;
@@ -1809,24 +1870,28 @@ function rebuildWalk() {
     const unchanged = walkSettings.slope === slope && walkSettings.minArea === minArea && walkSettings.stepHeight === stepHeight;
     Object.assign(walkSettings,{slope,minArea,stepHeight});
     if (!objects.some(e => e.kind === 'model')) throw new Error('Import a 3D model first.');
-    walkData = analyzeWalk(objects, { slope, minArea, stepHeight });
-    walkSignature = signature();
-    const surfaces = triangleOverlay(walkData.candidates, 0x20c777);
-    surfaces.name = 'surfaces'; walkHelpers.add(surfaces);
-    const colliders = triangleOverlay(walkData.triangles, 0xec803b, true);
-    colliders.name = 'colliders'; walkHelpers.add(colliders);
-    if (walkSettings.spawnMode === 'auto') walkSettings.spawn = walkData.autoSpawn?.toArray() || null;
-    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.15,12,8), new THREE.MeshBasicMaterial({color:0x3377ff}));
-    marker.name = 'spawn'; walkHelpers.add(marker);
-    updateSpawn();
+    const valid = installWalk(analyzeWalk(objects, { slope, minArea, stepHeight }));
     if (unchanged && previousRoute) setGameRoute(previousRoute);
-    $('walkStatus').textContent = `${objects.some(e=>proxyForEntry(e)) ? "Collision Proxy · " : ""}${walkData.candidates.length} walkable candidates · ${walkData.area.toFixed(1)} m² · ${walkData.triangles.length} collision triangles. ${walkData.autoSpawn ? 'Spawn found. Heuristic only.' : 'No safe spawn found. Align/scale scan or adjust thresholds and recalculate.'} ${walkData.duplicates} duplicates removed; ${walkData.filteredRegions} small regions filtered.`;
-    const timing = walkData.timings;
-    $('walkTiming').textContent = `Analysis ${timing.walkabilityMs.toFixed(1)} ms · Regions ${timing.regionMs.toFixed(1)} ms · Collider ${timing.colliderMs.toFixed(1)} ms`;
-    showWalkHelpers();
-    scanEditor.updateProxyStatus();
-    return !!walkData.spawn;
+    return valid;
   } catch (error) { disposeWalk(); $("walkStatus").textContent = error.message; scanEditor.updateProxyStatus(); return false; }
+}
+function installWalk(data) {
+  walkData = data;
+  walkSignature = signature();
+  const surfaces = triangleOverlay(walkData.candidates, 0x20c777);
+  surfaces.name = 'surfaces'; walkHelpers.add(surfaces);
+  const colliders = triangleOverlay(walkData.triangles, 0xec803b, true);
+  colliders.name = 'colliders'; walkHelpers.add(colliders);
+  if (walkSettings.spawnMode === 'auto') walkSettings.spawn = walkData.autoSpawn?.toArray() || null;
+  const marker = new THREE.Mesh(new THREE.SphereGeometry(0.15,12,8), new THREE.MeshBasicMaterial({color:0x3377ff}));
+  marker.name = 'spawn'; walkHelpers.add(marker);
+  updateSpawn();
+  $('walkStatus').textContent = `${objects.some(e=>proxyForEntry(e)) ? "Collision Proxy · " : ""}${walkData.candidates.length} walkable candidates · ${walkData.area.toFixed(1)} m² · ${walkData.triangles.length} collision triangles. ${walkData.autoSpawn ? 'Spawn found. Heuristic only.' : 'No safe spawn found. Align/scale scan or adjust thresholds and recalculate.'} ${walkData.duplicates} duplicates removed; ${walkData.filteredRegions} small regions filtered.`;
+  const timing = walkData.timings;
+  $('walkTiming').textContent = `Analysis ${timing.walkabilityMs.toFixed(1)} ms · Regions ${timing.regionMs.toFixed(1)} ms · Collider ${timing.colliderMs.toFixed(1)} ms`;
+  showWalkHelpers();
+  scanEditor.updateProxyStatus();
+  return !!walkData.spawn;
 }
 function setSpawnMode(enabled) {
   spawnMode = enabled;
@@ -2273,6 +2338,7 @@ function resetScene() {
 }
 $("openExampleBtn").addEventListener("click", openExample);
 $("tryIslandBtn").addEventListener("click", openExample);
+$("tryIslandBtn").disabled = false;
 $("openProjectBtn").addEventListener("click", () => $("projectInput").click());
 bindFileInput("projectInput", openProject);
 $("chooseProjectScan").addEventListener("click", () => $("projectScanInput").click());

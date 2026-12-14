@@ -1,0 +1,67 @@
+import * as THREE from 'three';
+import { planWalkBuild } from './walk-build.js';
+
+// Keep only ordinary static scene objects in projects and undo records.
+// No mesh data, runtime walk analysis or provider-supplied coordinates.
+export function prepareBuild(intent, state) {
+  const { parts, summary, hint } = planWalkBuild(intent, state);
+  if (!parts.length || parts.length + state.entries.length > 500)
+    throw new Error('This connection needs ' + parts.length + ' parts. The scene limit is 500. Remove unused objects and try again.');
+  const objects = parts.map(({ name, position, scale, color }) => {
+    const transform = { position, scale, quaternion: [0, 0, 0, 1] };
+    return {
+      id: THREE.MathUtils.generateUUID(), kind: 'primitive', name, color,
+      bodyType: 'static', collider: 'box', transform, initial: transform,
+    };
+  });
+  return { construction: { objects, present: true }, summary, hint };
+}
+
+// Show the full connection from above. The preview is never added to the
+// editor's pick list, walk data, drafts, export or physics world.
+export function buildPreview(scene, camera, controls, dispose) {
+  let preview, previous;
+  function restore(view) {
+    controls.enableDamping = false;
+    controls.update();
+    camera.position.copy(view.position);
+    controls.target.copy(view.target);
+    controls.update();
+    controls.enableDamping = true;
+  }
+  function frame(bounds) {
+    const target = bounds.getCenter(new THREE.Vector3());
+    const radius = bounds.getSize(new THREE.Vector3()).length() / 2;
+    const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+    const angle = Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect));
+    const offset = new THREE.Vector3(.68, .93, 1).setLength(1.07 * radius / Math.sin(angle));
+    restore({ position: target.clone().add(offset), target });
+  }
+  return {
+    show(construction, spawn) {
+      if (preview) {
+        scene.remove(preview);
+        dispose(preview);
+        if (previous) restore(previous);
+        previous = preview = null;
+      }
+      if (!construction) return;
+      preview = new THREE.Group();
+      const geometry = new THREE.BoxGeometry();
+      const materials = new Map();
+      for (const { transform, color } of construction.objects) {
+        if (!materials.has(color))
+          materials.set(color, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: .83 }));
+        const mesh = new THREE.Mesh(geometry, materials.get(color));
+        mesh.scale.fromArray(transform.scale);
+        mesh.position.fromArray(transform.position);
+        preview.add(mesh);
+      }
+      scene.add(preview);
+      previous = { position: camera.position.clone(), target: controls.target.clone() };
+      frame(new THREE.Box3().setFromObject(preview).expandByPoint(spawn).expandByScalar(1));
+    },
+    keepView() { previous = null; },
+    get savedView() { return previous; },
+  };
+}

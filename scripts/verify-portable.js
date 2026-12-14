@@ -206,6 +206,15 @@ try {
     await web.click('#talkMode');
     const idea = 'Add a jump pad and switch to daylight';
     await web.fill('#gamePrompt', idea);
+    // Local combinations work without the relay. Ask explicitly for the
+    // provider path here so this test still exercises hosted confirmation.
+    assert.equal(await web.innerText('#previewPrompt'), 'Preview locally');
+    await web.click('#previewPrompt');
+    await web.waitForSelector('#applyPrompt:enabled');
+    assert.equal(localCalls.length, 6);
+    await web.click('#cancelPrompt');
+    await web.uncheck('#libraryFirst');
+    await web.fill('#gamePrompt', idea);
     const chatWindow = web.waitForEvent('popup');
     await web.getByRole('button', { name:'Preview with OpenAI', exact:true }).click();
     const chat = await chatWindow;

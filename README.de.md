@@ -160,6 +160,16 @@ Schreibe rechts im Chat **AI Prompt** einen Wunsch mit bis zu 400 Zeichen. Du ka
 3. Übernimm den Vorschlag und starte **Game Test**. Wenn dich ein Gegner berührt, kehrst du mit den gesammelten Kristallen zum letzten Kontrollpunkt oder zum Start zurück. Musst du dort das Spiel beenden, verlasse die Zielzone kurz und kehre zurück.
 4. Mit **Esc** kommst du zurück. **Undo** und **Redo** bewegen dich durch die letzten 20 übernommenen Prompt-Änderungen. Manuelle Änderungen am Spiel, an der Karte oder Beleuchtung sowie ein Projektwechsel löschen diesen Verlauf. «Füge einen Gegner hinzu», «Lass alle Gegner langsam verfolgen» und «Entferne alle Gegner» verändern die Gegner im vorhandenen Spiel. Einzelne Gegner lassen sich unter **Gameplay** bearbeiten.
 
+### Eine begehbare Verbindung bauen
+
+1. Öffne **Try example**. Schreibe in **AI Prompt** «Füge eine Insel mit einer Brücke hinzu» und drücke **Enter**. Die Vorschau funktioniert ohne API-Schlüssel.
+2. Prüfe beide Brückenenden in der 3D-Ansicht. AGC testet den Hin- und Rückweg mit der Spielfigur. Wähle **Apply changes**, dann **Walk Test**. Folge dem Tastenhinweis im Chat. Auf der unveränderten Pine Island kommst du mit **S** hin und mit **W** zurück.
+3. Mit **Esc** kehrst du zum Editor zurück. **Undo** entfernt alle neu gebauten Teile gemeinsam. **Save Project** und **Export playable ZIP** behalten die begehbaren Flächen.
+
+«Build a walkable platform on the left» ergänzt eine Plattform mit Zugang. «Build a pier» verlängert das Ufer. «Verbinde die beiden Inseln mit einer Brücke» setzt zwei vorhandene Ufer auf annähernd gleicher Höhe voraus. Falls AGC keinen freien Übergang findet, versetze den Startpunkt an eine ebene Kante oder wähle eine andere Seite. Pro Anfrage ist eine Verbindung möglich.
+
+«Add an island and a bridge» bestellt zwei Dekorationen aus der Bibliothek. Für einen begehbaren Weg muss die Verbindung im Auftrag stehen. Bereits platzierte Deko bleibt erhalten.
+
 ### Ein Sprungfeld kostenlos ausprobieren
 
 1. Öffne einen Scan und wähle **+ → Edit game**. Schreibe «Füge einen Leuchtturm ein und der Spinner soll mich nach oben katapultieren» und drücke **Enter**.
@@ -170,7 +180,9 @@ Drücke **Esc** und probiere unter **Edit game** den Befehl «Mach ihn grösser�
 
 ### Fragen stellen und Änderungen kombinieren
 
-Für [Bibliotheksmodelle](#die-szene-dekorieren) kannst du **+ → AI chat** ohne Schlüssel nutzen. Für Fragen und kombinierte Änderungen verbinde OpenAI über die [aktuelle Version von AGC Local](#openai-mit-eigenem-schlüssel-optional). Beende und ersetze ältere Versionen, bevor du die Verbindung herstellst. Auf «Wie mache ich mein Spiel schwieriger?» bekommst du Tipps, ohne die Szene zu ändern. Für mehrere Änderungen probiere «Mach es Nacht, füge eine Wache hinzu und baue eine Sternwarte mit goldener Kuppel». Klicke zum Senden auf **Preview with OpenAI**. Auch eine reine Frage kann API-Guthaben kosten.
+Unter **+ → AI chat** kannst du [Bibliotheksmodelle einfügen](#die-szene-dekorieren) und einfache Änderungen ohne Schlüssel kombinieren. Probiere «Make it night, add a guard and build a lighthouse». Mit **Search 3D libraries first** prüft AGC diesen Auftrag lokal. Alle drei Änderungen erscheinen in einer Vorschau. Mit **Undo** machst du sie gemeinsam rückgängig.
+
+Für Fragen und komplexere Wünsche verbinde OpenAI über die [aktuelle Version von AGC Local](#openai-mit-eigenem-schlüssel-optional). Beende und ersetze ältere Versionen, bevor du die Verbindung herstellst. Auf «Wie mache ich mein Spiel schwieriger?» bekommst du Tipps, ohne die Szene zu ändern. Für mehrere Änderungen probiere «Mach es Nacht, füge eine Wache hinzu und baue eine Sternwarte mit goldener Kuppel». Klicke zum Senden auf **Preview with OpenAI**. Auch eine reine Frage kann API-Guthaben kosten.
 
 AGC prüft bis zu vier unterstützte Aktionen und zusätzliche Dekorationen gemeinsam vor **Apply changes**. **AI chat** kann keinen beliebigen Code ausführen und kein bestehendes Spiel ersetzen. Einen vollständigen Ersatz kannst du unter **Edit game** prüfen.
 

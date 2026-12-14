@@ -99,7 +99,7 @@
                 <p>Import a 3D scan, describe your game in AI Prompt and play it in your browser.</p>
                 <div class="intro-actions">
                   <button id="importEmptyBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Import 3D model</button>
-                  <button id="tryIslandBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Try example</button>
+                  <button id="tryIslandBtn" disabled class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Try example</button>
                 </div>
                 <small>Drop a GLB (250 MiB) or glTF, OBJ, STL, PLY or OFF (32 MiB)</small>
                 <div id="aiWelcome" hidden>
@@ -254,6 +254,7 @@
                   <span>3D library</span><small>Free</small><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
                 </button>
                 <div id="talkExamples" class="prompt-examples" hidden>
+                  <button data-prompt="Add a new island connected by a bridge">Walkable island</button>
                   <button data-prompt="How could I make my game more challenging?">Ask for advice</button>
                   <button data-prompt="Make it night, add a small observatory with a gold dome and let me bounce off a rock in my scan">Combine ideas</button>
                 </div>
@@ -268,6 +269,7 @@
                     <button data-prompt="Remove all enemies">No enemies</button>
                     <button data-prompt="Add a treasure chest">+ Chest</button>
                     <button data-prompt="Switch to moonlight">Night</button>
+                    <button data-prompt="Build a walkable bridge">Walkable bridge</button>
                     <button data-prompt="Add a jump pad">Jump pad</button>
                     <button data-prompt="Add a checkpoint">+ Checkpoint</button>
                     <button data-prompt="Turn this into a 60-second race">Time trial</button>
