@@ -71,6 +71,22 @@ test("OpenAI setup is local, same-origin and refuses extra or oversized data", a
   expect(calls).toHaveLength(0);
 });
 
+test("the loopback server accepts larger UTF-8 exchanges only in chat mode", async () => {
+  const { post, connect, calls, replies } = await start();
+  const token = await connect();
+  const text = "Previous request: " + "🌊".repeat(200) + "\nAssistant: " + "🏝".repeat(350) + "\nCurrent request: yes";
+  expect(Buffer.byteLength(text)).toBeGreaterThan(2048);
+  expect((await post({ token, prompt: text })).status).toBe(413);
+  expect((await post({ token, chat: true, prompt: "x".repeat(16384) })).status).toBe(413);
+  expect(calls).toHaveLength(0);
+  const response = { reply: "Which island?", groups: [], commands: [] };
+  replies.push(answer(response));
+  const result = await post({ token, chat: true, prompt: text });
+  expect(JSON.parse(result.text)).toEqual({ plan: response });
+  expect(calls).toHaveLength(1);
+  expect(await calls[0].json()).toMatchObject({ store: false, input: text });
+});
+
 test("separate tabs use their own key only for explicit, structured previews", async () => {
   const { post, connect, calls } = await start();
   const first = await connect(), second = await connect(key + "B");

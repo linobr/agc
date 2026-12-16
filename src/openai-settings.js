@@ -275,7 +275,7 @@ export function initOpenAiSettings(onChange) {
     }
     if (signal.aborted || token !== id) throw new Error('Preview cancelled.');
     if (mode === 'chat') {
-      if (res.status === 400 || res.status === 404) throw new Error(chatUpdate);
+      if ([400, 404, 413].includes(res.status)) throw new Error(chatUpdate);
       if (res.status === 422 || (res.ok && !validChatPlan(data?.plan))) throw new Error(chatHelp);
     }
     if (mode === 'scenery') {

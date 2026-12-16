@@ -15,10 +15,12 @@ import { islandRequest } from './island-request.js';
 import { LARGE_ISLAND_SIZE } from './walk-build.js';
 import { matchBuild } from './build-combination.js';
 import { combinedChatPlan, combinedScanPlan } from './chat-combination.js';
+import { verifiedJumpPickup } from './jump-verification.js';
 import { initPromptChat } from './prompt-chat.js';
+import { gameSummary } from './game-summary.js';
 import { initOpenAiSettings } from './openai-settings.js';
 import { matchesBuildIntent, parseBuildRequest, requiresWalkBuild, unambiguousBuild } from './build-intent.mjs';
-import { buildFromChat, containsKey, sceneryKinds } from './prompt-plan.mjs';
+import { buildFromChat, containsKey, sceneryKinds, validPrompt } from './prompt-plan.mjs';
 import { MAX_SCENERY } from './project.js';
 import { placeScenery } from './scenery.js';
 import { preflightScenery } from './scenery-preflight.js';
@@ -194,16 +196,6 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     refresh();
     $('sceneCanvas').scrollIntoView({ block: 'center' });
   };
-  function addScanExtras(change, plan, state) {
-    if (!plan) return change;
-    const scene = { ...state, ...change };
-    // The proposed jump challenge can move the start. Reserve the whole
-    // route before placing decorations, without editing the live walk data.
-    if (change.spawnChange?.spawn)
-      scene.walk = { ...state.walk, spawn:state.walk.spawn.clone().fromArray(change.spawnChange.spawn) };
-    const extra = localCombination(plan, scene);
-    return { ...change, ...extra, summary:change.summary+' '+extra.summary };
-  }
   function scanTool(command={}, fromChat=false, extras) {
     if (busy() || openingProject() || pending || !scanner.hasScan() || (proposal && !needsSpot())) return;
     if (command.enhance) return enhance();
@@ -213,7 +205,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       all: command.all, copy: command.copy,
       action: previous ? 'launchpad' : command.action,
       lockAction: !!previous, auto: fromChat || !!previous,
-      onPreview(pick,action) {
+      async onPreview(pick,action,signal,progress) {
         if (busy() || openingProject() || pending || proposal!==previous || !current(source))
           throw Error('Scene changed. Reopen Scan items and choose the object again.');
         const state=read();
@@ -224,9 +216,12 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
         } else {
           const change=Array.isArray(pick) ? scanCollectibles(state,pick) : scanAction(state,pick,action);
           clearChoices();
-          const next=addScanExtras(change,extras,state);
+          const next=await combinedPreview(extras, state, signal, change, progress);
+          signal.throwIfAborted();
+          if (busy() || openingProject() || pending || proposal || !current(source))
+            throw Error('Scene changed. Reopen Scan items and choose the object again.');
           proposal={...source,...next,viaScan:!fromChat};
-          message(next.summary);
+          message(next.summary,next.partial);
         }
         refresh();
         requestAnimationFrame(()=>apply.parentElement.scrollIntoView({block:'nearest'}));
@@ -580,11 +575,12 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       const combined = combinedScanPlan(text);
       if (combined?.scan || combined?.spin && read().definitions.some(o=>o.scanCopy)) return combined;
     }
-    if (mode !== 'talk' || !text || isQuestion(text) || containsKey(text) ||
-        $('includeContext').checked || (!libraryFirst.checked && openAi.active && !openAi.limited)) return false;
+    if (!['talk', 'edit'].includes(mode) || !text || isQuestion(text) || containsKey(text) ||
+        mode === 'talk' && ($('includeContext').checked || !libraryFirst.checked && openAi.active && !openAi.limited)) return false;
     try {
       const combined = combinedChatPlan(text);
       if (combined) return combined;
+      if (mode !== 'talk') return false;
       const state = read();
       if (lightingPreview(text, state.presentation) || challengeRequest(text) || landmarkRequest(text, state)) return true;
       if (isRuleRequest(text)) return !!parseRule(text);
@@ -650,14 +646,16 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     const role = !pinned && !designing && text && propCommand(text);
     const createRole = !pinned && !designing && text && newObjectRole(text);
     const followup = !pinned && !designing && text && objectFollowup(text);
-    const overContextLimit = mode === 'talk' && chat.reviewContext(text);
+    const share = $('includeGameInfo');
+    let overContextLimit = mode === 'talk' && chat.reviewContext(text, share.checked && gameSummary(read()));
     const contextual = mode === 'talk' && $('includeContext').checked;
     const build = !preview.hidden && connection(text);
     const localTool = !build && !pinned && !preview.hidden && useGameTools(text);
     let cloud = false, custom = false, localLaunch = false, target = mode;
     let unknown = false;
     let suggestMissing = false;
-    let searching = false, missingModels = !!build?.combined?.models.missing.length;
+    const mixedModels = localTool?.models || localTool?.extras?.models;
+    let searching = false, missingModels = !!(build?.combined?.models.missing.length || mixedModels?.missing.length);
     if (ready && !build && !localTool && !role && !createRole && !followup && !preview.hidden) {
       try {
         const result = findModels(text);
@@ -709,7 +707,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     $('libraryOption').hidden = review || mode !== 'talk';
     $('onlineOption').hidden = $('libraryOption').hidden || !libraryFirst.checked || cloud || !!pinned ||
       (!!text && !missingModels && !searchOnline.checked);
-    const online = missingModels && searchOnline.checked;
+    const online = missingModels && mode === 'talk' && libraryFirst.checked && searchOnline.checked;
     const downloads = pinned && onlineDownloadsNeeded(pinned.groups);
     $('libraryOption').title = 'Search ' + LIBRARY.length + ' local models from Grab3D, Kenney and tevy. Uncheck for custom designs.';
     const islandMode = build?.island?.mode;
@@ -719,12 +717,19 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     else if (build?.intent) help.textContent = 'Local preview · Checks the path in both directions before you apply. No API credits.';
     else if (build) help.textContent = cloud ? 'Preview with OpenAI can use API credits. AGC tests the route locally.' :
       'Describe a destination and how to reach it. You can include objects on the new landing.';
-    else if (localTool) help.textContent = 'Free local edit · Preview the change before applying it.';
+    else if (localTool) help.textContent = online ? 'Check missing models online and preview the edits locally. No API credits.' :
+      'Free local edit · Preview the change before applying it.';
     else if (downloads) help.textContent = 'Online selection · Confirm the model download when you preview. No API credits.';
     else if (mode === 'talk' && searching) help.textContent = online ?
       'Free search · Check Kenney and tevy for missing models.' : 'Grab3D + Kenney + tevy · Free local search.';
     else updateHelp();
-    $('contextOption').hidden = mode !== 'talk' || !chat.hasPrevious || review;
+    $('gameInfoOption').hidden = mode !== 'talk' || !cloud || !ready || review || !text;
+    if ($('gameInfoOption').hidden && share.checked) {
+      share.checked = false;
+      overContextLimit = chat.reviewContext(text);
+    }
+    $('historyOption').hidden = !chat.hasPrevious;
+    $('contextOption').hidden = mode !== 'talk' || (!chat.hasPrevious && !share.checked) || review;
     $('connectForObjects').textContent = talking ? (openAi.limited ? 'Reconnect OpenAI to chat' : 'Set up OpenAI to chat') : openAi.limited ? 'Reconnect for a custom object' : 'Set up OpenAI for a custom object';
     controls.refresh(!$('inspector').hidden && mode === 'scenery' && !review && !blocked && !$('createTools').hidden && !$('promptPanel').hidden);
     $('starSwitch').hidden = !canUseStarSwitch(read().definitions);
@@ -810,6 +815,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
   const keyWarning = 'That looks like an API key. Enter it only in AI settings in AGC Local.';
   input.oninput = () => {
     chat.close();
+    $('includeGameInfo').checked = false;
     // Multi-line pastes can fire additional input events after clearing.
     if (!input.value && status.textContent === keyWarning) return;
     discard();
@@ -863,18 +869,46 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
     return true;
   }
-  function localCombination(plan, state) {
-    const objects = { library: true, plan, expected: plan.groups.map(g => ({ scale: g.scale === 1 ? null : g.scale })) };
-    return conversationPreview(plan, state, controls.selectionId, {
-      lightingPreview, checkCapacity, describeScenery, objects,
-    });
-  }
-  async function stageCombination(plan, request) {
-    const changes = localCombination(plan, read());
-    if (changes.additions?.some(o => o.kind === 'asset') && !await loadModels(changes.additions, request)) return;
-    proposal = { ...snapshot(), ...changes };
-    if (proposal.launch) describeLaunch();
-    else message('Local preview · ' + changes.summary);
+  // Build one reversible draft. Gameplay takes priority over decoration, so
+  // a missing file or a full scene cannot erase an independent game edit.
+  async function combinedPreview(batch, state, signal, change = {}, progress = message) {
+    if (!batch) return change;
+    const scene = { ...state, ...change };
+    if (change.spawnChange?.spawn)
+      scene.walk = { ...state.walk, spawn:state.walk.spawn.clone().fromArray(change.spawnChange.spawn) };
+    // Treat dependent gameplay actions as one unit. A rejected gameplay
+    // change must not consume the lighting, copy or library parts of a draft.
+    const { models } = batch;
+    const commands = batch.commands.filter(c => c !== 'Night' && c !== 'Daylight');
+    const light = batch.commands.find(c => c === 'Night' || c === 'Daylight');
+    const lighting = light ? lightingPreview(light, scene.presentation) : {};
+    let game = {}, props = {};
+    if (commands.length) {
+      try {
+        const candidate = conversationPreview({ reply:'Local preview', commands, groups:[] }, scene, controls.selectionId,
+          { lightingPreview, checkCapacity, describeScenery });
+        const item = candidate.definitions && scene.definitions.find(o => o.type === 'collectible');
+        if (item && (change.spawnChange || verifiedJumpPickup(scene.walk, scene.definitions, item))) {
+          const next = candidate.definitions.find(o => o.id === item.id);
+          if (!next || !verifiedJumpPickup(scene.walk, candidate.definitions, next))
+            throw new Error('The jump and return could not be verified with these changes.');
+        }
+        game = candidate;
+      } catch (error) {
+        if (error.constructor !== Error || error.choices) throw error;
+        game = { partial:true, summary:'Skipped ' + commands.join(', ') + '. ' + error.message };
+      }
+    }
+    if (models) {
+      const online = mode === 'talk' && libraryFirst.checked && searchOnline.checked && models.missing.length;
+      progress(online ? 'Checking the online model libraries…' : 'Checking the 3D libraries…');
+      const matches = online ? await resolveOnline(models, signal) : models;
+      props = await libraryPreview(matches, { ...scene, ...game }, signal, describeScenery, { combined:true });
+    }
+    const summary = [change.summary, lighting.summary, game.summary, props.summary].filter(Boolean).join(' ');
+    if (!change.definitions && !lighting.presentation && !game.definitions && !props.scenery)
+      throw new Error(summary);
+    return { ...change, ...lighting, ...game, ...props, summary, partial: !!(change.partial || game.partial || props.partial) };
   }
   async function runPreview(allowCloud, event) {
     const text = input.value.trim();
@@ -883,6 +917,11 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     if (command) return scanTool(command,true);
     if (!read().walk?.spawn) return;
     if (containsKey(text)) return input.oninput();
+    // Capture the exact visible text before hiding the review controls.
+    // A summary is opt-in per request, including on a retry.
+    const reviewed = mode === 'talk' ? chat.request(text) : text;
+    if ($('includeGameInfo').checked && ($('gameInfoOption').hidden || reviewed !== $('contextPreview').textContent))
+      return message('Check the game summary again before sending.', true);
     const chosenId = choice && current(choice) ? choice.id : null;
     clearChoices();
     const request = pending = { ...snapshot(), controller: new AbortController() };
@@ -902,21 +941,23 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       const decorate = island?.mode === 'decoration' || (island?.mode === 'choice' && chosenId === 'decoration');
       if (build?.intent && !decorate) return await stageBuild(build.intent, request, build.combined);
       const localTool = !build && !pinned && useGameTools(text);
-      if (localTool?.extras?.groups.length && !await loadModels(localTool.extras.groups,request)) return;
       if (localTool?.scan) {
         pending = null;
         refresh();
         message();
         return scanTool(localTool.scan,true,localTool.extras);
       }
-      if (localTool?.spin) {
+      if (localTool?.spin || localTool?.commands) {
         const state = read();
-        const change = previewScanSpin(localTool.spin, state, chosenId);
-        proposal = { ...snapshot(), ...addScanExtras(change,localTool.extras,state) };
-        message(proposal.summary);
+        const spin = localTool.spin && previewScanSpin(localTool.spin, state, chosenId);
+        const changes = await combinedPreview(spin ? localTool.extras : localTool, state, request.controller.signal, spin);
+        if (pending !== request) return;
+        if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+        proposal = { ...snapshot(), ...changes };
+        if (proposal.launch) describeLaunch();
+        else message((spin ? '' : 'Local preview · ') + changes.summary, changes.partial);
         return;
       }
-      if (localTool?.commands) return await stageCombination(localTool, request);
       if (build?.fallback && !allowCloud) return await stageBuild(build.fallback, request, build.combined);
       if (build && !allowCloud && !decorate)
         throw new Error('I could not verify the full connection. Try “Add a new island connected by a bridge” or “Build a walkable platform on the left”.');
@@ -968,9 +1009,9 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
         return;
       }
       if (build || (!localTool && !createRole && (mode === 'talk' || mode === 'edit' && isQuestion(text)))) {
-        const prompt = mode === 'talk' ? chat.request(text) : text;
-        if (allowCloud && (prompt.length > 400 || containsKey(prompt)))
-          throw new Error('Uncheck the previous exchange or shorten the message. The total limit is 400 characters.');
+        const prompt = reviewed;
+        if (allowCloud && !validPrompt(prompt, true))
+          throw new Error('Review the message or uncheck the previous exchange. Nothing was sent.');
         const intent = build ? {} : currentChatIntent(text);
         const relative = resolveAnchor(intent.relative, read(), chosenId);
         const defaults = !build && localChatDesign(text, intent);

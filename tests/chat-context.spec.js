@@ -87,7 +87,7 @@ test('a new standalone command drops context even after manual selection and a r
   expect(prompts).toEqual([request, 'Add a small house']);
 });
 
-test('multiple clarifications keep the original brief, show omissions and honor Clear chat', async ({ page }) => {
+test('multiple clarifications keep the original brief past 400 characters and honor Clear chat', async ({ page }) => {
   const first = 'How could I decorate this area?';
   const style = 'What kind of house would you like?';
   const material = 'Wood or stone?';
@@ -102,16 +102,59 @@ test('multiple clarifications keep the original brief, show omissions and honor 
   await ask(page, 'u decide', last);
   expect(prompts[2]).toBe(full);
   await page.fill('#gamePrompt', 'blue');
-  await expect(page.locator('#contextNotice')).toContainText('omitted');
-  const compact = await page.textContent('#contextPreview');
-  expect(compact.length).toBeLessThanOrEqual(400);
-  expect(compact).toContain(first);
-  expect(compact).toContain(last);
-  expect(compact).not.toContain(style);
+  await expect(page.locator('#contextNotice')).toContainText('2400');
+  const continued = await page.textContent('#contextPreview');
+  expect(continued.length).toBeGreaterThan(400);
+  expect(continued).toBe(full.replace('Current request: u decide',
+    'Reply: u decide\nAssistant: ' + last + '\nCurrent request: blue'));
   await page.click('#clearChat');
+  await expect(page.locator('#contextOption')).toBeHidden();
   await expect(page.locator('#contextPreview')).toBeEmpty();
   await ask(page, 'blue', 'A blue house.');
   expect(prompts.at(-1)).toBe('blue');
+});
+
+test('only complete recent pairs travel with the first brief and latest question when chat fills up', async ({ page }) => {
+  const first = 'How could I decorate this area?';
+  const replies = Array.from({ length: 8 }, (_, i) =>
+    'Place ' + i + '. ' + 'Keep a wide landing near the water. '.repeat(10) + ' Which color?');
+  const prompts = await open(page, [...replies.map(answer), answer('Ready.')]);
+  await ask(page, first, replies[0]);
+  for (let i = 1; i < replies.length; ++i) await ask(page, 'blue ' + i, replies[i]);
+  await page.fill('#gamePrompt', 'you choose');
+  await expect(page.locator('#contextNotice')).toContainText('omitted');
+  const visible = await page.textContent('#contextPreview');
+  expect(visible.length).toBeLessThanOrEqual(2400);
+  expect(visible).toContain('Previous request: ' + first);
+  expect(visible).not.toContain(replies[0]);
+  expect(visible).not.toContain('Reply: blue 1');
+  expect(visible).toContain('Assistant: ' + replies[6] + '\nReply: blue 7\nAssistant: ' + replies[7]);
+  expect(prompts).toHaveLength(8);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#chatHistory')).toContainText('Ready.');
+  expect(prompts.at(-1)).toBe(visible);
+});
+
+test('a manually included follow-up stays in the visible thread until the user starts fresh', async ({ page }) => {
+  const first = 'How could I decorate this area?';
+  const question = 'Which surface would you like to use?';
+  const extra = 'Why would a wooden bridge work here?';
+  const followup = 'It would connect two river banks. What material should it use?';
+  const prompts = await open(page, [answer(question), answer(followup), answer('All right.')]);
+  await ask(page, first, question);
+  await page.fill('#gamePrompt', extra);
+  await expect(page.locator('#includeContext')).not.toBeChecked();
+  await page.check('#includeContext');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#chatHistory')).toContainText(followup);
+  await page.fill('#gamePrompt', 'you choose');
+  await expect(page.locator('#includeContext')).toBeChecked();
+  expect(await page.textContent('#contextPreview')).toBe('Previous request: ' + first +
+    '\nAssistant: ' + question + '\nReply: ' + extra + '\nAssistant: ' + followup + '\nCurrent request: you choose');
+  await page.uncheck('#includeContext');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#chatHistory')).toContainText('All right.');
+  expect(prompts.at(-1)).toBe('you choose');
 });
 
 test('yes to a smaller alternative does not require the excluded bridge', async ({ page }) => {
@@ -176,4 +219,50 @@ test('a style answer refines parts of an open design while preserving the river,
   const items = await page.evaluate(() => window.agcDebug.scenery.items);
   expect(items.map(o => o.kind)).toEqual(['house', 'custom', 'tree', 'tree', 'tree', 'custom']);
   expect(items[0].scale).toBe(.7);
+});
+
+test('the optional game summary is visible, one-shot, and separate from the conversation', async ({page})=>{
+  const prompts = await open(page, [answer('What kind of game?'), answer('Try a timer.'), answer('Add an enemy.')]);
+  const input = page.locator('#gamePrompt'), share = page.locator('#includeGameInfo');
+  const text = 'How can I improve the game?';
+  await input.fill(text);
+  await expect(share).not.toBeChecked();
+  await share.check();
+  await expect(page.locator('#historyOption')).toBeHidden();
+  const reviewed = await page.textContent('#contextPreview');
+  expect(reviewed).toMatch(/^Game summary: no active gameplay objects/);
+  expect(reviewed).toContain('\nCurrent request: ' + text);
+  expect(prompts).toEqual([]);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#chatHistory')).toContainText('What kind of game?');
+  expect(prompts).toEqual([reviewed]);
+  await input.fill('u decide');
+  await expect(share).not.toBeChecked();
+  await expect(page.locator('#includeContext')).toBeChecked();
+  await expect(page.locator('#contextPreview')).not.toContainText('Game summary');
+  await share.check();
+  const followup = await page.textContent('#contextPreview');
+  expect(followup).toContain('\nPrevious request: ' + text);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#chatHistory')).toContainText('Try a timer.');
+  expect(prompts[1]).toBe(followup);
+  await input.fill('How do I make a harder game?');
+  await share.check();
+  await input.fill('How do I make a much harder game?');
+  await expect(share).not.toBeChecked();
+  await page.click('#previewPrompt');
+  await expect(page.locator('#chatHistory')).toContainText('Add an enemy.');
+  expect(prompts[2]).toBe('How do I make a much harder game?');
+});
+
+test('the shared game summary uses counts without project text, asset data or scan coordinates', async () => {
+  const { gameSummary } = await import('../src/game-summary.js');
+  const secret = 'private room name';
+  const def = { name:secret, id:secret, position:[1155,11,66], enabled:true };
+  const info = gameSummary({ sceneName:secret, scenery:[{assetId:secret}], timeLimit:30,
+    walk:{bridgePath:[[1155,11,66]],portals:[{label:secret}]},presentation:{lighting:secret},
+    definitions:[{...def,type:'enemy',behavior:'guard'}, {...def,type:'enemy',behavior:'chase',enabled:false},
+      {...def,type:'launchpad',scanCopy:{frame:[1155,11,66]}},{...def,type:'goal',requireAll:true}] });
+  for (const word of ['1 goal','1 guard','1 scan copy','walkable bridge','portals','30 s timer']) expect(info).toContain(word);
+  expect(info).not.toMatch(/private|1155|chaser/);
 });

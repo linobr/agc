@@ -185,16 +185,24 @@ test('custom designs send only text on explicit paid preview, with bounded local
   expect(errors).toEqual([]);
 });
 
-test('wrong object replies, mixed gameplay, excessive counts and free alternatives never change the game', async ({page}) => {
+test('a mixed local preview can be discarded, excessive counts and wrong model replies stay blocked', async ({page}) => {
   const {errors, posts}=await start(page);
   await connect(page);
   const before=await gameplay(page);
-  for (const text of ['Add 99 trees','Add a car and a guard']) {
-    await page.fill('#gamePrompt',text);
-    await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');
-    await page.click('#previewPrompt');
-    await expect(page.locator('#applyPrompt')).toBeHidden();
-  }
+  await page.fill('#gamePrompt','Add 99 trees');
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await page.fill('#gamePrompt','Add a car and a guard');
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('stand guard');
+  await expect(page.locator('#promptStatus')).toContainText(/car/i);
+  await expect(page.locator('#applyPrompt')).toBeEnabled();
+  expect(await gameplay(page)).toEqual(before);
+  await page.click('#cancelPrompt');
+  expect(await placed(page)).toEqual([]);
+  expect(await gameplay(page)).toEqual(before);
   await page.fill('#gamePrompt','Add a red car');
   await page.click('#localPreview');
   await expect(page.locator('#promptStatus')).toContainText('1 car');

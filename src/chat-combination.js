@@ -1,12 +1,13 @@
 import { scanCommand, scanSpinRequest } from './scan-actions.js';
-import { LIBRARY } from './asset-catalog.mjs';
+import { LIBRARY, assetById } from './asset-catalog.mjs';
+import { ONLINE } from './online-catalog.mjs';
 import { requiresWalkBuild } from './build-intent.mjs';
 import { challengeRequest } from './challenges.js';
-import { queryLibrary } from './library-query.js';
+import { commandCuts, queryLibrary } from './library-query.js';
 import { interpret } from './prompt-intent.js';
 import { normalizeRequest } from './prompt-language.js';
 import { containsKey, validChatPlan } from './prompt-plan.mjs';
-import { add, invalid } from './scenery-intent.js';
+import { add, invalid, quantities, placement } from './scenery-intent.js';
 import { foldScenery } from './scenery-reference.js';
 
 // Translate one additive gameplay clause with the regular command parser.
@@ -75,28 +76,50 @@ export function combinedChatPlan(text) {
   const input = normalizeRequest(text).replace(/ and then | und dann /g, ' and ');
   if (invalid.test(foldScenery(input))) return null;
   if (text.includes('?') && !/^(?:(?:please|bitte) )?(?:(?:can|could|would|will) you|kannst du) /i.test(text.trim())) return null;
-  const clauses = input.split(/, ?(?:(?:and|und) )?|[.;] | (?:and|und|plus|&|\+) /);
+  const cuts = commandCuts(input, /, ?(?:(?:and|und) )?|[.;] | (?:and|und|plus|&|\+) /g);
+  const clauses = piecesOf(input, cuts);
   if (clauses.length < 2 || clauses.length > 4 || clauses.includes('')) return null;
   return planClauses(clauses);
+}
+
+function piecesOf(s, cuts) {
+  return Array.from({length:cuts.length+1}, (_,i)=>
+    s.slice(i ? cuts[i-1].index+cuts[i-1][0].length : 0,cuts[i]?.index).trim());
 }
 
 function planClauses(clauses, withScan = false) {
   try {
     const batch = splitChatCommands(clauses);
     if (!batch || (!withScan && batch.tools.size < 2)) return null;
-    // A scan challenge verifies its own jump, pickup and return. Adding
-    // gameplay objects here would invalidate that check.
-    if (withScan && [...batch.tools].some(t => t !== 'light' && t !== 'library')) return null;
-    const plan = { reply: 'Local preview', commands: batch.commands, groups: [] };
+    // A second pad requires a separate surface choice. Other gameplay
+    // edits are staged against the new state and the jump is tested again.
+    if (withScan && batch.tools.has('pad')) return null;
     for (const { clause, shared } of batch.extras) {
       if (requiresWalkBuild(clause)) return null;
-      const match = queryLibrary(clause, LIBRARY, { bare: true });
-      if (!match || match.missing.length || match.groups.length !== 1) return null;
+      const match = queryLibrary(clause, LIBRARY, { bare: true, vocabulary: ONLINE });
+      if (!match || match.missing.length + match.groups.length !== 1) return null;
+      const words = foldScenery(clause);
+      // Only explicit model requests can become a named omission. Never
+      // reinterpret an unknown action as a prop to be silently skipped.
+      if (match.missing.length && !add.test(words) && !quantities.has(words.split(' ')[0]) && !/^[1-8] /.test(words)) return null;
       // A trailing location in a list can modify the entire list.
-      if (shared && match.groups[0].placement !== 'auto' && !add.test(foldScenery(clause))) return null;
-      plan.groups.push(match.groups[0]);
+      if (shared && placement(words).placement && !add.test(words)) return null;
     }
-    return validChatPlan(plan) ? plan : null;
+    const { commands } = batch;
+    if (!batch.extras.length) return { commands };
+    // Semicolons retain separate placements. Re-parse the complete list to
+    // check the eight-model limit including any unavailable entries.
+    const lookupText = batch.extras.map(e => e.clause).join('; ');
+    const options = { bare: true, vocabulary: ONLINE };
+    const models = queryLibrary(lookupText, LIBRARY, options);
+    if (!models || models.groups.length + models.missing.length !== batch.extras.length ||
+        !validChatPlan({ reply:'Local preview', commands, groups:models.groups })) return null;
+    if (models.missing.length) {
+      const indexed = queryLibrary(lookupText, LIBRARY, { ...options, fallback: ONLINE });
+      models.lookupText = lookupText;
+      models.hints = indexed?.groups.map(g => assetById(g.assetId)).filter(m => m.online).map(m => m.name);
+    }
+    return { commands, models };
   } catch { return null; }
 }
 
@@ -107,10 +130,9 @@ export function combinedScanPlan(text) {
       !/\b(?:spin|spinning|rotate|rotating|drehen|drehung|rotieren|scan|scanned|jump|collectible|sprungfeld|sprungaufgabe)\b/i.test(text) ||
       /[?\p{Cc}\p{Cf}]|\d[.,]\d/u.test(text) || containsKey(text)) return null;
   const s = normalizeRequest(text);
-  const cuts = [...s.matchAll(/(?:[,;.!] *(?:(?:and|und) )?| (?:and|und|plus|&|\+) )(?:(?:then|dann|also|auch) )*/g)];
+  const cuts = commandCuts(s, /(?:[,;.!] *(?:(?:and|und) )?| (?:and|und|plus|&|\+) )(?:(?:then|dann|also|auch) )*/g);
   if (!cuts.length || cuts.length > 6) return null;
-  const pieces = Array.from({length:cuts.length+1}, (_,i)=>
-    s.slice(i ? cuts[i-1].index+cuts[i-1][0].length : 0,cuts[i]?.index).trim());
+  const pieces = piecesOf(s, cuts);
   if (pieces.includes('')) return null;
   for (let i=0; i<pieces.length; i++) {
     for (let j=Math.min(i+2,cuts.length); j>=i; j--) {

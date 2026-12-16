@@ -122,7 +122,7 @@ In **AI Prompt → Scan items**, tap a surface and choose a jump pad, collectibl
 
 Try “Make the fidget spinner on the table spin and launch me up. Put a star above it.” in an empty game. Tap the magnified view or use the arrow keys to correct the mark. Adjust **Surface size** before extracting. A change to the mark clears the previous cutout. Check the proposed start and return goal, then apply. Try “Make it spin faster” or “Stop the spinner spinning” to preview a speed change locally. Choose the copy if several match.
 
-You can combine a scan action with bundled models or lighting in one local preview. For example, try “Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.” After applying, try “Make it spin faster and switch to night”. **Undo** restores the whole previous step.
+You can combine a scan action with models, lighting or a gameplay change in one preview. For example, try “Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.” After applying, try “Make it spin faster and add a guard”. AGC checks the jump and return again with the guard in place. **Undo** restores the whole previous step.
 
 **In a browser**, open **Scan items**. Choose **Search by name** to find a specific item (about 360.5 MB) or **Discover items** to suggest objects (about 433.6 MB). Both are optional and reuse the shared CLIP model. Installing both uses about 638 MB of verified models from Hugging Face in total, plus about 28 MB of tools from AGC. Use Wi-Fi and a recent browser with available storage and memory. The first search can take several minutes. **Cancel** stops it. Choose **Current view** for a faster single view. **Remove saved browser models** clears the search and cutout models for this site. Browser storage can also be cleared automatically. You can always mark a point by hand.
 
@@ -147,13 +147,13 @@ Press **Esc** and try “Make it bigger” in **Edit game**. This local edit tar
 
 ### Ask a question or combine edits
 
-In **+ → AI chat**, you can [add library models](#add-scenery) and combine simple edits without a key. Try “Make it night, add a guard and build a lighthouse”. With **Search 3D libraries first** enabled, AGC checks the entire request locally. Review all three changes in one preview. **Undo** removes them together.
+In **+ → AI chat**, you can [add library models](#add-scenery) and combine simple edits without a key. Try “Make it night, add a guard and build a lighthouse”. With **Search 3D libraries first** enabled, AGC checks the entire request locally. Review all three changes in one preview. If a model is missing or has no room, check the list of skipped items. **Apply available changes** accepts the remaining edits. **Discard** leaves the scene unchanged. **Undo** removes them together.
 
 For advice and more complex requests, connect OpenAI using the [current AGC Local package](#connect-your-own-openai-key). Quit and replace older copies before connecting. Ask “How could I make my game more challenging?” for advice without changing the scene. Or try “Make it night, add a guard and build a small observatory with a gold dome”. Select **Preview with OpenAI** to send a request. Even a question can use API credits.
 
 AGC checks up to four supported actions plus scenery together before **Apply changes**. AI chat cannot run arbitrary code or replace an existing game. Use **Edit game** to review a replacement.
 
-Answer a clarification with “u decide”, “you choose”, “the first one” or a short design detail. **Include previous exchange** shows the original request and the question. Uncheck it to send just your reply. Follow-up details are included as space allows. If the 400-character limit leaves out intermediate replies, the editor tells you. A fresh instruction such as “Add a small house” starts a new request. **Clear chat** removes the history held in memory for this scene.
+Answer a clarification with “u decide”, “you choose”, “the first one” or a short design detail. **Include previous exchange** shows the original request and the question. Uncheck it to send just your reply. Follow-up details are included as space allows. Each message allows 400 characters. The combined text can contain up to 2,400 characters. AGC flags omitted replies. A fresh instruction such as “Add a small house” starts a new request. **Clear chat** removes the history held in memory for this scene.
 
 ![Pine Island with a treasure hunt applied and the next prompt in the sidebar](docs/assets/agc-prompt-en.png)
 
@@ -360,7 +360,7 @@ In **Edit game** or **Objects**, the same two library models can be previewed lo
 #### Keep a scene open in the hosted editor
 
 1. Start the latest [AGC Local](https://linobr.github.io/agc/agc-local.zip). If it shows `http://127.0.0.1:41683/agc/`, choose **AI setup → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). If the port differs or your browser blocks pop-ups, use AGC Local directly.
-2. Choose **+ → AI chat** and type your request. For a custom design, uncheck **Search 3D libraries first**. Click **Preview with OpenAI**. In the local window, check the address and prompt. Enter or import your key there.
+2. Choose **+ → AI chat** and type your request. For a custom design, uncheck **Search 3D libraries first**. Click **Preview with OpenAI**. In the local window, check the address and prompt. Enter or import your key there. **Show AGC Local** brings the review window forward. The countdown shows how long you have to confirm. If it expires, the editor keeps your text and waits for you to try again.
 3. For a conversation, check **Keep key for this tab** in the local window and leave it open. Without this choice the key expires after one request.
 4. In AI chat, optionally check **Send the next 5 chats from the editor** before confirming locally. Enable this only for a tab you trust. After this first confirmation, click **Preview with OpenAI** in the editor for each additional chat request. These clicks may spend credits without another local prompt. Failed attempts count too. After five requests, confirm locally again. Other modes always require local confirmation.
 5. Choose **Disconnect** to end the session. Closing the local window, reloading the editor or 30 minutes without a request also ends reuse. The hosted editor receives the validated reply and proposal. The key and session token stay off the website.
@@ -373,7 +373,9 @@ OpenAI previews can consume [API credits](https://help.openai.com/en/articles/90
 
 #### What leaves your device
 
-The local server holds your key in memory and uses it to authenticate requests to OpenAI. Only the local editor or confirmation window receives a random session token. The hosted website never receives your key. Sessions expire after 30 minutes of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API using [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) and `store: false`. Only **Include previous exchange** adds the displayed prior text. The scan and project file stay on your device. AGC validates each proposal against the schema for that mode and saves only applied changes. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
+The local server holds your key in memory and uses it to authenticate requests to OpenAI. Only the local editor or confirmation window receives a random session token. The hosted website never receives your key. Sessions expire after 30 minutes of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API using [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) and `store: false`. **Include previous exchange** adds the displayed prior text. For advice about your level, type a question in **AI chat** and select **Include game summary once**. Check the exact text before sending. It includes gameplay counts and settings such as a timer or bridge. The option starts off and resets on edit or submission. The summary omits names, positions and files. The scan and project file stay on your device. AGC validates each proposal against the schema for that mode and saves only applied changes. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
+
+When you return to an older web editor tab, AGC can show an update notice. Save your project and copy any unsent text before refreshing. AGC leaves the tab open.
 
 AGC remembers setup preferences and drafts by browser address. If AGC Local starts on another port because the usual one is busy, that address has its own settings.
 
@@ -532,7 +534,7 @@ AGC is a prototype for collection games and interactive scans. Prompts edit supp
 | Walk input | Up to 100,000 triangles, with additional density, region and spawn checks |
 | Generated route | 1–5 pickups and a return goal |
 | Enemies | Up to four additions per prompt and eight total |
-| Prompt | 400 characters including any previous exchange you choose to send |
+| Prompt | 400 characters per message, up to 2,400 with the visible chat context |
 | AI chat proposal | Up to 4 supported commands plus scenery |
 | Scenery | Up to 8 additions per prompt and 48 objects per scene |
 | Custom designs | 1–16 shapes per design, up to 32 across groups before repetition |

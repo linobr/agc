@@ -360,15 +360,15 @@ test('German answers, explicit opt-out, unrelated edits and Clear chat honor vis
   expect(posts[4]).toEqual(request('ja'));
 });
 
-test('an overlong exchange is blocked before a paid preview and can be omitted', async ({ page }) => {
+test('a long exchange can be reviewed and omitted before sending the current reply alone', async ({ page }) => {
   const posts = await openChat(page, [answer('A tree near the river. '.repeat(15) + 'Should I add it?'), answer('Ready.')]);
   await ask(page, posts, 'How could I decorate the forest?');
   await expect(page.locator('#chatHistory')).toContainText('Should I add it?');
   await page.fill('#gamePrompt', 'yes');
   await expect(page.locator('#includeContext')).toBeChecked();
   await expect(page.locator('#contextNotice')).toContainText('400 characters');
-  await expect(page.locator('#previewPrompt')).toBeDisabled();
-  await page.press('#gamePrompt', 'Enter');
+  await expect(page.locator('#previewPrompt')).toBeEnabled();
+  expect((await page.textContent('#contextPreview')).length).toBeGreaterThan(400);
   expect(posts).toHaveLength(2);
   await page.uncheck('#includeContext');
   await expect(page.locator('#previewPrompt')).toBeEnabled();

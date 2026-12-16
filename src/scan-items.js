@@ -407,15 +407,15 @@ export function initScanItems({ entry, camera, renderer, getSpawn, isRoom, scanU
   preview.onclick = () => {
     const s = session;
     if (!active(s) || s.busy || !s.pick) return;
-    try {
+    task(s, async (signal, progress) => {
       const picked = { ...s.pick, diameter:diameter(s), label:name.value.trim() || s.pick.label };
       if (!$('itemCopyOptions').hidden && copy.checked) {
         picked.scanCopy = describeCopy(s.model, picked, s.mask);
         prepareCopy(renderer, s.model, picked.scanCopy);
       }
-      s.onPreview(batch.checked?s.matches:picked,action.value);
-      close();
-    } catch(error) { message(error.message,true); }
+      await s.onPreview(batch.checked?s.matches:picked,action.value,signal,progress);
+      if (active(s) && !signal.aborted) close();
+    });
   };
   cut.onclick = browserCut.onclick = event => {
     const s = session;

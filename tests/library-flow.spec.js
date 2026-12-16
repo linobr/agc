@@ -135,3 +135,50 @@ test('compact search stays within the requested model family and honors explicit
   const unrelated = LIBRARY.filter(o => /chair|desk|bush/i.test(o.name));
   expect(compactModels(groups, unrelated)).toEqual(groups);
 });
+
+test('free mixed preview names skipped models and commits all available edits in one step', async ({page}) => {
+  const verify = await open(page);
+  const read = () => page.evaluate(() => ({
+    objects:window.agcDebug.scenery.items.map(o=>o.assetId),
+    gameplay:window.agcDebug.gameplay.editor.definitions.map(o=>o.behavior || o.type),
+  }));
+  const before = await read();
+  const prompt = 'Add a guard, a lighthouse and a moon puppy';
+  await submit(page,prompt);
+  await expect(page.locator('#promptStatus')).toContainText('Not found locally: moon puppy');
+  await expect(page.locator('#promptStatus')).toContainText('stand guard');
+  await expect(page.locator('#applyPrompt')).toHaveText('Apply available changes');
+  expect(await read()).toEqual(before);
+  await page.click('#cancelPrompt');
+  expect(await read()).toEqual(before);
+  await submit(page,prompt);
+  await page.click('#applyPrompt');
+  const after = await read();
+  expect(after.objects).toHaveLength(1);
+  expect(after.objects[0]).toContain('lighthouse');
+  expect(after.gameplay).toContain('guard');
+  await expect(page.locator('#chatHistory')).toContainText('Not found locally: moon puppy');
+  await page.click('#undoPrompt');
+  expect(await read()).toEqual(before);
+  await page.click('#redoPrompt');
+  expect(await read()).toEqual(after);
+  verify();
+});
+
+test('an unavailable gameplay action keeps unrelated changes and never offers an empty edit',async({page})=>{
+  const verify = await open(page);
+  await submit(page,'Make all enemies faster and add a moon puppy');
+  await expect(page.locator('#promptStatus')).toContainText('no enemies');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await submit(page,'Make it night, make all enemies faster and add a tree');
+  await expect(page.locator('#promptStatus')).toContainText('no enemies');
+  await expect(page.locator('#promptStatus')).toContainText('moonlight');
+  await expect(page.locator('#applyPrompt')).toHaveText('Apply available changes');
+  await page.click('#applyPrompt');
+  expect(await items(page)).toHaveLength(1);
+  await expect(page.locator('#lightingMode')).toHaveValue('moonlight');
+  await page.click('#undoPrompt');
+  expect(await items(page)).toEqual([]);
+  await expect(page.locator('#lightingMode')).not.toHaveValue('moonlight');
+  verify();
+});

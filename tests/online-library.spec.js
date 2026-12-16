@@ -163,3 +163,26 @@ test('picker requires download permission for a manually pinned online model, wi
   expect(requests).toEqual([balcony.source]);
   expect(unexpected).toEqual([]);
 });
+
+test('a local game edit can include online library matches only after opting in', async ({ page }) => {
+  const { requests, unexpected } = await open(page);
+  await page.fill('#gamePrompt','Add a guard, a balcony and a moon puppy');
+  await expect(page.locator('#searchOnline')).not.toBeChecked();
+  await page.press('#gamePrompt','Enter');
+  await expect(page.locator('#promptStatus')).toContainText('to look for Balcony');
+  await expect(page.locator('#applyPrompt')).toHaveText('Apply available changes');
+  await page.click('#cancelPrompt');
+  expect(requests).toEqual([]);
+  await page.check('#searchOnline');
+  await page.press('#gamePrompt','Enter');
+  await expect(page.locator('#promptStatus')).toContainText('1 balcony');
+  await expect(page.locator('#promptStatus')).toContainText('Not found in the 3D libraries: moon puppy.');
+  await expect(page.locator('#applyPrompt')).toHaveText('Apply available changes');
+  expect(await objects(page)).toEqual([]);
+  await page.click('#applyPrompt');
+  expect(await objects(page)).toEqual([balcony.id]);
+  await page.click('#undoPrompt');
+  expect(await objects(page)).toEqual([]);
+  expect(requests).toEqual([catalogUrl,balcony.source]);
+  expect(unexpected).toEqual([]);
+});

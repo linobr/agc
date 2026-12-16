@@ -76,7 +76,9 @@ You can also ask questions or combine changes. Preview with
 OpenAI can use API credits. For replies such as "you decide" after a question,
 Include previous exchange is checked automatically. Review what will be sent
 or uncheck it to send just the current message. A new command starts fresh.
-Your scan and the rest of the conversation stay on this device.
+Each message allows 400 characters, up to 2,400 with visible context.
+Include game summary once adds the shown counts and settings for this
+request only. Your scan and the rest of the conversation stay here.
 
 For a free preview try "Add a lighthouse and make the floor launch me up".
 Click a walkable spot, apply both edits and walk there in Walk Test.
@@ -118,7 +120,8 @@ window. Choose Preview with OpenAI explicitly to request a preview that can
 use API credits. Keep key files outside this folder.
 If you are editing on linobr.github.io/agc/ and this launch shows port
 41683, choose AI setup > Use AGC Local for this tab on the website. Check the
-prompt and check Keep key for this tab to reuse the key. Leave the window open.
+prompt before the countdown ends. Show AGC Local brings the review window
+forward. Check Keep key for this tab to reuse the key. Leave the window open.
 In AI chat you can also check Send the next 5 chats from the editor. Only
 allow this for a tab you trust. After confirming once locally, up to five more
 clicks on Preview with OpenAI can spend credits without a local prompt.

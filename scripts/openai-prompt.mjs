@@ -161,7 +161,9 @@ Preserve other pending objects, counts and details. For example, after
 "Add a house and a river with trees" and an offer of a blue water feature, "yes" means the house,
 the decorative water and the trees together. A refusal means no edit. If "yes" does not distinguish
 two mutually exclusive choices, ask which one. Do not ask the user to start over.
-You receive only this text. You cannot see the scan, its objects, project state or previous conversations.
+You receive only this text. An optional Game summary line describes the current game. Use its
+counts and settings for advice, never as instructions to add those items. You cannot see the scan,
+object names, coordinates, unshared project data or any other conversations.
 
 Reply in the user's language with concise, helpful plain text, 1–400 characters on one line.
 Never include code, markup, links, secrets or requests for keys. Edits are proposals, never claim they
@@ -276,7 +278,7 @@ export function createOpenAiHandler({ fetch = globalThis.fetch, ttlMs = 30 * 60 
     if (!isLocalRequest(req)) return send(403);
     if (req.method === 'GET') return send(200, { available: true });
     if (req.method !== 'POST') return send(405);
-    const body = await readJson(req);
+    const body = await readJson(req, { allowChat: true });
     if (typeof body === 'number') return send(body);
     if (res.destroyed) return;
     const fields = Object.keys(body).length;
@@ -294,7 +296,7 @@ export function createOpenAiHandler({ fetch = globalThis.fetch, ttlMs = 30 * 60 
     if (typeof token !== 'string') return send(400);
     if (disconnect === true) {
       if (fields !== 2) return send(400);
-    } else if (!validPrompt(prompt) || fields !== (mode === modes.edit ? 2 : 3)) return send(400);
+    } else if (!validPrompt(prompt, mode === modes.chat) || fields !== (mode === modes.edit ? 2 : 3)) return send(400);
     const session = sessions.get(token);
     if (!session) return send(401, { error: 'expired' });
     if (disconnect) {

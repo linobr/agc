@@ -173,3 +173,21 @@ test('an applied jump challenge remains Ready to play after saving and reopening
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
   await check();
 });
+
+test('a moving or stationary enemy must not intercept the verified jump and return', async () => {
+  const { verifiedJumpPickup } = await import('../src/jump-verification.js');
+  const { createEnemy } = await import('../src/enemies.js');
+  const state = room(2.76);
+  const { definitions, spawnChange } = scanAction(state, { point:new Vector3(), label:'Toy' }, 'challenge');
+  const [pad, star] = definitions;
+  const spawn = new Vector3().fromArray(spawnChange.spawn);
+  const walk = {...state.walk,spawn};
+  for (const kind of ['guard','patrol']) {
+    const enemy = createEnemy([4,.6,3],kind);
+    const game = [...definitions,enemy];
+    expect(verifiedJumpPickup(walk,game,star)).toBe(true);
+    enemy.position = [(pad.position[0]+spawn.x)/2,.6,(pad.position[2]+spawn.z)/2];
+    enemy.radius = .25;
+    expect(verifiedJumpPickup(walk,game,star)).toBe(false);
+  }
+});

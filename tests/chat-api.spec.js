@@ -100,6 +100,28 @@ test('a follow-up uses only explicit clarification text and never forwards an un
   expect(calls).toHaveLength(4);
 });
 
+test('chat alone accepts 2400 reviewed code points including UTF-8, and rejects invalid context before spending a preview', async () => {
+  const { calls, post } = service(question);
+  const { token } = await post({ key, single: true });
+  const first = 'Previous request: ' + '🌊'.repeat(400);
+  const pair = '\nAssistant: ' + '🏝'.repeat(400) + '\nReply: ' + '🌲'.repeat(400);
+  const last = '\nAssistant: ' + '🏠'.repeat(300) + '\nCurrent request: ';
+  const thread = first + pair + pair + last;
+  const exact = thread + 'y'.repeat(2400 - [...thread].length);
+  expect([...exact]).toHaveLength(2400);
+  expect(Buffer.byteLength(exact)).toBeGreaterThan(2048);
+  for (const flags of [{}, { mission: true }, { scenery: true }])
+    expect(await post({ token, prompt: exact, ...flags })).toEqual({ status: 413 });
+  for (const invalid of [exact + 'x', first + 'x' + last + 'yes', first + last + 'x'.repeat(401),
+    first + pair + 'x' + last + 'yes', first + pair + last + key, first + pair + '\nAssistant: ' + key + '\nCurrent request: yes',
+    first + last + ' ', first + last + key, first + last + '\ud800', first + pair])
+    expect(await post({ token, chat: true, prompt: invalid })).toEqual({ status: 400 });
+  expect(await post({ token, chat: true, prompt: 'a'.repeat(16500) })).toEqual({ status: 413 });
+  expect(calls).toHaveLength(0);
+  expect(await post({ token, chat: true, prompt: exact })).toEqual({ status: 200, plan: question });
+  expect(calls.map(call => call.input)).toEqual([exact]);
+});
+
 test('chat and existing editor modes never accept each other’s plans', async () => {
   const edit = { action: 'add', gems: 0, enemies: 1, behavior: 'guard', pace: 'normal' };
   const mission = { items: ['gem'], enemies: [], checkpoint: false, seconds: 0, lighting: 'keep' };
@@ -136,4 +158,18 @@ test('chat and scenery map library IDs from a strict enum and reject injected so
     }
     for (const _ of unsafe) expect(await ask()).toEqual({ status: 422 });
   }
+});
+
+test('game summary with a full-length prompt is bounded and confined to chat', async () => {
+  const { calls, post } = service(question,question);
+  const { token } = await post({key});
+  const info = 'Game summary: 1 goal, 3 pickups.';
+  const body = info + '\nCurrent request: ' + 'q'.repeat(400);
+  for (const invalid of [body+'x',info+'\n'+key+'\nCurrent request: '+'y'.repeat(380),
+    info+'x'.repeat(390)+'\nCurrent request: advice'])
+    expect(await post({ token, prompt:invalid, chat:true })).toEqual({ status:400 });
+  expect(await post({token,prompt:body})).toEqual({status:400});
+  const follow = info + '\nPrevious request: '+'q'.repeat(360)+'\nAssistant: Ideas?\nCurrent request: yes';
+  for (const prompt of [body,follow]) expect(await post({token,prompt,chat:true})).toEqual({status:200,plan:question});
+  expect(calls.map(call=>call.input)).toEqual([body,follow]);
 });

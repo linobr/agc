@@ -1,3 +1,15 @@
+.review-clock {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 9px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #205b45;
+  background: var(--mint);
+}
+.review-clock.urgent { color: #764408; background: #fff0d5; }
 #aiDialog #aiReviewPrompt {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

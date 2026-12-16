@@ -4,7 +4,8 @@ import { WalkPlayer } from './walk.js';
 function playRound(walk, definitions, dx, dz, delay, budget) {
   const player = new WalkPlayer(walk, definitions);
   const session = new GameSession(definitions, () => 0);
-  session.returnToSpawn(walk.spawn);
+  // Start exactly like Game Test. A respawn grants two seconds of immunity
+  // and would hide contact with an enemy on the way to the pad.
   let picked = -1;
   // Use the same fixed time step as Game Test. Do not accept a pickup
   // collected from adjacent high ground before the pad actually fires.
@@ -13,7 +14,8 @@ function playRound(walk, definitions, dx, dz, delay, budget) {
     const dir = i<48 ? 0 : picked<0 || i<picked+delay ? 1 : -1;
     player.step(1/120,dir*dx,dir*dz);
     if (budget.contacts !== undefined && budget.contacts <= 0) return false;
-    session.tick(player.position,1/120,walk,player.grounded);
+    if (session.tick(player.position,1/120,walk,player.grounded) === 'caught') return false;
+    if (budget.contacts !== undefined && budget.contacts <= 0) return false;
     if (player.respawnVersion!==1 || player.launchVersion>1) return false;
     if (picked<0 && session.collected.size) {
       if (!player.launchVersion || player.grounded) return false;
@@ -34,10 +36,12 @@ export function verifyJumpRoundTrip(walk, definitions, dx, dz, budget) {
 const checks = new WeakMap();
 const same = (a,b) => Math.abs(a-b) < 1e-5;
 
-// Only the simple pad, airborne pickup and return goal layout qualifies.
+// Keep one pad, airborne pickup and return goal. Simulate any extra enemies
+// and checkpoints too, so a guard blocking the run invalidates the proof.
 // No project flag, label or object name is trusted as evidence of playability.
 export function verifiedJumpPickup(walk, definitions, pickup) {
-  if (pickup.type !== 'collectible' || definitions.length !== 3 ||
+  if (pickup.type !== 'collectible' || !definitions.includes(pickup) ||
+      definitions.filter(o => o.type !== 'enemy' && o.type !== 'checkpoint').length !== 3 ||
       definitions.some(o => !o.enabled || o.rules.length) ||
       walk.portals?.length || walk.bridgePath || !walk.nearby || !walk.spawn?.clone) return false;
   const pad = definitions.find(o => o.type === 'launchpad');

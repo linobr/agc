@@ -73,6 +73,18 @@ function indexLibrary(entries) {
   return index;
 }
 
+// Keep separator offsets in the original request. The chat parser can split
+// around a catalog title like “Plaza Table and Chairs”, never inside it.
+export function commandCuts(input, separator) {
+  if (!/[,;.!&+]| (?:and|und|plus) /.test(input)) return [];
+  let masked = input;
+  for (const entries of [LIBRARY, ONLINE]) {
+    const pattern = indexLibrary(entries).joinedTitle;
+    if (pattern) masked = masked.replace(pattern, title => 'x'.repeat(title.length));
+  }
+  return [...masked.matchAll(separator)];
+}
+
 // Use the existing bilingual dictionary solely for a second lookup. A
 // translation without a matching model still counts as a missing item.
 function lookupModel(noun, lookup, translate = true) {

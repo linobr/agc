@@ -187,13 +187,14 @@ test('batch suggestions use one reversible proposal, including when a location i
   await page.route('**/agc/api/vision',route=>route.request().method()==='GET' ? route.fallback() :
     route.fulfill({json:{results:hits}}));
   const before=await state(page);
-  await page.fill('#gamePrompt','Turn all items in my scan into collectibles');
+  await page.fill('#gamePrompt','Turn all items in my scan into collectibles and make it night');
   await page.press('#gamePrompt','Enter');
   await expect(page.locator('#itemBatch')).toBeChecked();
   await expect(page.locator('#itemName')).toBeDisabled();
   await expect(page.locator('#itemResults button')).toHaveCount(3);
   await page.click('#itemPreview');
   await expect(page.locator('#promptStatus')).toContainText('Skipped');
+  await expect(page.locator('#promptStatus')).toContainText('moonlight');
   await expect(page.locator('#applyPrompt')).toHaveText('Apply available changes');
   expect(await state(page)).toEqual(before);
   await page.click('#applyPrompt');

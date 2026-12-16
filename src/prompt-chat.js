@@ -1,4 +1,5 @@
 import { normalizeRequest } from './prompt-language.js';
+import { chatContextLimit, previousLabel, currentLabel, summaryLabel, validPrompt } from './prompt-plan.mjs';
 
 const $ = id => document.getElementById(id);
 
@@ -38,8 +39,11 @@ function replyType(text, question) {
 export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, contextChanged }) {
   const menu = $('promptMenu'), feed = $('chatFeed'), history = $('chatHistory');
   const triggers = [$('ideaPlus'), $('promptPlus'), $('chatMode')];
-  let opener, original = '', lastAnswer = '', question = null, exchanges = [], manual;
+  let opener, original = '', lastAnswer = '', question = null, exchanges = [], truncated = false, manual;
   const include = $('includeContext'), context = $('contextPreview');
+  const share = $('includeGameInfo');
+  let summary = '';
+  share.onchange = () => contextChanged();
   const note = document.createElement('span');
   note.id = 'contextNotice';
   note.setAttribute('role', 'status');
@@ -48,19 +52,23 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
   include.setAttribute('aria-describedby', 'contextNotice contextPreview');
 
   function compose(text) {
-    if (!original || !include.checked) return { body: text, omitted: false };
+    if (!original || !include.checked)
+      return { body: summary ? summary + currentLabel + text : text, omitted: false };
     // Keep the initial request and the latest question intact. Include as
     // many whole clarification pairs as fit, most recent first.
-    const first = 'Previous request: ' + original;
-    let tail = (lastAnswer ? '\nAssistant: ' + lastAnswer : '') + '\nCurrent request: ' + text;
+    const first = (summary ? summary + '\n' : '') + previousLabel + original;
+    let tail = (lastAnswer ? '\nAssistant: ' + lastAnswer : '') + currentLabel + text;
+    let size = [...first, ...tail].length;
     for (let i = exchanges.length - 1; i >= 0; --i) {
-      if (first.length + exchanges[i].line.length + tail.length > 400)
+      size += [...exchanges[i].line].length;
+      if (size > chatContextLimit)
         return { body: first + tail, omitted: true };
       tail = exchanges[i].line + tail;
     }
-    return { body: first + tail, omitted: false };
+    return { body: first + tail, omitted: truncated };
   }
-  function reviewContext(text) {
+  function reviewContext(text, info) {
+    summary = share.checked && info ? summaryLabel + info : '';
     const type = replyType(text, question);
     // Keep an explicit opt-out on retries. Don't let a manually selected
     // follow-up remain attached when the field is replaced by a fresh edit.
@@ -70,32 +78,39 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
       else manual.text = text;
     }
     include.checked = manual?.include ?? !!type;
-    const { body, omitted } = include.checked ? compose(text) : { body: '' };
-    const over = body.length > 400;
-    const notice = over ? 'Over 400 characters. Shorten your reply or uncheck the box to send only your message.' :
-      omitted ? 'Earlier replies omitted to fit 400 characters. Review the text below.' :
-      body && !manual ? 'Replying to OpenAI. Uncheck to start fresh.' : '';
+    const { body, omitted } = include.checked || summary ? compose(text) : { body: '' };
+    const invalid = !!body && !!text && !validPrompt(body, true);
+    const notice = invalid ? 'Shorten the message or uncheck the extra context.' :
+      omitted ? 'Earlier replies omitted. Review the text below or uncheck to start fresh.' :
+      summary && !include.checked ? 'Only this request will include the summary below.' :
+      body ? 'Up to 400 characters per message, ' + chatContextLimit + ' including context. Uncheck to start fresh.' : '';
     if (notice !== note.textContent) note.textContent = notice;
     note.hidden = !notice;
-    note.classList.toggle('warning', over || !!omitted);
+    note.classList.toggle('warning', invalid || !!omitted);
     if (body !== context.textContent) context.textContent = body;
     context.hidden = !body;
-    return over;
+    return invalid;
   }
   function forgetSelection() {
     manual = null;
+    share.checked = false;
     reviewContext('');
   }
   function remember(text, answer = '', applied = false) {
     // Only continue a clarification thread the user actually included.
     // Never attach generated summaries, which may contain scene labels.
-    if (!applied && include.checked && replyType(text, question)) {
+    if (text && answer && !applied && include.checked && question !== null) {
+      const type = replyType(text, question);
       exchanges.push({ line: '\nAssistant: ' + lastAnswer + '\nReply: ' + text,
-        detail: replyType(text, question) === 'detail' ? text : null });
-      if (exchanges.length > 19) exchanges.shift();
+        detail: type === 'detail' ? text : null, manual: !type });
+      if (exchanges.length > 19) {
+        exchanges.shift();
+        truncated = true;
+      }
     } else {
       original = text;
       exchanges = [];
+      truncated = false;
     }
     lastAnswer = answer;
     // null means no active AI exchange. An empty string means a statement.
@@ -104,7 +119,9 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
     forgetSelection();
   }
   function designContext(text) {
-    if (!include.checked || compose(text).omitted) return;
+    // A manually linked instruction may have changed the original task.
+    // Include the visible text in chat but never replay an old edit locally.
+    if (!include.checked || exchanges.some(item => item.manual) || compose(text).omitted) return;
     const type = replyType(text, question);
     // An alternative may deliberately omit one of the original objects.
     // Keep it in context, but don't force the old list into the new preview.
@@ -194,6 +211,7 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
     target.style.height = Math.min(124, target.scrollHeight) + 'px';
   }
   for (const target of [firstIdea, input]) {
+    target.title = 'Up to ' + target.maxLength + ' characters per message';
     target.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
           event.isComposing || event.keyCode === 229) return;
@@ -254,7 +272,7 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
     // A confirmation can refer only to a previous user request. Never
     // execute commands taken from a provider's prose or an applied turn.
     confirmedBrief(text) {
-      if (!include.checked || exchanges.some(item => item.detail)) return;
+      if (!include.checked || exchanges.some(item => item.detail || item.manual) || compose(text).omitted) return;
       const type = replyType(text, question);
       if (type === 'yes' || type === 'delegate') return original;
     },

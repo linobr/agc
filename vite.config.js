@@ -25,6 +25,8 @@ const contentSecurityPolicy = [
 
 export default defineConfig({
   base: "/agc/",
+  // The public editor compares its loaded script with the deployed entry.
+  build: { manifest: 'editor-version.json' },
   // Discover worker-only addons up front so the first mesh import in dev
   // doesn't force Vite to reload the editor and lose unsaved changes.
   optimizeDeps: {

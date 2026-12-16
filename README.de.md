@@ -195,7 +195,7 @@ Mit **Scan items → Use a rotating 3D copy** erzeugst du eine spielbare Kopie d
 
 Probiere in einem leeren Spiel „Make the fidget spinner on the table spin and launch me up. Put a star above it.“ Korrigiere die Markierung durch Tippen in die Lupe oder mit den Pfeiltasten. Stelle **Surface size** vor dem Ausschneiden ein. Bei Änderungen verwirft AGC den alten Ausschnitt. Prüfe Start und Rückweg und übernimm den Vorschlag. Mit „Lass ihn schneller drehen“ kannst du die Drehgeschwindigkeit lokal ändern. Bei mehreren Treffern wählst du die gewünschte Kopie aus.
 
-Du kannst eine Scan-Aktion mit mitgelieferten Modellen oder Licht kombinieren. Probiere «Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.» Danach kannst du «Lass ihn schneller drehen und mach es Nacht» eingeben. **Undo** nimmt jeweils den ganzen Schritt zurück.
+Du kannst eine Scan-Aktion mit Modellen, Licht oder Spielaktionen kombinieren. Probiere «Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.» Probiere danach «Make it spin faster and add a guard». AGC prüft den Sprung und den Rückweg mit der neuen Wache noch einmal. **Undo** nimmt jeweils den ganzen Schritt zurück.
 
 **Im Browser** kannst du unter **Scan items** die Erkennung nach Bedarf einrichten. Wähle **Search by name** für die gezielte Suche (rund 360,5 MB) oder **Discover items** für automatische Vorschläge (rund 433,6 MB). Beide Funktionen teilen sich das CLIP-Modell. Zusammen benötigen sie rund 638 MB geprüfte Modelle von Hugging Face und rund 28 MB Werkzeuge von AGC. Nutze WLAN und einen aktuellen Browser mit genügend freiem Speicher. Die erste Suche kann einige Minuten dauern. **Cancel** bricht sie ab. **Current view** prüft nur eine Ansicht. **Remove saved browser models** löscht die gespeicherten Modelle für Suche und Freistellung dieser Website. Auch der Browser kann sie löschen. Eine Stelle von Hand zu markieren geht jederzeit.
 
@@ -220,13 +220,13 @@ Drücke **Esc** und probiere unter **Edit game** den Befehl «Mach ihn grösser�
 
 ### Fragen stellen und Änderungen kombinieren
 
-Unter **+ → AI chat** kannst du [Bibliotheksmodelle einfügen](#die-szene-dekorieren) und einfache Änderungen ohne Schlüssel kombinieren. Probiere «Make it night, add a guard and build a lighthouse». Mit **Search 3D libraries first** prüft AGC diesen Auftrag lokal. Alle drei Änderungen erscheinen in einer Vorschau. Mit **Undo** machst du sie gemeinsam rückgängig.
+Unter **+ → AI chat** kannst du [Bibliotheksmodelle einfügen](#die-szene-dekorieren) und einfache Änderungen ohne Schlüssel kombinieren. Probiere «Make it night, add a guard and build a lighthouse». Mit **Search 3D libraries first** prüft AGC diesen Auftrag lokal. Alle drei Änderungen erscheinen in einer Vorschau. Fehlt ein Modell oder ist kein Platz dafür, listet AGC die ausgelassenen Objekte auf. Mit **Apply available changes** übernimmst du den Rest. **Discard** lässt die Szene unverändert. Mit **Undo** machst du sie gemeinsam rückgängig.
 
 Für Fragen und komplexere Wünsche verbinde OpenAI über die [aktuelle Version von AGC Local](#openai-mit-eigenem-schlüssel-optional). Beende und ersetze ältere Versionen, bevor du die Verbindung herstellst. Auf «Wie mache ich mein Spiel schwieriger?» bekommst du Tipps, ohne die Szene zu ändern. Für mehrere Änderungen probiere «Mach es Nacht, füge eine Wache hinzu und baue eine Sternwarte mit goldener Kuppel». Klicke zum Senden auf **Preview with OpenAI**. Auch eine reine Frage kann API-Guthaben kosten.
 
 AGC prüft bis zu vier unterstützte Aktionen und zusätzliche Dekorationen gemeinsam vor **Apply changes**. **AI chat** kann keinen beliebigen Code ausführen und kein bestehendes Spiel ersetzen. Einen vollständigen Ersatz kannst du unter **Edit game** prüfen.
 
-Auf eine Rückfrage kannst du «u decide», «du entscheidest», «die erste» oder kurze Gestaltungswünsche antworten. Unter **Include previous exchange** siehst du den ursprünglichen Wunsch und die Rückfrage. Entferne den Haken, um nur deine Antwort zu senden. AGC zeigt an, wenn wegen der Grenze von 400 Zeichen Zwischenschritte fehlen. «Add a small house» beginnt einen neuen Auftrag. **Clear chat** löscht den Verlauf der aktuellen Szene aus dem Arbeitsspeicher.
+Auf eine Rückfrage kannst du «u decide», «du entscheidest», «die erste» oder kurze Gestaltungswünsche antworten. Unter **Include previous exchange** siehst du den ursprünglichen Wunsch und die Rückfrage. Entferne den Haken, um nur deine Antwort zu senden. Pro Nachricht sind 400 Zeichen möglich, mit sichtbarem Kontext insgesamt 2’400. AGC zeigt an, wenn Zwischenschritte fehlen. «Add a small house» beginnt einen neuen Auftrag. **Clear chat** löscht den Verlauf der aktuellen Szene aus dem Arbeitsspeicher.
 
 ### Ein Spiel Schritt für Schritt ändern
 
@@ -349,10 +349,12 @@ Das Limit gilt für die aktuelle Sitzung und zählt auch abgebrochene oder fehlg
 #### Im Web-Editor weiterarbeiten
 
 1. Starte die neueste Version von [AGC Local](https://linobr.github.io/agc/agc-local.zip). Zeigt sie `http://127.0.0.1:41683/agc/` an, wähle im Web-Editor **AI setup → Use AGC Local for this tab**. Bei einer anderen Portnummer oder blockierten Pop-ups kannst du direkt im lokalen Editor weiterarbeiten.
-2. Öffne **+ → AI chat** und gib deinen Wunsch ein. Für einen eigenen Entwurf deaktiviere **Search 3D libraries first**. Klicke auf **Preview with OpenAI**. Prüfe im lokalen Fenster die Adresse und den Text. Gib den Schlüssel nur dort ein.
+2. Öffne **+ → AI chat** und gib deinen Wunsch ein. Für einen eigenen Entwurf deaktiviere **Search 3D libraries first**. Klicke auf **Preview with OpenAI**. Prüfe im lokalen Fenster die Adresse und den Text. Gib den Schlüssel nur dort ein. Mit **Show AGC Local** holst du die Bestätigung in den Vordergrund. Der Countdown zeigt die verbleibende Zeit an. Nach Ablauf bleibt dein Text für einen neuen Versuch erhalten.
 3. Für mehrere Anfragen aktiviere **Keep key for this tab** im lokalen Fenster und lass es offen. Ohne Haken gilt der Schlüssel für eine Anfrage.
 4. In **AI chat** kannst du zusätzlich **Send the next 5 chats from the editor** aktivieren. Wähle das nur für einen vertrauenswürdigen Tab. Bestätige die erste Anfrage lokal. Für bis zu fünf weitere Chat-Anfragen genügt jeweils ein Klick auf **Preview with OpenAI** im Webeditor. Diese Klicks können API-Guthaben verbrauchen. Fehlversuche zählen mit. Danach bestätigst du erneut lokal. Die anderen Modi benötigen weiterhin für jede Anfrage eine lokale Bestätigung.
 5. Mit **Disconnect** beendest du die Sitzung. Sie endet auch beim Schliessen des lokalen Fensters, beim Neuladen des Editors oder nach 30 Minuten ohne Anfrage. Die Website erhält die geprüfte Antwort und den Vorschlag. Schlüssel und Sitzungskennung bleiben lokal.
+
+Beim Zurückkehren zu einem älteren Tab kann der Webeditor eine neue Version melden. Speichere dein Projekt und kopiere ungesendeten Text vor dem Neuladen. AGC lässt den Tab offen.
 
 #### Daten und Kosten
 
@@ -360,7 +362,7 @@ Unter **Edit game** prüft AGC konkrete Befehle vor dem Senden kostenlos auf dem
 
 Der lokale Dienst hält den Schlüssel im Arbeitsspeicher. Jede Verbindung erhält eine eigene zufällige Sitzungskennung. Nach 30 Minuten ohne Anfrage löscht der Dienst die Sitzung automatisch. AGC merkt sich die Einführung und lokale Projektentwürfe pro Browseradresse. Bei belegtem Standardport startet AGC Local an einer anderen Adresse mit getrennten Einstellungen. Speichere den Schlüssel auch im Passwortmanager nur, wenn du das ausdrücklich möchtest.
 
-Nur der lokale Dienst spricht mit der OpenAI Responses API. Er sendet den Prompt mit festen Anweisungen und einem Antwortformat. Bei einer Kombination mit einer lokal gewählten Position oder einem Sprungfeld kann AGC den reinen Objektentwurf separat anfordern. Nur mit **Include previous exchange** kommt der angezeigte vorherige Austausch hinzu. Scan und Projektdatei bleiben auf deinem Gerät. AGC setzt `store: false`. Für die Verarbeitung bei OpenAI gelten die [Hinweise zur API-Datennutzung](https://developers.openai.com/api/docs/guides/your-data). AGC prüft den Vorschlag anhand der erlaubten Felder für den gewählten Modus und berechnet Positionen und Wege auf deinem Gerät. Bei einem Fehler erfolgt kein automatischer weiterer API-Aufruf. Projekt und spielbares ZIP enthalten weder Schlüssel noch Prompt.
+Nur der lokale Dienst spricht mit der OpenAI Responses API. Er sendet den Prompt mit festen Anweisungen und einem Antwortformat. Bei einer Kombination mit einer lokal gewählten Position oder einem Sprungfeld kann AGC den reinen Objektentwurf separat anfordern. **Include previous exchange** fügt den angezeigten Verlauf hinzu. Für Tipps zu deinem Spiel gib eine Frage in **AI chat** ein und wähle **Include game summary once**. Prüfe den sichtbaren Text vor dem Senden. Die Übersicht enthält Anzahlen und Einstellungen wie Zeitlimit oder Brücke. Namen, Positionen und Dateien bleiben draussen. Die Option ist standardmässig aus und wird nach dem Bearbeiten oder Absenden zurückgesetzt. Scan und Projektdatei bleiben auf deinem Gerät. AGC setzt `store: false`. Für die Verarbeitung bei OpenAI gelten die [Hinweise zur API-Datennutzung](https://developers.openai.com/api/docs/guides/your-data). AGC prüft den Vorschlag anhand der erlaubten Felder für den gewählten Modus und berechnet Positionen und Wege auf deinem Gerät. Bei einem Fehler erfolgt kein automatischer weiterer API-Aufruf. Projekt und spielbares ZIP enthalten weder Schlüssel noch Prompt.
 
 ### Selbst gestalten
 
@@ -507,7 +509,7 @@ AGC ist ein **MVP für spielbare 3D-Scans**. Die folgenden Grenzen gelten für d
 | Ein Scan pro Projekt | GLB bis 250 MiB. Eingebettetes glTF, OBJ, STL, PLY oder OFF bis 32 MiB. Für OBJ, STL, PLY und OFF gelten maximal 600’000 Dreiecke. |
 | Cleanup bis 600’000 Dreiecke | Für unterstützte statische Meshes. Dichtere Scans können die Bearbeitung einschränken. |
 | Walk-Eingabe bis 100’000 Dreiecke | Weitere Dichte-, Regions- und Spawn-Grenzen gelten zusätzlich |
-| Chat | 400 Zeichen einschliesslich optionalem Kontext, bis zu vier unterstützte Aktionen plus Dekorationen pro KI-Vorschlag |
+| Chat | 400 Zeichen pro Nachricht, bis zu 2’400 mit sichtbarem Kontext, bis zu vier unterstützte Aktionen plus Dekorationen pro KI-Vorschlag |
 | Dekorationen | 833 mitgelieferte Modelle, 3’069 optionale Online-Modelle und 16 Vorlagen. Bis zu 8 Objekte pro Anfrage und 48 pro Szene. |
 | Eigene 3D-Entwürfe | 1–16 einfache Formen je Entwurf, maximal 32 Formen pro Vorschlag vor der Vervielfältigung |
 | Spielobjekte | Bis zu 100 pro Spiel, davon maximal 8 Gegner. Eine zugewiesene Spielaktion zählt als eigenes Spielobjekt. |

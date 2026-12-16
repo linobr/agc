@@ -384,8 +384,9 @@
                     <label><input type="checkbox" id="searchOnline" aria-describedby="onlineInfo" /> Check online for missing models</label>
                     <p id="onlineInfo">Only matching files are requested from tevy.dev or GitHub, plus the Kenney catalog when needed. Your prompt and scan stay here.</p>
                   </div>
+                  <label id="gameInfoOption" hidden><input type="checkbox" id="includeGameInfo" autocomplete="off" aria-describedby="contextPreview" /> Include game summary once</label>
                   <div id="contextOption" hidden>
-                    <label><input type="checkbox" id="includeContext" /> Include previous exchange</label>
+                    <label id="historyOption"><input type="checkbox" id="includeContext" /> Include previous exchange</label>
                     <p id="contextPreview" hidden></p>
                   </div>
                   <button id="connectForObjects" class="quiet-button" hidden>Open AI setup</button>

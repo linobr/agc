@@ -57,7 +57,7 @@ function unavailableAnchor(group, state) {
 
 // Work on a draft. Never download a model until it has a safe position.
 // The UI applies the returned set together, or discards it on cancellation.
-export async function libraryPreview({ groups, missing, pinned, allowOnline, onlineUnavailable, hints }, state, signal, describe) {
+export async function libraryPreview({ groups, missing, pinned, allowOnline, onlineUnavailable, hints }, state, signal, describe, { combined = false } = {}) {
   signal.throwIfAborted();
   if (groups.length && (!validSceneryPlan({ groups }) || groups.some(g => g.kind !== 'asset')))
     throw new Error('Check the model count and sizes.');
@@ -66,7 +66,7 @@ export async function libraryPreview({ groups, missing, pinned, allowOnline, onl
   else if (hints?.length) {
     errors.push('Not found locally: ' + missing.join(', ') + '.');
     errors.push('Enable “Check online for missing models” to look for ' + [...new Set(hints)].join(', ') + '.');
-  } else if (missing.length) errors.push('Not found in the 3D libraries: ' + missing.join(', ') + '.');
+  } else if (missing.length) errors.push((combined && !allowOnline ? 'Not found locally: ' : 'Not found in the 3D libraries: ') + missing.join(', ') + '.');
   const models = new Map();
   function load(group) {
     signal.throwIfAborted();
@@ -150,6 +150,12 @@ export async function libraryPreview({ groups, missing, pinned, allowOnline, onl
   }
   signal.throwIfAborted();
   const notes = errors.join(' ');
+  // In a mixed preview the independent game or scan edit is still useful.
+  if (combined) return {
+    ...(placed.additions.length && { scenery: state.scenery.concat(placed.additions), additions: placed.additions }),
+    summary: [placed.groups.length && describe(placed.groups, true), notes].filter(Boolean).join(' '),
+    partial: errors.length > 0,
+  };
   if (!placed.additions.length) throw new Error(notes + ' Nothing added. Try + → 3D library.');
   const summary = describe(placed.groups);
   const result = 'Added ' + placed.groups.map(group =>

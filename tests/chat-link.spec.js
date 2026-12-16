@@ -11,7 +11,7 @@ const dialog = read('index.html').match(/<dialog id="aiDialog"[\s\S]+?<\/dialog>
 const fixture = `<!doctype html><button id="aiSettings"><span id="aiSettingsLabel"></span></button>
   <div id="aiWelcome"><button id="aiSkip"></button></div><button id="aiSetup"></button>
   <button id="promptMode"></button><div id="promptUsage"></div>
-  <input id="brief" value="${prompt}"><button id="previewPrompt">Chat</button><output></output>
+  <textarea id="brief">${prompt}</textarea><button id="previewPrompt">Chat</button><output></output>
   ${dialog}<script type="module">
     import { initOpenAiSettings } from './src/openai-settings.js';
     window.messages = [];
@@ -82,7 +82,7 @@ test('linked chat checks compatibility before sharing text and confirms one requ
     { type: 'agc:chat-check', id: expect.any(String) },
     { type: 'agc:preview', id, prompt, chat: true, allowReuse: true },
   ]);
-  expect(await page.evaluate(() => window.messages)).toContainEqual({ type: 'agc:chat-ready', id });
+  expect(await page.evaluate(() => window.messages)).toContainEqual({ type: 'agc:chat-ready', id, contextLimit: 2400 });
   await expect(popup.locator('#aiRemember')).toBeVisible();
   await expect(popup.locator('#aiRemember')).not.toBeChecked();
   await expect(popup.locator('#aiQuick')).toBeHidden();
@@ -176,6 +176,47 @@ async function expectNoSecrets(page, popup) {
       location.href, window.name, document.body.innerHTML]));
     for (const secret of [key, token]) expect(state).not.toContain(secret);
   }
+}
+
+const longer = 'Previous request: ' + prompt + '\nAssistant: ' + 'Try a wide landing. '.repeat(18) +
+  'Which surface?\nCurrent request: the table';
+for (const quick of [false, true]) {
+  const approval = quick ? 'quick chat' : 'manual approval';
+  test(approval + ' forwards a longer exchange only on a compatible connection', async ({ context, page }) => {
+    const posts = await setup(context);
+    const popup = await remember(page, quick);
+    await ready(page, popup);
+    await page.fill('#brief', longer);
+    expect(posts).toEqual(firstRequest);
+    await page.click('#previewPrompt');
+    if (!quick) {
+      await expect(popup.locator('#aiReviewPrompt')).toHaveText(longer);
+      expect(posts).toEqual(firstRequest);
+      await popup.click('#aiEnable');
+    }
+    await ready(page, popup);
+    expect(posts).toEqual([...firstRequest, { token, prompt: longer, chat: true }]);
+  });
+  test(approval + ' keeps longer text out of a legacy window and preserves the next short request', async ({ context, page }) => {
+    const posts = await setup(context);
+    // The old popup acknowledges chat without advertising a context limit.
+    await page.addInitScript(() => window.addEventListener('message', event => {
+      if (event.data?.type === 'agc:chat-ready') delete event.data.contextLimit;
+    }));
+    const popup = await remember(page, quick);
+    await ready(page, popup);
+    await page.fill('#brief', longer);
+    await page.click('#previewPrompt');
+    await expect(page.locator('output')).toContainText('Update AGC Local');
+    expect(posts).toEqual(firstRequest);
+    expect(await popup.evaluate(() => window.messages.filter(m => m.prompt).map(m => m.prompt))).toEqual([prompt]);
+    expect(await page.evaluate(() => window.channelMessages)).toEqual([]);
+    await page.fill('#brief', 'the table');
+    await page.click('#previewPrompt');
+    if (!quick) await popup.click('#aiEnable');
+    await ready(page, popup);
+    expect(posts).toEqual([...firstRequest, { token, prompt: 'the table', chat: true }]);
+  });
 }
 
 test('an opted-in key survives cancellation, requires fresh local consent and disconnects with the web editor', async ({ context, page }) => {
@@ -414,9 +455,25 @@ test('an expired follow-up review sends nothing and keeps the opted-in session u
   await page.clock.fastForward(181000);
   await expect(page.locator('output')).toContainText('expired');
   await expect(popup.locator('#aiReviewPrompt')).toBeHidden();
+  await expect(popup.getByRole('timer')).toHaveCount(0);
+  await expect(page.locator('#brief')).toHaveValue('Add a river');
   await reviewAgain(page, popup, 'Add a house');
   expect(posts).toEqual(firstRequest);
   await popup.click('#aiEnable');
   await ready(page, popup);
   expect(posts).toEqual([...firstRequest, { token, prompt: 'Add a house', chat: true }]);
+});
+
+test('follow-up confirmation time is capped by the remaining local session', async ({ context, page }) => {
+  await page.clock.install();
+  const posts = await setup(context);
+  const popup = await remember(page);
+  await ready(page, popup);
+  await page.clock.fastForward(29 * 60 * 1000);
+  await reviewAgain(page, popup, 'Add a river');
+  await expect(popup.getByRole('timer')).toHaveText(/Confirm within (1:00|0:5\d)/);
+  await page.clock.fastForward(61000);
+  await expect(page.locator('output')).toContainText('expired');
+  await expect.poll(() => popup.isClosed()).toBe(true);
+  expect(posts).toEqual([...firstRequest, { token, disconnect: true }]);
 });

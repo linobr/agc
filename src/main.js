@@ -31,6 +31,7 @@ import { PORTAL_RADIUS } from './portals.js';
 import { findEnemyPosition } from './enemies.js';
 import { initGameAudio } from './game-audio.js';
 import { initDrafts } from './drafts.js';
+import { watchEditorUpdate } from './editor-update.js';
 import { createSceneryLayer, sceneryName } from './scenery-layer.js';
 import { prepareBuild, buildPreview } from './build-layer.js';
 import { textureEditor } from './scan-texture.js';
@@ -2589,6 +2590,7 @@ window.addEventListener("keydown", (e) => {
   if (!walkPlayer && key === "f") focus();
 });
 if (!offlineGame) {
+  watchEditorUpdate();
   drafts = initDrafts({
     read: projectData, serialize: serializeProject, open: openProject, save: () => saveProject(true),
     newId: THREE.MathUtils.generateUUID, busy: () => !$('loadingOverlay').hidden || !!walkPlayer || testMode,

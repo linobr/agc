@@ -17,6 +17,7 @@ const dialog = readFileSync(new URL('../index.html', import.meta.url), 'utf8').m
 const html = `<!doctype html><title>Preview test</title>
   <button id="aiSettings"><span id="aiSettingsLabel">AI setup</span></button><button id="aiSetup"></button><button id="promptMode"></button>
   <div id="aiWelcome"><button id="aiSkip"></button></div><div id="promptUsage"></div>
+  <p id="promptStatus" role="status"></p><button id="cancelPrompt">Cancel</button>
   <button id="run">Preview</button><output></output>${dialog}
   <script type="module">
     import { initOpenAiSettings } from './src/openai-settings.js';
@@ -152,7 +153,12 @@ test('a web preview transfers only text, requires local confirmation, and revoke
   await expect(page.locator('output')).toHaveText(JSON.stringify(edit));
   await expect.poll(() => posts).toEqual([{ key: fake, single: true }, { token, prompt }, { token, disconnect: true }]);
   const received = await page.evaluate(() => window.messages);
-  expect(received).toEqual([{ type: 'agc:ready', supportsReuse: true }, { type: 'agc:plan', id: messages[0].id, plan: edit }]);
+  expect(received).toEqual([
+    { type: 'agc:ready', supportsReuse: true },
+    { type: 'agc:reviewing', id: messages[0].id, expires: expect.any(Number) },
+    { type: 'agc:sending', id: messages[0].id },
+    { type: 'agc:plan', id: messages[0].id, plan: edit },
+  ]);
   await page.evaluate(() => { window.mission = true; });
   const next = await launch(page);
   await expect(next.locator('#aiKey')).toHaveValue('');
@@ -164,6 +170,34 @@ test('a web preview transfers only text, requires local confirmation, and revoke
   for (const secret of [fake, token]) expect(state).not.toContain(secret);
   await page.reload();
   expect(await page.evaluate(() => window.settings.linked)).toBe(false);
+});
+
+test('a hidden review can be focused without another request, then expires and permits one manual retry', async ({ page, context, request, baseURL }) => {
+  await page.clock.install();
+  const posts = await setup({ page, context, request, baseURL });
+  const popup = await launch(page);
+  const focus = page.getByRole('button', { name: 'Show AGC Local' });
+  const timer = tab => tab.getByRole('timer', { name: 'Time left to confirm' });
+  await expect(timer(popup)).toHaveText(/Confirm within (3:00|2:5\d)/);
+  await expect(timer(page)).toHaveText(/Confirm within (3:00|2:5\d)/);
+  await page.clock.fastForward(160000);
+  for (const tab of [page, popup]) await expect(timer(tab)).toHaveText(/Confirm within 0:(1\d|20)/);
+  await focus.click();
+  await focus.click();
+  await expect(page.locator('#promptStatus')).toContainText('127.0.0.1:41683');
+  expect(context.pages()).toHaveLength(2);
+  expect(await popup.evaluate(() => window.messages)).toHaveLength(1);
+  await page.clock.fastForward(21000);
+  await expect(page.locator('output')).toContainText('Choose Preview with OpenAI to try again');
+  await expect(focus).toHaveCount(0);
+  await expect(timer(page)).toHaveCount(0);
+  expect(posts).toEqual([]);
+  const retry = await launch(page);
+  await retry.fill('#aiKey', fake);
+  expect(posts).toEqual([]);
+  await retry.click('#aiEnable');
+  await expect(page.locator('output')).toHaveText(JSON.stringify(edit));
+  expect(posts.filter(body => body.prompt)).toEqual([{ token, prompt }]);
 });
 
 test('cancel, disconnect and blocked popups leave the provider untouched', async ({ page, context, request, baseURL }) => {
@@ -208,6 +242,10 @@ test('cancelling an in-flight preview revokes the local session and ignores late
   await popup.fill('#aiKey', fake);
   await popup.click('#aiEnable');
   await expect.poll(() => posts.at(-1)).toEqual({ token, prompt });
+  await expect(page.locator('#promptStatus')).toContainText('Confirmed in AGC Local');
+  await expect(page.locator('#promptUsage')).toContainText('won’t retry automatically');
+  await expect(page.getByRole('button', { name: 'Show AGC Local' })).toHaveCount(0);
+  for (const tab of [page, popup]) await expect(tab.getByRole('timer')).toHaveCount(0);
   await expect(popup.locator('#aiKey')).toHaveValue('');
   await page.click('#aiSettings');
   await page.click('#aiDisconnect');

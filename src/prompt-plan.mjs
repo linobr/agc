@@ -24,6 +24,34 @@ export const validKey = key => typeof key === 'string' && /^sk-(?!admin-)[a-zA-Z
 // Still catch explicit project/service key prefixes pasted against other text.
 export const containsKey = text => /(?:^|[^\p{L}\p{N}]|(?=sk-(?:proj|svcacct|admin)-))sk-[a-zA-Z0-9_-]{16,}/u.test(text);
 
+// Only explicitly composed chat context gets the extra space. Each
+// individual message, including a standalone OpenAI request, still has 400.
+export const chatContextLimit = 2400;
+export const previousLabel = 'Previous request: ', currentLabel = '\nCurrent request: ';
+export const summaryLabel = 'Game summary: ';
+export function validPrompt(text, chat = false) {
+  if (typeof text !== 'string' || text.length > chatContextLimit * 2 ||
+      !text.trim() || !text.isWellFormed() || containsKey(text)) return false;
+  const size = [...text].length;
+  if (size <= 400) return true;
+  if (chat !== true || size > chatContextLimit) return false;
+  if (text.startsWith(summaryLabel)) {
+    const end = text.indexOf('\n');
+    if (end <= summaryLabel.length || end > 400 || !text.slice(summaryLabel.length, end).trim()) return false;
+    if (text.startsWith(currentLabel, end)) {
+      const prompt = text.slice(end + currentLabel.length);
+      return !!prompt.trim() && [...prompt].length <= 400;
+    }
+    text = text.slice(end + 1);
+  }
+  if (!text.startsWith(previousLabel)) return false;
+  const split = text.lastIndexOf(currentLabel);
+  if (split <= previousLabel.length) return false;
+  const turns = text.slice(previousLabel.length, split).split(/\n(?:Assistant|Reply): /);
+  turns.push(text.slice(split + currentLabel.length));
+  return turns.every(part => part.trim() && [...part].length <= 400);
+}
+
 export const missionItems = ['gem', 'star', 'coin', 'chest'];
 export const missionTriggers = ['always', 'activate', 'deactivate'];
 export const missionLighting = ['keep', 'day', 'night'];

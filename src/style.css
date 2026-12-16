@@ -1107,6 +1107,9 @@ button {
   background: white;
   padding: 4px 8px;
 }
+#editorUpdate { color: #194c57; background: #e5f4fa; flex-wrap: nowrap; }
+.shell:has(#playControls:not([hidden]), #testBanner:not([hidden])) #editorUpdate,
+.mobile-editor:has(.chat-composer:focus-within) #editorUpdate { display: none; }
 
 .walk-toggle {
   display: flex;
