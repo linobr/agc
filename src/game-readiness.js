@@ -3,9 +3,11 @@ import { sceneryNotes } from './scenery-review.js';
 import { GameSession } from './gameplay.js';
 import { verifiedPortalGame } from './starter-game.js';
 import { enemyTouches } from './enemies.js';
+import { verifiedJumpPickup } from './jump-verification.js';
 
 const contactRadius = 0.3;
 const playerHeight = 1.8;
+const noStandingPosition = 'No standing position confirmed within contact range. Check height, floor support and clearance.';
 
 // Use the game's own contact volumes and action order. A trigger can enable a
 // pickup under the player, then that pickup can unlock or activate the goal.
@@ -81,7 +83,7 @@ function inspectContactSupport(object, walk, budget) {
   }
   return otherRegion
     ? 'Only sampled standing positions on a different surface region from the spawn. Test the connection in Game Test.'
-    : 'No standing position confirmed within contact range. Check height, floor support and clearance.';
+    : noStandingPosition;
 }
 
 // All contacts for a frame are sampled before applying rules. Only the last
@@ -325,6 +327,9 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
       const key = [...object.position, ...object.size].join(',');
       if (!samples.has(key)) samples.set(key, inspectContactSupport(object, walkData, budget));
       const warning = samples.get(key);
+      // A verified airborne pickup needs no standing position. Leave every
+      // other object, region, wall, rule and scenery warning independent.
+      if (warning === noStandingPosition && verifiedJumpPickup(walkData, definitions, object)) continue;
       if (warning) warnings.set(object, warning);
     }
     // A working alternative switch or finish route makes a remote switch

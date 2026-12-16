@@ -559,6 +559,7 @@ function readScan(file, token) {
   });
 }
 function showLoading(message) {
+  scanner?.reset();
   cancelExport();
   // A replacement can reset every inspector field after the GLB finishes
   // loading. Prevent edits to the old scene during that handover.
@@ -724,6 +725,7 @@ async function importFile(file) {
       ? "Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
       : "Save Project downloads settings only. Keep the original GLB to reopen.";
     projectMessage(`${fitMessage || scaleInfo.message || 'Scan imported.'} ${reminder}`);
+    scanner?.suggest();
     notify(fitMessage || `Imported ${source.fileName} · ${entry.meshes} ${entry.meshes === 1 ? 'mesh' : 'meshes'}`);
   } catch (error) {
     if (root && !objects.some(entry => entry.root === root)) cleanNode(root);
@@ -1389,6 +1391,7 @@ function makeBody(entry) {
   return body;
 }
 function startTest() {
+  scanner?.stopSuggestions();
   if (!$("loadingOverlay").hidden) return;
   scanEditor.cancelPreview();
   setSpawnMode(false);
@@ -2059,6 +2062,7 @@ follow.onclick = () => {
   canvas.focus({ preventScroll: true });
 };
 function startWalk(withGame = false) {
+  scanner?.stopSuggestions();
   if (withGame && reviewBeforePlay()) return;
   scanEditor.cancelPreview();
   if (!$("loadingOverlay").hidden || pendingProject) {

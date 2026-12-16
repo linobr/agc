@@ -2,7 +2,13 @@
 
 Use this optional tool to make a copy of a textured GLB with AI-enhanced base-colour images. Smaller textures get twice the width and height. Large textures retain their native resolution. It runs on the local CPU. It keeps the original mesh, UVs, materials’ other texture channels and scene layout. AI can estimate finer edges and also introduce halos or false detail. Compare the results before using them. Geometry, holes, lighting and baked-in shadows remain as scanned.
 
-## Set up once
+## In the browser
+
+Open **Enhance scan → Options → Save AI texture copy**. No API key, Node.js or object search models are required. On first use AGC downloads the verified 240 KB ESPCN weights from Hugging Face and about 28 MB of runtime files from AGC. Only the model and runtime are requested. A worker processes the original embedded colour images on your device. Cancelling terminates it. Large maps may take several minutes.
+
+On touch devices the browser rejects an output image above 16,777,216 pixels before allocation. For a larger atlas use a desktop browser or the local process. Each image up to 4096 pixels on both axes is doubled independently. Larger images keep their resolution. The saved GLB includes the original data. Import it in a new scene to compare. The visual adjustments and gameplay in a project are separate.
+
+## Set up the optional local process
 
 In the AGC Local folder, use Node.js 22 or later with npm. The scan AI installer downloads the runtime, analysis models and texture model. If you already used the installer, go straight to the editor.
 
@@ -14,7 +20,7 @@ To add the texture model alone to an older working installation, run `node scrip
 
 ## Save from the editor
 
-Open **Advanced → Scan → Options → Save AI texture copy** in AGC Local. The browser sends only individual embedded colour images to its own local process. It assembles the copy from the original GLB. Crops, shading settings and gameplay stay in the AGC project. Select **Cancel texture copy** to stop. Processing a large image can take a minute.
+Open **Advanced → Scan → Options → Save AI texture copy** in AGC Local. The browser sends only individual embedded colour images to its own local process. It assembles the copy from the original GLB. Crops, shading settings and gameplay stay in the AGC project. Select **Cancel texture copy** to stop. Processing a large image can take several minutes.
 
 ## Process a copy offline
 
@@ -33,7 +39,7 @@ Open the new GLB with **Import model** in a new scene. Keep the original alongsi
 - GLB 2.0 with one embedded binary buffer, up to 128 MiB input, 8 MiB JSON and 250 MiB output.
 - One to eight distinct embedded JPEG or PNG images used in standard PBR base colour. A texture shared with an occlusion, normal or roughness channel keeps its original image for that channel.
 - Single-frame 8-bit images with normal orientation, at most 32 MiB encoded per image and 8192 pixels per side. The command has a combined input budget of 67,108,864 pixels. The editor processes one image at a time, applying the scale decision to each separately.
-- If any map exceeds 4096 pixels on either axis or the combined images exceed 16,777,216 pixels, all maps receive a native-resolution enhancement pass. This keeps 8192 × 2048 and 8192 × 8192 scan atlases at their original size. Smaller inputs get 2× enlargement.
+- In the offline command, if any map exceeds 4096 pixels on either axis or the combined images exceed 16,777,216 pixels, all maps receive a native-resolution enhancement pass. This keeps 8192 × 2048 and 8192 × 8192 scan atlases at their original size. Smaller inputs get 2× enlargement.
 - The command rejects external images, compressed texture extensions and unsupported colour maps. It creates the output only after all colour maps succeed.
 - Allow roughly 2 GB of available memory for large scans. A 4096 × 4096 map becomes 8192 × 8192 and may exceed a mobile device’s graphics limits. Try a smaller source on those devices.
 

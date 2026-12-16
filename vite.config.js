@@ -2,6 +2,9 @@ import { defineConfig } from "vite";
 import { catalogBase } from "./src/online-catalog.mjs";
 import { playableTemplate } from "./scripts/playable-template.js";
 import { portableEditor } from "./scripts/portable-editor.js";
+import { browserVision } from './scripts/browser-vision.js';
+import { browserCutout } from './scripts/browser-cutout.mjs';
+import { cutoutModel } from './src/browser-cutout.js';
 import { localPrompt } from "./scripts/local-prompt.js";
 
 // GitHub Pages serves static HTML. Keep policy in the production document.
@@ -11,7 +14,8 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self' data: blob: " + catalogBase,
+  "connect-src 'self' data: blob: " + catalogBase +
+    " https://huggingface.co https://us.aws.cdn.hf.co " + cutoutModel.url,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -38,5 +42,5 @@ export default defineConfig({
         injectTo: "head-prepend",
       }],
     },
-  }, playableTemplate(), portableEditor(), localPrompt()],
+  }, browserVision(), browserCutout(), playableTemplate(), portableEditor(), localPrompt()],
 });

@@ -17,6 +17,7 @@ const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.agc': 'application/json',
   '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.wasm': 'application/wasm', '.mjs': 'text/javascript; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
   '.avif': 'image/avif', '.svg': 'image/svg+xml',
 };
 // Filled at build time. No request path is ever used for a filesystem read.

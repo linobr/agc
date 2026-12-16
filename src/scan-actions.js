@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from 'three';
-import { GameSession, validateGameplay, GAME_LIMITS } from './gameplay.js';
-import { WalkPlayer } from './walk.js';
+import { validateGameplay, GAME_LIMITS } from './gameplay.js';
+import { verifyJumpRoundTrip } from './jump-verification.js';
 import { availableName } from './prompt-intent.js';
 import { containsKey } from './prompt-plan.mjs';
 import { createLaunchpad } from './launchpad.js';
@@ -15,13 +15,30 @@ export function scanCommand(text) {
   if (!s || containsKey(text) || s.includes('?')) return;
   if (/^(?:(?:please )?(?:enhance|smooth|improve) (?:my |this |the )?(?:3d )?scan|scan (?:glätten|glaetten|verbessern))$/.test(s)) return {enhance:true};
   if (/^(?:scan (?:the |my )?(?:objects|items)|(?:find|detect|identify|recognize) (?:all )?(?:objects|items)(?: in (?:my|this|the) scan)?|(?:objekte|gegenstände) erkennen)$/.test(s)) return { query:'' };
+  // Require a reference to the scan or a visible surface, so a request
+  // about a decoration in the editor still goes to the object tools.
   const find = s.match(/^(?:find|locate|identify|detect|look for|finde|suche) (?:a |the |my |an |den |die |das )?(.{1,80}?) (?:in|on|im) (?:my |this |the |meinem )?(?:3d )?scan$/);
-  const role = s.match(/^(?:turn|make) (?:the |my )?(?:scanned )?(.{1,80}?) (?:in|on) (?:my|the|this) scan (?:into )?(?:a |an )?(collectible|jump pad|checkpoint|finish goal|jump challenge)$/);
-  if (!find && !role) return;
-  const query = (find||role)[1];
-  if (/\b(?:and|then|und|dann|or|without)\b|[;,]/.test(query)) return;
-  const action = role && Object.keys(itemActions).find(k=>itemActions[k].toLowerCase()===role[2]);
+  const role = s.match(/^(?:turn|make|use) (?:the |my )?(.{1,120}?) (?:into |as )?(?:a |an )?(collectible|jump pad|checkpoint|finish goal|jump challenge)$/);
+  const german = s.match(/^(?:mache? (?:aus )?|nutze |verwende )(?:dem |der |die |das |den |meinen )?(.{1,120}?) (?:zu |als )?(?:ein |einen |einem )?(sprungfeld|sammelobjekt|checkpoint|ziel|sprungaufgabe)$/);
+  const many = s.match(/^(?:turn|make|use) all (?:the )?(.{1,80}?) in (?:my|the|this) scan (?:into |as )?collectibles$/);
+  if (!find && !role && !german && !many) return;
+  const target = find || role || german || many;
+  const subject=target[1];
+  if (/\b(?:and|then|und|dann|or|without|oder|not|nicht|except|ohne)\b|[;,]/.test(subject)) return;
+  const query=scanObjectName(subject);
+  if (!query || query.length>80 || (!find && !many && query===subject)) return;
+  if (many) return { query:/^(?:items|objects)$/.test(query)?'':query, action:'collectible', all:true };
+  const roles={sprungfeld:'launchpad',sammelobjekt:'collectible',checkpoint:'checkpoint',ziel:'goal',sprungaufgabe:'challenge'};
+  const action=german ? roles[german[2]] : role && Object.keys(itemActions).find(k=>itemActions[k].toLowerCase()===role[2]);
   return { query, action };
+}
+
+// A detector needs an object name. The user confirms which instance to use
+// in the rendered views, including when the prompt mentions its surroundings.
+export function scanObjectName(text) {
+  return text.replace(/^(?:scanned |eingescannte[nmrs]? )/i,'')
+    .replace(/ (?:in|on|from|im|aus) (?:my |the |this |dem |meinem )?(?:3d )?scan$/i,'')
+    .replace(/ (?:on (?:the|my|this)|auf (?:dem|der|meinem|meiner)) [\p{L} -]+$/iu,'').trim();
 }
 
 const distance = (p,q) => Math.hypot(p.x-q.x,p.z-q.z);
@@ -80,29 +97,6 @@ function* triggerSites(walk, {point,normal}, explore) {
   yield* sites.sort(byDistance);
 }
 
-function playRound(walk, definitions, dx, dz, delay, budget) {
-  const player = new WalkPlayer(walk, definitions);
-  const session = new GameSession(definitions, () => 0);
-  session.returnToSpawn(walk.spawn);
-  let picked = -1;
-  // Use the same fixed time step as Game Test. Do not accept a pickup
-  // collected from adjacent high ground before the pad actually fires.
-  for(let i=0;i<700 && budget.steps>0;i++) {
-    budget.steps--;
-    const dir = i<48 ? 0 : picked<0 || i<picked+delay ? 1 : -1;
-    player.step(1/120,dir*dx,dir*dz);
-    session.tick(player.position,1/120,walk,player.grounded);
-    if (player.respawnVersion!==1 || player.launchVersion>1) return false;
-    if (picked<0 && session.collected.size) {
-      if (!player.launchVersion || player.grounded) return false;
-      picked=i;
-    }
-    if (picked<0 && (i>290 || player.launchVersion && player.grounded)) return false;
-    if (session.won) return picked>=0 && player.launchVersion===1;
-  }
-  return false;
-}
-
 function challenge(state, base, label, budget) {
   // The same two-sided collision query used by the camera leaves a safety
   // margin under real ceilings. Keep the entire star above a standing player.
@@ -127,7 +121,7 @@ function challenge(state, base, label, budget) {
       const goal={...gameObject('Return to start','goal',[spawn.x,spawn.y+.88,spawn.z],[1.55,2,1.55]),requireAll:true};
       const definitions=[pad,star,goal];
       if (state.scenery.some(s=>sceneryHitsObject(s,goal))) continue;
-      if (![0,36].every(delay=>playRound(walk,definitions,-x,-z,delay,budget))) continue;
+      if (!verifyJumpRoundTrip(walk,definitions,-x,-z,budget)) continue;
       validateGameplay(definitions);
       return {definitions,starter:null,route:null,spawnChange:{spawnMode:'manual',spawn:spawn.toArray()},
         summary:'Move the start near '+label+' and add a jump pad, a star overhead and a return goal. Both directions tested. Hold '+key+' to launch, then turn back.'};
@@ -183,4 +177,25 @@ export function scanAction(state, pick, action) {
   }
   if (!foundSite) throw Error('No clear standing position here. Tap the floor beside the item.');
   throw Error(reason || 'Choose a clear spot away from the player start and other objects.');
+}
+// Build a single reversible proposal. Each placement sees earlier markers.
+// Never apply partial results without explicitly showing the skipped items.
+export function scanCollectibles(state,picks) {
+  if (!Array.isArray(picks) || picks.length<2 || picks.length>16) throw Error('Check the item selection.');
+  const accepted=[], skipped=[];
+  let definitions=state.definitions;
+  for (const [index,pick] of picks.entries()) {
+    const label=(index+1)+'. '+pick.label;
+    try {
+      const change=scanAction({...state,definitions},pick,'collectible');
+      definitions=change.definitions;
+      accepted.push(label);
+    } catch (error) { skipped.push(label+' ('+error.message+')'); }
+  }
+  if (!accepted.length) throw Error('No clear collectible placements. Select a single item and adjust the mark.');
+  validateGameplay(definitions);
+  return {definitions,route:null,starter:null,partial:!!skipped.length,
+    summary:'Add '+accepted.length+' collectible marker'+(accepted.length===1?'':'s')+' · '+accepted.join(', ')+'.'+
+      (skipped.length?' Skipped '+skipped.join(', '):'')+
+      (state.route?' This clears the previous route guide.':'')};
 }

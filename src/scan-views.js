@@ -1,16 +1,27 @@
 import * as T from 'three';
 import { containsKey } from './prompt-plan.mjs';
 
+import { browserVisionReady, detectBrowser } from './browser-vision.js';
+
 const size = 800;
 export const localEditor = () => ['localhost','127.0.0.1','[::1]'].includes(location.hostname) &&
   /^https?:$/.test(location.protocol);
 
-export async function visionReady(signal) {
+async function nativeReady(signal) {
   if (!localEditor()) return false;
   try {
     const r = await fetch('/agc/api/vision', { signal, cache:'no-store', redirect:'error', credentials:'omit' });
     return r.ok && (await r.json()).available === true;
   } catch { return false; }
+}
+
+export async function visionSource(signal) {
+  if (await nativeReady(signal)) return 'local';
+  return !signal?.aborted && await browserVisionReady() ? 'browser' : null;
+}
+
+export async function visionReady(signal) {
+  return !!await visionSource(signal);
 }
 
 // The render contains just the imported scan. Never include editor UI, gameplay,
@@ -132,9 +143,14 @@ export function matchViews(root, views, results) {
   }).sort((a,b)=>b.count-a.count || b.score-a.score).slice(0,16);
 }
 
-export async function findInScan(root, views, query, signal) {
-  if (!localEditor()) throw Error('Use the editor in AGC Local for automatic recognition.');
+export async function findInScan(root, views, query, signal, source='local', onProgress) {
   if (containsKey(query)) throw Error('Only enter an object name here.');
+  if (source==='browser') {
+    const results = await detectBrowser(views,query,signal,onProgress);
+    signal?.throwIfAborted();
+    return matchViews(root,views,results);
+  }
+  if (!localEditor()) throw Error('Enable browser recognition or mark the item by hand.');
   const response = await fetch('/agc/api/vision', {
     method:'POST', signal, headers:{'Content-Type':'application/json'},
     referrerPolicy:'no-referrer', redirect:'error', credentials:'omit',

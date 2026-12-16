@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { assets, isReady, verified } from '../scripts/vision/ready.mjs';
 import { detect, discover, review, search, validateInput } from '../scripts/vision/engine.mjs';
+import { normalizeQuery, recognize } from '../scripts/vision/recognize.mjs';
 
 function pngHeader() {
   const bytes = Buffer.alloc(45);
@@ -100,4 +101,109 @@ test('CLIP rejects a confident wrong box, keeps separate instances and ranks the
     {view:2,label:query,score:.79,box:[30/800,505/800,120/800,630/800]},
   ]);
   expect(await review(image(800,true), candidates, classify, 0)).toEqual([]);
+});
+
+// The same core runs in a browser Worker with Uint8Arrays and the local Node
+// process with Buffers. This fixture never downloads models or opens a socket.
+function visionFixture(output, score) {
+  const calls = [], crops = [], progress = [];
+  const processor = (tile, task) => ({ width:tile.width, task });
+  processor.batch_decode = values => [values];
+  processor.post_process_generation = (width, task) => ({ [task]:output(width) });
+  const detector = { generate({ width, task, max_new_tokens }) {
+    calls.push({ width, task, max_new_tokens });
+    return width;
+  } };
+  const RawImage = { fromBlob(blob) {
+    expect(blob.type).toBe('image/png');
+    const original = image();
+    original.crop = ([l,t,r,b]) => {
+      crops.push([l,t,r,b]);
+      return { ...image(r-l+1), height:b-t+1 };
+    };
+    return original;
+  } };
+  const bytes = new Uint8Array(80);
+  bytes.set(pngHeader(), 17);
+  const run = (overrides = {}) => recognize({
+    images:[bytes.subarray(17,62)], query:'', detector, processor, classify:score, RawImage,
+    onProgress:value => progress.push(value), ...overrides,
+  });
+  return { run, calls, crops, progress };
+}
+const empty = { bboxes:[], labels:[] };
+const rank = (label, score, other = .10) => [{ label, score }, { label:'background', score:other }];
+
+test('empty discovery retries the centre with bounded work, keeps coordinates and rejects low scores', async () => {
+  const novelty = { bboxes:[[10,20,100,80], [200,210,240,250], [300,300,400,400]], labels:['Sextant','sail','mast'] };
+  let reviews = 0;
+  const { run, calls, progress } = visionFixture(width => width === 624 ? novelty : empty, (_,labels) => {
+    expect(labels).toEqual(expect.arrayContaining(['sextant','mast','sail','background']));
+    return ++reviews === 1 ? rank('sextant',.80) : rank('sail',.49);
+  });
+  expect(await run()).toEqual([{ view:0, label:'sextant', score:.8, box:[98/800,108/800,188/800,168/800] }]);
+  expect(progress).toEqual([{view:0,total:1}]);
+  expect(calls.map(c=>c.width)).toEqual([800,480,480,480,480,624]);
+  expect(calls.at(-1)).toEqual({width:624,task:'<OD>',max_new_tokens:64});
+  expect(reviews).toBe(2);
+});
+
+test('an elongated object keeps both ends on square review while an alternate winner stays rejected', async () => {
+  const output = { bboxes:[[4,20,48,260],[100,20,120,300]], labels:['Tuning fork','Flute'] };
+  const scores = [rank('tuning fork',.42),rank('background',.75),rank('tuning fork',.67)];
+  const { run, calls, crops } = visionFixture(width => width === 800 ? output : empty, () => scores.shift());
+  expect(await run()).toEqual([{ view:0, label:'tuning fork', score:.67, box:[4/800,20/800,48/800,260/800] }]);
+  expect(scores).toHaveLength(0);
+  expect(calls).toHaveLength(5);
+  const [l,t,r,b] = crops.at(-1);
+  expect(l).toBe(0);
+  expect(t).toBe(0);
+  expect(r-l).toBe(b-t);
+  expect(b).toBeGreaterThan(260);
+});
+
+test('blank frames, successful discovery and literal named searches never schedule extra discovery passes', async () => {
+  const output = { bboxes:[[100,100,200,200]], labels:['Snow globe'] };
+  const { run, calls } = visionFixture(width => width === 800 ? output : empty, () => rank('snow globe',.82));
+  expect(await run({RawImage:{fromBlob:()=>image(800,true)}})).toEqual([]);
+  expect(calls).toHaveLength(0);
+  expect(await run()).toHaveLength(1);
+  expect(calls).toHaveLength(5);
+  const named = await run({query:'  Compass...  ', detector:(_,labels) => {
+    expect(labels).toEqual(['compass.']);
+    return [{box:{xmin:5,ymin:10,xmax:55,ymax:300}}];
+  }, classify:()=>rank('compass',.43) });
+  expect(named).toEqual([]);
+  expect(calls).toHaveLength(5);
+  expect(()=>normalizeQuery(' ... ')).toThrow('Enter a name');
+});
+
+test('square crops cannot smuggle a borderline, malformed or competing score through review', async () => {
+  const proposal = { bboxes:[[290,100,370,330]], labels:['Thermometer'] };
+  for (const result of [rank('thermometer',.59),rank('thermometer',NaN),rank('thermometer',.74,-.1),
+    rank('thermometer',.65,.59),rank('background',.86)]) {
+    const scores = [rank('thermometer',.48),result];
+    const {run} = visionFixture(width=>width === 800 ? proposal : empty,()=>scores.shift());
+    expect(await run()).toEqual([]);
+  }
+});
+
+test('a conflicting, cropped fragment cannot win from a high score alone, but an independent full box can', async () => {
+  const clipped = { label:'flagon', box:[320,200,430,270], clipped:true };
+  const other = { label:'lantern', box:[290,200,400,270] };
+  const intact = { label:'flagon', box:[290,200,430,270] };
+  const classify = (_,labels) => {
+    expect(labels).toContain('flagon');
+    return rank('flagon',.92);
+  };
+  expect(await review(image(),[clipped,other],classify,0)).toEqual([]);
+  expect(await review(image(),[clipped,other,intact],classify,0)).toHaveLength(1);
+  expect(await review(image(),[clipped],classify,0)).toHaveLength(1);
+});
+
+test('extra crop checks stop at the time budget before a further inference call', async () => {
+  const result = await review(image(), [{label:'funnel',box:[25,30,140,160]}], () => {
+    throw Error('No work may start after the deadline');
+  }, 0, {deadline:-1});
+  expect(result).toEqual([]);
 });

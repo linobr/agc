@@ -373,7 +373,7 @@
                   </div>
                 </div>
                 <div id="scanShortcuts" hidden>
-                  <button id="openScanItems" aria-haspopup="dialog"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="4"/></svg> Scan items</button>
+                  <button id="openScanItems" aria-haspopup="dialog"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="4"/></svg> <span id="scanItemsLabel" aria-live="polite">Scan items</span></button>
                   <button id="quickEnhance"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v6m-3-3h6"/></svg> Enhance scan</button>
                 </div>
                 <div class="chat-options">
@@ -572,8 +572,10 @@
                   <p>Visual changes only. Patches do not create walkable ground. Cropped edges stay open.</p>
                   <section id="aiTexture" hidden>
                     <strong>AI texture copy</strong>
-                    <p>Process the original colour textures in AGC Local on this computer. Saves a new GLB with the original and enhanced images. Keep both files private.</p>
+                    <p id="texturePrivacy">Process the original colour textures on this device. The new GLB contains the original and enhanced images. Keep both files private.</p>
+                    <p id="textureBrowserInfo" hidden>First use downloads about 28 MB of tools and model data. Allow extra memory for large images.</p>
                     <button id="textureSave">Save AI texture copy</button>
+                    <button id="textureInBrowser" hidden>Use browser instead</button>
                     <p id="textureStatus" role="status"></p>
                   </section>
                   <button id="enhanceRemove" hidden>Remove enhancement</button>
@@ -831,23 +833,34 @@
               <label for="itemQuery">Find an object</label>
               <div><input id="itemQuery" type="search" placeholder="Object name (optional)" maxlength="80" autocomplete="off"/><button class="primary-button" id="itemFind">Find items</button></div>
             </form>
-            <details id="itemsSetup" hidden>
-              <summary>Set up automatic recognition</summary>
+            <section id="itemsSetup" hidden>
+              <div id="browserSetup" hidden>
+                <button id="enableBrowserVision" class="primary-button">Enable AI search</button>
+                <p>One-time download of 638 MB of models plus about 28 MB of tools. Use Wi-Fi and a device with enough memory. Your images stay here.</p>
+              </div>
+              <details>
+              <summary>Set up in AGC Local</summary>
               <p><a id="itemsDownload" href="/agc/agc-local.zip" download>Download AGC Local</a> <span id="itemsInstall">Install Node.js 22+ with npm. In AGC Local, run <strong>Set up scan AI.command</strong> on Mac or <strong>Set up scan AI.cmd</strong> on Windows. Allow 3 GB of free space. Reopen Scan items in the local editor.</span></p>
-            </details>
+              </details>
+            </section>
+            <label id="itemAutoLabel" hidden><input type="checkbox" id="itemAuto"/> Suggest items after each import in this tab</label>
             <p id="itemStatus" role="status"></p>
+            <button id="itemCancel" hidden>Cancel</button>
             <div id="itemResults" role="group" aria-label="Possible matches"></div>
             <div id="itemSelection" hidden>
               <label for="itemName">Item name</label><input id="itemName" maxlength="65" autocomplete="off"/>
               <label for="itemAction">In game</label><select id="itemAction"></select>
               <p id="itemDetail"></p>
+              <label id="itemBatchLabel" hidden><input id="itemBatch" type="checkbox"/> <span id="itemBatchText"></span></label>
               <button class="primary-button" id="itemPreview">Preview action</button>
               <button id="itemExtract">Extract 3D item</button>
+              <button id="itemBrowserExtract" hidden>Extract 3D item · 18 MB</button>
               <div id="itemOutput" hidden>
                 <img id="itemThumb" alt="Extracted surface preview"/>
                 <div><a id="itemSave" download="scan-item.glb">Save item GLB</a><p>Visible surface only. Check the edges before saving.</p></div>
               </div>
             </div>
+            <button id="forgetBrowserModels" hidden>Remove saved browser models</button>
           </section>
         </div>
       </dialog>

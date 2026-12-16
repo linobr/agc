@@ -169,3 +169,113 @@ test('enhance from chat uses the local scan panel and leaves the game alone',asy
   expect(await state(page)).toEqual(before);
   expect(sent).toEqual([]);
 });
+
+test('scanned items can be described by their surroundings without redirecting unrelated edits',()=>{
+  expect(scanCommand('Use the scanned guitar as a checkpoint')).toEqual({query:'guitar',action:'checkpoint'});
+  expect(scanCommand('Turn the blue toy on the shelf into a collectible')).toEqual({query:'blue toy',action:'collectible'});
+  expect(scanCommand('Mach aus dem Fidget Spinner auf dem Tisch ein Sprungfeld')).toEqual({query:'fidget spinner',action:'launchpad'});
+  expect(scanCommand('Turn all items in my scan into collectibles')).toEqual({query:'',action:'collectible',all:true});
+  expect(scanCommand('Use all toy trains in the scan as collectibles')).toEqual({query:'toy trains',action:'collectible',all:true});
+  for (const text of ['Make the house a checkpoint','Use the island as a jump pad',
+    'Turn the toy and lamp in my scan into a collectible','Make the scanned lamp a checkpoint?'])
+    expect(scanCommand(text)).toBeFalsy();
+});
+
+test('batch suggestions use one reversible proposal, including when a location is blocked',async({page})=>{
+  await open(page);
+  const hits=[hit,{...hit,box:[.65,.68,.75,.78]}, {...hit,label:'train roof'}];
+  await page.route('**/agc/api/vision',route=>route.request().method()==='GET' ? route.fallback() :
+    route.fulfill({json:{results:hits}}));
+  const before=await state(page);
+  await page.fill('#gamePrompt','Turn all items in my scan into collectibles');
+  await page.press('#gamePrompt','Enter');
+  await expect(page.locator('#itemBatch')).toBeChecked();
+  await expect(page.locator('#itemName')).toBeDisabled();
+  await expect(page.locator('#itemResults button')).toHaveCount(3);
+  await page.click('#itemPreview');
+  await expect(page.locator('#promptStatus')).toContainText('Skipped');
+  await expect(page.locator('#applyPrompt')).toHaveText('Apply available changes');
+  expect(await state(page)).toEqual(before);
+  await page.click('#applyPrompt');
+  expect((await state(page)).objects).toEqual([['collectible','Toy train 1'],['collectible','Toy train 2']]);
+  await page.click('#undoPrompt');
+  expect(await state(page)).toEqual(before);
+});
+
+test('auto discovery is opt-in and reuses only the current import in this page',async({page})=>{
+  const sent=await open(page);
+  await page.click('#openScanItems');
+  await expect(page.locator('#itemAuto')).not.toBeChecked();
+  await page.check('#itemAuto');
+  await page.click('#itemsClose');
+  expect(sent).toEqual([]);
+  page.on('dialog',d=>d.accept());
+  await page.setInputFiles('#fileInput',flat());
+  await expect(page.locator('#scanItemsLabel')).toHaveText('Scan items · 1');
+  await page.click('#openScanItems');
+  await expect(page.locator('#itemName')).toHaveValue('toy train');
+  await page.uncheck('#itemAuto');
+  await page.click('#itemsClose');
+  await page.setInputFiles('#fileInput',flat());
+  await expect(page.locator('#scanItemsLabel')).toHaveText('Scan items');
+  await page.click('#openScanItems');
+  await expect(page.locator('#itemFind')).toBeEnabled();
+  await expect(page.locator('#itemBox')).toBeHidden();
+  expect(sent).toEqual([{query:'',count:3,fields:['images','query']}]);
+});
+
+test('browser setup is separate from manual use and cancellable without losing the selection',async({page,context})=>{
+  const sent=await open(page,false);
+  const requests=[];
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  await context.route('https://huggingface.co/**',async route=>{
+    requests.push([route.request().method(),route.request().postData()]);
+    await held;
+    await route.abort().catch(()=>{});
+  });
+  try {
+    await page.click('#openScanItems');
+    await expect(page.locator('#enableBrowserVision')).toBeEnabled();
+    await page.locator('#itemImage').click({position:{x:90,y:75}});
+    await expect(page.locator('#itemBrowserExtract')).toContainText('18 MB');
+    expect(requests).toEqual([]);
+    await page.click('#enableBrowserVision');
+    await expect.poll(()=>requests.length).toBe(1);
+    await page.click('#itemCancel');
+    await expect(page.locator('#itemStatus')).toContainText('Cancelled');
+    await expect(page.locator('#itemPreview')).toBeEnabled();
+    await expect(page.locator('#itemFind')).toBeHidden();
+    await page.click('#forgetBrowserModels');
+    await expect(page.locator('#forgetBrowserModels')).toBeHidden();
+    expect(requests).toEqual([['GET',null]]);
+    expect(sent).toEqual([]);
+  } finally { release(); }
+});
+
+test('opening a running import follows its progress and can cancel it without starting a second job',async({page})=>{
+  await open(page);
+  let release,started=0;
+  const held=new Promise(resolve=>{ release=resolve; });
+  await page.route('**/agc/api/vision',async route=>{
+    if (route.request().method()==='GET') return route.fallback();
+    started++;
+    await held;
+    await route.fulfill({json:{results:[hit]}}).catch(()=>{});
+  });
+  try {
+    await page.click('#openScanItems');
+    await page.check('#itemAuto');
+    await page.click('#itemsClose');
+    page.on('dialog',d=>d.accept());
+    await page.setInputFiles('#fileInput',flat());
+    await expect.poll(()=>started).toBe(1);
+    await page.click('#openScanItems');
+    await expect(page.locator('#itemStatus')).toContainText('Looking for');
+    await page.click('#itemCancel');
+    await expect(page.locator('#itemStatus')).toContainText('Cancelled');
+    await expect(page.locator('#itemFind')).toBeEnabled();
+    await expect(page.locator('#itemSelection')).toBeHidden();
+    expect(started).toBe(1);
+  } finally { release(); }
+});

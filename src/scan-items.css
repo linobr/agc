@@ -48,3 +48,9 @@
   #scanItemsDialog :is(input,select) { font-size:16px; }
   #scanShortcuts button { min-height:44px; }
 }
+#scanItemsDialog :is(#itemAutoLabel,#itemBatchLabel):not([hidden]) { display:flex; align-items:center; gap:8px; margin:0 0 10px; cursor:pointer; }
+#scanItemsDialog :is(#itemAuto,#itemBatch) { min-height:0; width:18px; height:18px; margin:0; accent-color:#096449; }
+#scanItemsDialog #itemsSetup details { margin:8px 0; }
+#scanItemsDialog #browserSetup p { font-size:13px; line-height:1.4; }
+#scanItemsDialog #forgetBrowserModels { font-size:13px; margin-top:12px; background:none; border:0; color:#52685e; text-decoration:underline; }
+#itemBrowserExtract { margin-top:5px; }

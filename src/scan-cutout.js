@@ -4,23 +4,26 @@ import {
 } from 'three';
 import { cutoutGLB, selectSurface, surfaceGeometry } from './scan-cutout-mesh.js';
 import { localEditor } from './scan-views.js';
+import { browserCutoutWeights, cutoutPath } from './browser-cutout.js';
 
 const resolution = 512;
 const localOnly = 'Open this project in AGC Local with the optional vision models installed, then reload to extract items.';
 const finite = p => p?.isVector3 && [p.x, p.y, p.z].every(Number.isFinite);
 let busy = false;
 
-async function segment(canvas, signal) {
-  const path = location.origin + '/agc/vision/segmentation';
+async function segment(canvas, weights, signal) {
+  const path = location.origin + '/agc/' + (weights ? cutoutPath.slice(0,-1) : 'vision/segmentation');
+  // Use the working file path loader on both runtimes. The browser blob
+  // contains only verified weights and is revoked when the task is closed.
+  const modelAssetPath = weights ? URL.createObjectURL(new Blob([weights])) : path+'/magic_touch.tflite';
   let segmenter, result;
   try {
-    // Only AGC Local serves this pinned module and verifies its bytes. No
-    // external scripts, images, model hosts or API key in the browser path.
+    // Both editors serve identical hash-pinned scripts from their own origin.
     const { FilesetResolver, InteractiveSegmenter } = await import(/* @vite-ignore */ path + '/vision_bundle.mjs');
     signal?.throwIfAborted();
     const files = await FilesetResolver.forVisionTasks(path);
     segmenter = await InteractiveSegmenter.createFromOptions(files, {
-      baseOptions: { modelAssetPath: path + '/magic_touch.tflite', delegate: 'CPU' },
+      baseOptions: { modelAssetPath, delegate: 'CPU' },
       outputCategoryMask: true, outputConfidenceMasks: false,
     });
     signal?.throwIfAborted();
@@ -31,8 +34,10 @@ async function segment(canvas, signal) {
     return mask.getAsUint8Array().slice();
   } catch {
     signal?.throwIfAborted();
-    throw Error(segmenter ? 'Selection failed. Try a clearer, front-facing view of the object.' : localOnly);
+    if (segmenter) throw Error('Selection failed. Try a clearer, front-facing view of the object.');
+    throw Error(weights ? 'Item extraction could not start. Check your connection and WebGL support.' : localOnly);
   } finally {
+    if (weights) URL.revokeObjectURL(modelAssetPath);
     result?.close();
     segmenter?.close();
   }
@@ -105,9 +110,9 @@ function renderSurface(root, point, axis, span) {
 
 // diameter and point are in editor world units. Supply unitsPerMeter to undo
 // an automatic game-world scale before exporting a real-world size GLB.
-export async function extractScanItem({ root, point, diameter, normal, unitsPerMeter = 1, signal }) {
+export async function extractScanItem({ root, point, diameter, normal, unitsPerMeter = 1, signal, browser = false }) {
   signal?.throwIfAborted();
-  if (!localEditor()) throw Error(localOnly);
+  if (!browser && !localEditor()) throw Error(localOnly);
   if (busy) throw Error('Wait for the current item to finish.');
   if (!root?.isObject3D || !finite(point) || !Number.isFinite(diameter) || diameter < 1e-5 || diameter > 1e5 ||
       !Number.isFinite(unitsPerMeter) || unitsPerMeter < 1e-5 || unitsPerMeter > 1e5)
@@ -116,8 +121,10 @@ export async function extractScanItem({ root, point, diameter, normal, unitsPerM
   const span = diameter * 1.8;
   busy = true;
   try {
+    const weights = browser ? await browserCutoutWeights(signal) : null;
+    signal?.throwIfAborted();
     const { canvas, depth, rotation } = renderSurface(root, point, axis, span);
-    const labels = await segment(canvas, signal);
+    const labels = await segment(canvas, weights, signal);
     signal?.throwIfAborted();
     const mask = selectSurface(labels, depth, resolution);
     const context = canvas.getContext('2d');

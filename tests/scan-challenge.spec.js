@@ -3,6 +3,8 @@ import { Group, Mesh, PlaneGeometry, Vector3 } from 'three';
 import { analyzeWalk, WalkPlayer } from '../src/walk.js';
 import { scanAction } from '../src/scan-actions.js';
 import { GameSession } from '../src/gameplay.js';
+import { inspectGameReadiness } from '../src/game-readiness.js';
+import { scanFile } from './fixture.js';
 
 function room(height, table=false, width=12) {
   const root = new Group();
@@ -93,4 +95,81 @@ test('a high door marker chooses ground on the visible side and respects interve
   expect(change.summary).toContain('Trigger moved');
   state.walk.cameraClearance=()=>0;
   expect(()=>scanAction(state,pick,'checkpoint')).toThrow(/No clear standing/);
+});
+
+const readiness = (walkData, definitions, extra = {}) => inspectGameReadiness(definitions,
+  { hasScan:true, hasWalkData:true, hasSpawn:true, walkData, ...extra });
+
+test('readiness verifies an airborne pickup and return once, then rechecks edits and rebuilt collisions', () => {
+  const state = room();
+  const { definitions, spawnChange } = scanAction(state, { point:new Vector3(), label:'Spinner' }, 'challenge');
+  const [pad, star, goal] = definitions;
+  star.name = 'Renamed prize';
+  const spawn = new Vector3().fromArray(spawnChange.spawn);
+  let probes = 0;
+  const walk = { ...state.walk, spawn, nearby(p) { probes++; return state.walk.nearby(p); } };
+  const ready = () => readiness(walk,definitions);
+  const warning = () => expect(ready().notes).toContainEqual({
+    objectId:star.id, message:expect.stringContaining('No standing position'),
+  });
+  expect(ready()).toEqual({ blockers:[], notes:[] });
+  const once = probes;
+  expect(once).toBeGreaterThan(0);
+  expect(once).toBeLessThanOrEqual(1400);
+  expect(ready().notes).toEqual([]);
+  expect(probes).toBe(once);
+
+  const height = star.position[1];
+  star.position[1] = 9;
+  warning();
+  expect(probes).toBeGreaterThan(once);
+  star.position[1] = height;
+  expect(ready().notes).toEqual([]);
+  pad.enabled = false;
+  warning();
+  pad.enabled = true;
+  pad.position[1] += .8;
+  warning();
+  pad.position[1] -= .8;
+  goal.position[1] += 5;
+  warning();
+  expect(ready().notes.some(n => n.objectId === goal.id)).toBe(true);
+  goal.position[1] -= 5;
+  spawn.x += .75;
+  warning();
+  spawn.x -= .75;
+  expect(ready().notes).toEqual([]);
+
+  // The same item coordinates are unreachable under a new low ceiling.
+  const lower = { ...room(2.4).walk, spawn };
+  expect(readiness(lower,definitions).notes.some(n => n.objectId === star.id)).toBe(true);
+  expect(readiness(walk,definitions,{ scenery:[{ id:'plant',kind:'flower',position:[0,0,0],scale:1 }] })
+    .notes.some(n => n.sceneryId === 'plant')).toBe(true);
+});
+
+test('an applied jump challenge remains Ready to play after saving and reopening its scan', async ({ page }) => {
+  const file = scanFile([-12,0,-12, -12,0,12, 12,0,12, 12,0,-12],[0,1,2,0,2,3]);
+  await page.route('**/agc/api/vision', route => route.fulfill({ json:route.request().method()==='GET'
+    ? {available:true} : {results:[{ label:'toy train', score:.87, view:0, box:[.26,.24,.36,.34] }]} }));
+  await page.goto('./');
+  await page.setInputFiles('#fileInput',file);
+  await page.fill('#gamePrompt','Turn the toy train in my scan into a jump challenge');
+  await page.press('#gamePrompt','Enter');
+  await page.click('#itemPreview');
+  await page.click('#applyPrompt');
+  const check = async () => {
+    await expect(page.locator('#playState')).toHaveText('Ready to play');
+    await expect(page.locator('#gameReadinessMessages')).toBeEmpty();
+    await expect(page.locator('#exportPlayableBtn')).toBeEnabled();
+  };
+  await check();
+  const download = page.waitForEvent('download');
+  await page.click('#exportBtn');
+  const path = test.info().outputPath('jump.agc');
+  await (await download).saveAs(path);
+  await page.reload();
+  await page.setInputFiles('#projectInput',path);
+  await page.setInputFiles('#projectScanInput',file);
+  await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await check();
 });

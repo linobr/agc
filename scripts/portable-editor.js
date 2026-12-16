@@ -35,8 +35,12 @@ Press V for first person and C to reset the camera. WASD moves relative to
 the new view. Press Space to jump and Esc to leave a test.
 
 Scan items (optional, on this computer)
-Choose Scan items to mark something in your model by hand. For automatic
-recognition, install Node.js 22+ with npm, then run Set up scan AI.command
+Choose Scan items to mark a surface by hand. Enable AI search optionally
+downloads 638 MB of verified models into browser storage. First use needs
+about 28 MB of tools. Scan images and search terms stay on this device.
+Choose Remove saved browser models to clear search and cutout models.
+For a separate local installation with Node.js 22+ and npm instead,
+run Set up scan AI.command
 (Mac) or Set up scan AI.cmd (Windows) once. From a terminal in this folder:
 node scripts/vision/setup.mjs
 This downloads local models and their runtime. Allow 3 GB of free space.
@@ -44,9 +48,11 @@ Use the local editor here, reopen Scan items, then choose Find items to
 discover objects, or enter an English name like "fidget spinner". Rendered
 views go only to this computer. No API key is needed. Review the location
 and choose an action. Extract 3D item saves a separate GLB of the visible
-surface. Check the preview before saving.
+surface. Check the preview before saving. In the browser this can also
+start from a manually marked spot and downloads about 18 MB on first use.
+Use "Turn all items in my scan into collectibles" to preview a group.
 Enhance scan works without models. Advanced > Scan > Options > Save AI
-texture copy uses the installed model. The new GLB contains the original
+texture copy uses the installed model or a browser download. The new GLB contains the original
 images too. Keep both files private. See docs/texture.md for details.
 
 Type in the AI Prompt chat on the right. Use + to pick an editable preset.
@@ -215,7 +221,9 @@ export function portableEditor() {
         'index.html', 'windows.html', 'examples/pine-island.agc', 'examples/pine-island.glb',
         'assets/agc-playable-template.html', 'play/example/index.html',
         ...new Set([...LIBRARY.map(e => e.file), ...ALL_MODELS.map(e => e.thumb)]),
-        ...Object.keys(bundle).filter(name => /^assets\/(?:index|scan-analysis\.worker|model-import\.worker)-[\w-]+\.(?:js|css)$/.test(name)).sort(),
+        ...Object.keys(bundle).filter(name =>
+          /^assets\/(?:index|scan-analysis\.worker|model-import\.worker|browser-(?:texture|vision)\.worker)-[\w-]+\.(?:js|css)$/.test(name) ||
+          /^(?:browser-vision|cutout)\/[\w./-]+\.(?:m?js|wasm|txt)$/.test(name)).sort(),
       ];
       const server = read('scripts/portable-server.mjs').toString()
         .replace('[/* AGC_ASSETS */]', JSON.stringify(assets));
@@ -226,9 +234,9 @@ export function portableEditor() {
         ['Set up scan AI.command', Buffer.from(setupMac), true],
         ['Set up scan AI.cmd', Buffer.from(setupWindows)],
         ...['scripts/scan-vision.mjs', 'scripts/scan-inference.mjs',
-          'scripts/vision/engine.mjs', 'scripts/vision/ready.mjs', 'scripts/vision/assets.mjs',
+          'scripts/vision/engine.mjs', 'scripts/vision/recognize.mjs', 'scripts/vision/ready.mjs', 'scripts/vision/assets.mjs',
           'scripts/vision/setup.mjs', 'scripts/vision/package.json', 'scripts/vision/package-lock.json',
-          'scripts/vision/texture.mjs', 'scripts/vision/texture-glb.mjs', 'docs/texture.md',
+          'scripts/vision/texture.mjs', 'scripts/vision/texture-glb.mjs', 'scripts/vision/texture-pixels.mjs', 'docs/texture.md',
           'scripts/segmentation/assets.mjs', 'scripts/segmentation/setup.mjs',
           'LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs',
           'src/asset-catalog.mjs', 'src/cozy-catalog.mjs', 'src/kenney-catalog.mjs',

@@ -1,4 +1,4 @@
-import { scanCommand, scanAction } from './scan-actions.js';
+import { scanCommand, scanAction, scanObjectName, scanCollectibles } from './scan-actions.js';
 import { visionReady } from './scan-views.js';
 import { customName, resolveScenery } from './scenery-reference.js';
 import { propCommand, previewPropAction, syncPropActions } from './prop-actions.js';
@@ -199,7 +199,8 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     if (command.enhance) return enhance();
     const source=snapshot(), previous=proposal;
     scanner.open({
-      query: previous?.launch.name || command.query || '',
+      query: previous?.launch.name ? scanObjectName(previous.launch.name) : command.query || '',
+      all: command.all,
       action: previous ? 'launchpad' : command.action,
       lockAction: !!previous, auto: fromChat || !!previous,
       onPreview(pick,action) {
@@ -211,7 +212,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
           proposal={...previous,pad:change.definitions.at(-1),definitions:change.definitions};
           message(previous.summary+' '+change.summary);
         } else {
-          const change=scanAction(state,pick,action);
+          const change=Array.isArray(pick) ? scanCollectibles(state,pick) : scanAction(state,pick,action);
           clearChoices();
           proposal={...source,...change,viaScan:!fromChat};
           message(change.summary);
@@ -764,7 +765,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     $('ideaWarning').textContent = invalid ? 'Enter API keys only in AI settings in AGC Local.' : '';
   };
   function reset(keepFirstIdea = false) {
-    scanner.close();
+    scanner.reset();
     library.close(keepFirstIdea);
     clearHistory();
     chat.close();
