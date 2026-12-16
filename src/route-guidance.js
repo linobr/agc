@@ -47,7 +47,18 @@ export function nextDirection(route, session, player, yaw = 0) {
     ? route.findIndex(point => samePoint(point, gem.position, 0.7))
     : 0;
   const foot = project(route, player);
-  if (!foot || destination < 0 || foot.gap > 0.75) return null;
+  if (!foot || destination < 0) return null;
+  if (foot.gap > 0.75) {
+    // A held key or a thumb can carry the player past the last pickup.
+    // Allow one second of run-out along that leg on the same floor, never
+    // a shortcut across a corner or a jump to a different level.
+    const end = (route.length - 1) / 2;
+    if (gem || foot.index !== end || foot.gap > 3 || !Number.isFinite(player.y)) return null;
+    const [x, y, z] = route[end], prev = route[end - 1];
+    const dx = x - prev[0], dz = z - prev[2];
+    const lateral = Math.abs((player.x - x) * dz - (player.z - z) * dx) / Math.hypot(dx, dz);
+    if (lateral > 0.31 || Math.abs(player.y - y) > 0.55) return null;
+  }
   if (foot.gap > 0.31) return towards(foot.x - player.x, foot.z - player.z, yaw);
   const step = Math.sign(destination - foot.index);
   if (!step) return null;

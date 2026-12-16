@@ -65,6 +65,25 @@ test('both guidance modes rotate before choosing the nearest key and preserve di
   }
 });
 
+test('running past the last pickup still points back along the final leg after turning the camera', () => {
+  const route = [[0,0,0], [0,0,-3], [3,0,-3], [0,0,-3], [0,0,0]];
+  const session = {
+    total: 1, collected: new Set(), enabled: new Map([['gem', true], ['goal', true]]),
+    definitions: [
+      { id: 'gem', type: 'collectible', position: [3, .7, -3] },
+      { id: 'goal', type: 'goal', position: [0, .9, 0], requireAll: true },
+    ],
+  };
+  const hint = (x, y, z, yaw = 0) => gameGuidance(route, session, new Vector3(x,y,z), yaw).text;
+  expect(hint(4.5, 0, -3)).toContain('Off route');
+  session.collected.add('gem');
+  expect(hint(4.5, 0, -3)).toContain('Press A ←');
+  expect(hint(4.5, 0, -3, -Math.PI/2)).toContain('Press W ↑');
+  expect(hint(4.5, 0, -2)).toContain('Off route');
+  expect(hint(4.5, 3, -3)).toContain('Off route');
+  expect(hint(8, 0, -3)).toContain('Off route');
+});
+
 test('Walk Test drag rotates both axes, W and arrow keys follow yaw, and C and Escape restore the view', async ({page}) => {
   const editor = await start(page);
   const initial = await view(page);
@@ -118,8 +137,11 @@ test('Game Test trackpad updates the cue and directions, pause cancels a drag an
   await page.mouse.up();
   await page.keyboard.down('s');
   try {
-    await expect(page.locator('#gameHudCount')).toContainText('1 / 1', { timeout: 30000 });
+    // Poll on animation frames so a slow CI runner releases S at pickup.
+    // The separate run-out test covers a deliberately delayed release.
+    await page.waitForFunction(() => document.querySelector('#gameScore').textContent === '1 / 1');
   } finally { await page.keyboard.up('s'); }
+  await expect(page.locator('#gameHudCount')).toContainText('1 / 1');
   expect((await view(page)).direction).toEqual(before);
   await expect(hint).toContainText('Press W ↑');
   await page.keyboard.press('r');

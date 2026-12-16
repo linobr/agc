@@ -45,7 +45,10 @@ export function playableTemplate() {
           .replace(/\sstyle=(["']).*?\1/gi, '')
           .replace(/<script\b[^>]*\bsrc=[^>]*>\s*<\/script>/gi, '')
           .replace(/<title>[^<]*<\/title>/i, '<title>AGC · Playable game</title>')
-          .replace('<head>', () => `<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<style>${stylesheet}</style>`)
+          // Keep the charset declaration in the first 1024 bytes. Without an
+          // HTTP charset, decoding non-ASCII CSS early can break its CSP hash.
+          .replace('<head>', () => `<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}">`)
+          .replace('</head>', () => `<style>${stylesheet}</style>\n</head>`)
           .replace('<body>', '<body class="agc-offline-player">')
           .replace('</body>', () => `<script type="application/json" id="agcOfflineGame">${PLAYABLE_TEMPLATE_MARKER}</script>\n<template id="agcPlayableLicenses">${notices}</template>\n<script type="module">${script}</script>\n</body>`);
         this.emitFile({ type: 'asset', fileName: 'assets/agc-playable-template.html', source: html });

@@ -51,7 +51,10 @@ async function verifyGame(gameURL, offline, { changeModeAfterWin = false, challe
       window.cspViolations.push(`${event.violatedDirective} blocked ${event.blockedURI}`);
     });
   });
-  await page.goto(gameURL);
+  const response = await page.goto(gameURL);
+  if (!offline) assert.match((await response.body()).subarray(0, 1024).toString(), /<meta\s+charset="utf-8"\s*\/?>/i);
+  assert.deepEqual(await page.evaluate(() => window.cspViolations), []);
+  assert.equal(await page.evaluate(() => document.characterSet), 'UTF-8');
   const play = page.getByRole('button', { name: 'Play', exact: true });
   const focus = id => page.waitForFunction(expected => document.activeElement?.id === expected, id);
   if (externalScan) {
@@ -196,7 +199,8 @@ try {
 
   host = createServer((request, response) => {
     if (request.url === '/index.html') {
-      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+      // A static host may omit the charset. The game must declare its own.
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
     } else response.writeHead(404).end();
   });
   await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
