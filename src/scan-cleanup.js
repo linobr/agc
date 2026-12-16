@@ -15,8 +15,11 @@ export function validateCleanup(c) {
       !c.proxy || typeof c.proxy.enabled!=='boolean' || !Number.isInteger(c.proxy.target) || c.proxy.target<100 || c.proxy.target>50000 || !Number.isFinite(c.proxy.error) || c.proxy.error<0.001 || c.proxy.error>0.02)
     throw new Error('Invalid AGC project: optimization, proxy or crop history settings.');
   if ((c.preset !== undefined && c.preset !== null && !['Object','Room','Outdoor','Vegetation'].includes(c.preset)) || (c.autoTune !== undefined && typeof c.autoTune !== 'boolean')) throw new Error('Invalid scan preset or auto-tune setting.');
+  if ('enhance' in c && (c.enhance?.version !== 1 ||
+      ['smooth','patch','detail'].some(key => typeof c.enhance[key] !== 'boolean') ||
+      Object.keys(c.enhance).length !== 4)) throw new Error('Invalid AGC project: cleanup enhancement settings.');
   const box=b=>({operation:b.operation,min:[...b.min],max:[...b.max]});
-  return { algorithm:c.algorithm, preset:c.preset ?? null, autoTune:c.autoTune ?? false, mode:c.mode, auto:c.auto, offset:[...c.offset], crop:c.crop && box(c.crop), crops:c.crops.map(box),
+  return { algorithm:c.algorithm, ...(c.enhance && { enhance: { ...c.enhance } }), preset:c.preset ?? null, autoTune:c.autoTune ?? false, mode:c.mode, auto:c.auto, offset:[...c.offset], crop:c.crop && box(c.crop), crops:c.crops.map(box),
     optimization:{target:c.optimization.target,error:c.optimization.error}, proxy:{enabled:c.proxy.enabled,target:c.proxy.target,error:c.proxy.error} };
 }
 export function validatePresentation(p) {
@@ -38,7 +41,7 @@ export function collectScanRecords(root) {
     const geometry = mesh.geometry;
     triangles += count(geometry);
     unsupported ||= !!(mesh.isSkinnedMesh || mesh.isInstancedMesh || Object.keys(geometry.morphAttributes).length);
-    records.push({ mesh, geometry, matrix:inverse.clone().multiply(mesh.matrixWorld), components:[], badNormals:false });
+    records.push({ mesh, geometry, material:mesh.material, matrix:inverse.clone().multiply(mesh.matrixWorld), components:[], badNormals:false });
   });
   return { records, triangles, unsupported };
 }
@@ -209,8 +212,12 @@ export async function deriveScan(analysis, config, progress = () => {}) {
     return { geometries, triangles, bounds:boundsJSON(bounds), removedComponents:analysis.components.length-retainedComponents.size };
   } catch(error) { geometries.forEach(g=>g.dispose()); throw error; }
 }
-export function activateScan(analysis, derived, mode, optimized = null) {
-  analysis.records.forEach((r,i) => { r.mesh.geometry=mode==='optimized' && optimized ? optimized.geometries[i] : mode!=='original' && derived ? derived.geometries[i] : r.geometry; });
+export function activateScan(analysis, derived, mode, optimized = null, visual = null) {
+  analysis.records.forEach((r,i) => {
+    const layer = visual?.layers[i];
+    r.mesh.geometry = layer?.geometry ?? (mode==='optimized' && optimized ? optimized.geometries[i] : mode!=='original' && derived ? derived.geometries[i] : r.geometry);
+    if (r.material) r.mesh.material = layer?.material ?? r.material;
+  });
 }
 export function groundOffset(root, derivedBounds) {
   root.updateMatrixWorld(true);

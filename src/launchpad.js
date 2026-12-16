@@ -27,7 +27,7 @@ function launchClause(text) {
   const surface = !/^(?:a|an|ein|eine|einen)$/.test(match[1]);
   if (!surface && !spinner && !pad.test(name))
     throw new Error('To launch from an existing surface, try “Make the rock launch me up” and click it on the map.');
-  return { surface, spinner };
+  return { surface, spinner, name: spinner ? 'fidget spinner' : name };
 }
 
 // Split only a complete launch request. The remaining text still has to pass

@@ -1,0 +1,149 @@
+import * as T from 'three';
+import { containsKey } from './prompt-plan.mjs';
+
+const size = 800;
+export const localEditor = () => ['localhost','127.0.0.1','[::1]'].includes(location.hostname) &&
+  /^https?:$/.test(location.protocol);
+
+export async function visionReady(signal) {
+  if (!localEditor()) return false;
+  try {
+    const r = await fetch('/agc/api/vision', { signal, cache:'no-store', redirect:'error', credentials:'omit' });
+    return r.ok && (await r.json()).available === true;
+  } catch { return false; }
+}
+
+// The render contains just the imported scan. Never include editor UI, gameplay,
+// other models, the file name, a key, or the user's chat history.
+export function makeViews(root, current, single = false, spawn = null) {
+  root.updateWorldMatrix(true, true);
+  const bounds = new T.Box3().setFromObject(root, true);
+  const center = bounds.getCenter(new T.Vector3()), extent = bounds.getSize(new T.Vector3());
+  const length = Math.max(...extent.toArray());
+  if (!Number.isFinite(length) || length < 1e-6) throw Error('No visible scan surface.');
+  const scene = new T.Scene();
+  root.traverseVisible(obj => {
+    if (!obj.isMesh || obj.isInstancedMesh || obj.isSkinnedMesh) return;
+    const mesh = new T.Mesh(obj.geometry, obj.material);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(obj.matrixWorld);
+    scene.add(mesh);
+  });
+  const key = new T.DirectionalLight(0xfff8ea, 1.57);
+  key.position.set(-2,5,2);
+  scene.add(new T.HemisphereLight(0xffffff, 0xddddef, 1.96), key);
+  const views = [];
+  const renderer = new T.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+  try {
+    renderer.setSize(size,size,false);
+    renderer.setClearColor(0xe9efec);
+    const capture = camera => {
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      renderer.render(scene,camera);
+      const url = renderer.domElement.toDataURL('image/png');
+      if (!url.startsWith('data:image/png;base64,')) throw Error('Could not render the scan.');
+      views.push({url,camera});
+    };
+    if (spawn) {
+      // An overhead render of a room can be nothing more than its ceiling.
+      // Four overlapping views look around from the actual player start.
+      for (let i=0;i<4;i++) {
+        const camera = new T.PerspectiveCamera(105,1,.04,Math.max(50,length*3));
+        camera.position.copy(spawn);
+        camera.position.y += 1.48;
+        camera.rotation.order='YXZ';
+        camera.rotation.y=-i*Math.PI/2;
+        camera.rotation.x=-.18;
+        capture(camera);
+      }
+    } else if (single) {
+      const camera = current.clone();
+      if (camera.aspect < 1) camera.fov = T.MathUtils.radToDeg(2 * Math.atan(Math.tan(T.MathUtils.degToRad(camera.fov)/2) * camera.aspect));
+      camera.aspect = 1;
+      capture(camera);
+    } else {
+      for (const [x,y,z,f] of [[0,1,0,1.09],[.12,1,.64,1.09],[-.3,1,-.4,1.30]]) {
+        const w = length*f/2;
+        const camera = new T.OrthographicCamera(-w,w,w,-w,length*.001,length*6);
+        camera.position.set(x,y,z).normalize().multiplyScalar(length*2.5).add(center);
+        if (!x && !z) camera.up.set(0,0,-1);
+        camera.lookAt(center);
+        capture(camera);
+      }
+    }
+    return views;
+  } finally {
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+}
+
+export function locate(root, view, box) {
+  if (!view || !Array.isArray(box) || box.length !== 4 || !box.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return;
+  const [l,t,r,b] = box;
+  if (l>=r || t>=b) return;
+  const ray = new T.Raycaster(), camera = view.camera;
+  const x = l+r-1, y = 1-t-b;
+  ray.setFromCamera(new T.Vector2(x,y),camera);
+  const hit = ray.intersectObject(root,true).find(i => {
+    if (!i.object.isMesh || i.object.isInstancedMesh || i.object.isSkinnedMesh || !i.face) return false;
+    for (let o=i.object;o;o=o.parent) if (!o.visible) return false;
+    const m=i.object.material;
+    if (!(Array.isArray(m)?m[i.face.materialIndex]:m)?.visible) return false;
+    return Math.abs(i.point.clone().project(camera).z)<=1;
+  });
+  if (!hit) return;
+  const depth = hit.point.clone().project(camera).z;
+  const diameter = hit.point.distanceTo(new T.Vector3(x+2*Math.max(r-l,b-t),y,depth).unproject(camera));
+  const normal = hit.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld));
+  if (!Number.isFinite(diameter) || diameter <= 0) return;
+  if (normal.dot(ray.ray.direction)>0) normal.negate();
+  return { point:hit.point, normal, diameter, box };
+}
+
+// Cluster in 3D, not by name alone. A second view of a different chair
+// must never count as corroboration for the first one.
+export function matchViews(root, views, results) {
+  const groups = [];
+  for (const r of results.slice(0,60)) {
+    if (!Number.isInteger(r?.view) || typeof r.label !== 'string' ||
+        !Number.isFinite(r.score) || r.score <= 0 || r.score > 1) continue;
+    const label = r.label.replace(/[\u0000-\u001f<>]/g,' ').trim().slice(0,80);
+    if (!label || containsKey(label)) continue;
+    const hit = locate(root, views[r.view], r.box);
+    if (!hit) continue;
+    const pick = { ...hit, view:r.view, label, score:r.score };
+    const group = groups.find(g=>g.every(other =>
+      other.label.toLowerCase() === label.toLowerCase() &&
+      other.point.distanceTo(pick.point) < .32*Math.min(other.diameter,pick.diameter) &&
+      Math.max(other.diameter,pick.diameter) < 2*Math.min(other.diameter,pick.diameter)));
+    if (!group) groups.push([pick]);
+    else {
+      const same = group.findIndex(o=>o.view===pick.view);
+      if (same === -1) group.push(pick);
+      else if (group[same].score < pick.score) group[same] = pick;
+    }
+  }
+  return groups.map(group=>{
+    const cost = p => group.reduce((sum,o)=>sum+o.point.distanceTo(p.point),0);
+    const best = group.sort((a,b)=>cost(a)-cost(b) || b.score-a.score)[0];
+    return {...best, count:group.length};
+  }).sort((a,b)=>b.count-a.count || b.score-a.score).slice(0,16);
+}
+
+export async function findInScan(root, views, query, signal) {
+  if (!localEditor()) throw Error('Use the editor in AGC Local for automatic recognition.');
+  if (containsKey(query)) throw Error('Only enter an object name here.');
+  const response = await fetch('/agc/api/vision', {
+    method:'POST', signal, headers:{'Content-Type':'application/json'},
+    referrerPolicy:'no-referrer', redirect:'error', credentials:'omit',
+    body:JSON.stringify({query,images:views.map(v=>v.url.split(',')[1])}),
+  });
+  if (response.status === 429) throw Error('Another scan is being analysed. Try again shortly.');
+  if (response.status === 504) throw Error('Analysis timed out. Zoom in and try Current view.');
+  if (!response.ok) throw Error('Could not analyse this scan. Check the local model setup or tap the image.');
+  const data = await response.json();
+  if (!Array.isArray(data.results)) throw Error('The scan service did not return any results.');
+  return matchViews(root,views,data.results);
+}

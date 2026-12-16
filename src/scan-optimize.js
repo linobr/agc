@@ -111,5 +111,16 @@ export function proxyForEntry(entry) {
   proxy.root.matrix.copy(entry.root.matrixWorld);proxy.root.updateMatrixWorld(true);
   return proxy;
 }
-export function collisionRootFor(entry) { return proxyForEntry(entry)?.root || entry.root; }
+export function collisionRootFor(entry) {
+  const proxy = proxyForEntry(entry);
+  if (proxy) return proxy.root;
+  // Enhanced geometry can contain visual patches. Even without a proxy, walk
+  // and route checks always use the base mesh at its current transform.
+  const base = entry.scan?.visual?.collision;
+  if (!base) return entry.root;
+  entry.root.updateWorldMatrix(true, false);
+  base.matrix.copy(entry.root.matrixWorld);
+  base.updateMatrixWorld(true);
+  return base;
+}
 export function disposeProxy(proxy) {if(proxy) {proxy.geometry.dispose();proxy.root.children[0].material.dispose();}}

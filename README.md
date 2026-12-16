@@ -114,10 +114,22 @@ Type “Add an island” and press **Enter**. Both previews run locally.
 
 To turn a placed decoration into a second world, type “Make the island bigger next to my scan”. If several islands match, choose one. Check the preview before replacing it. **Discard** keeps the original and **Undo** restores it after replacement. If the island has a gameplay action, set **In game** to **Decoration** first or build a separate island.
 
+### Turn a real object into a game action
+
+In **AI Prompt → Scan items**, tap a surface and choose a jump pad, collectible, checkpoint or finish goal. Review **Preview action** and **Apply changes**. A marker gives the location a role. The original surface remains in the scan. On an empty game **Jump challenge** tests a jump to a star and a return route before offering a new start. **Undo** restores the previous start.
+
+Automatic recognition is optional and runs in the **local editor**. Install Node.js 22+ with npm. In the extracted AGC Local folder run **Set up scan AI.command** on Mac, **Set up scan AI.cmd** on Windows or `node scripts/vision/setup.mjs`. Allow 3 GB of free space for the models and tools. Setup contacts the model and package hosts once. For later use, reopen **Scan items** in AGC Local. No OpenAI key is required.
+
+- Leave **Find an object** blank to discover items with Florence-2, or enter an English object name for Grounding DINO. CLIP checks candidate crops. AGC maps the marked point back onto the scan. Review each suggestion, especially when only one view matches.
+- Choose **Around player start** to look inside rooms or **Current view** after zooming in. Search uses up to four rendered views on the same computer. A small, hidden or blurry item may be missed. Tap to correct the point.
+- Try “Find objects in my scan” or “Turn the fidget spinner in my scan into a jump challenge”. For a separate model choose **Extract 3D item** and check the MediaPipe cutout before saving. This captures a visible surface. It cannot reconstruct a hidden underside.
+- **Enhance scan** adjusts shading and texture detail. In **Advanced → Scan → Options** try smoothing small bumps or closing tiny triangular gaps. Compare with **Show before**. These edits preserve collision geometry. Save the project to keep the settings.
+- In AGC Local, **Save AI texture copy** sends individual colour images to the same computer for processing and saves a separate GLB. It keeps the original images too. Keep both files private. See [texture limits and the offline command](docs/texture.md).
+
 ### Try a jump pad for free
 
 1. With a scan open, choose **+ → Edit game**. If your scan contains a spinner, type “Add a lighthouse and make the spinner launch me up” and press **Enter**.
-2. Click a clear, walkable spot on the spinner in your scan or on the ground beside it. AGC uses your click to locate the scanned object and marks the launch point with a ring.
+2. If automatic recognition is set up, review the position and choose **Preview action**. You can also click a clear, walkable spot on the spinner or the ground beside it. AGC marks the launch point with a ring.
 3. Choose **Apply changes**, start **Walk Test** and walk onto the ring. Step off and back on to jump again.
 
 Press **Esc** and try “Make it bigger” in **Edit game**. This local edit targets the selected decoration or, if none is selected, the latest one. To place a new pad automatically, try “Add a jump pad”.
@@ -374,7 +386,8 @@ These screenshots show an earlier prototype. The original scan is private. A [Ge
 | Area | What you can do |
 | --- | --- |
 | Import | Move, rotate, scale and align a model to the ground |
-| Scan cleanup | Analyze components, remove isolated fragments, preview crops and undo edits |
+| Scan cleanup | Compare shading, smooth small bumps, patch tiny gaps, remove isolated fragments and preview crops |
+| Scan items | Mark a surface or use optional local recognition, preview game actions and extract a visible surface |
 | Optimization | Compare Original, Cleaned and Optimized views and tune a separate collision proxy |
 | Walk Test | Check connected regions, slopes, step heights, ground contact and spawn |
 | Starter game | Generate a round trip with 1–5 gems and a return goal |

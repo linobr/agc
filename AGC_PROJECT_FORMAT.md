@@ -497,6 +497,18 @@ and verified GLB to rebuild them. Original remains byte-for-byte separate on dis
 metadata/checksum requirements are unchanged. Preview, proxy debug visibility and the bounded
 20-step undo stack are session-only; all applied crop operations are persisted.
 
+### Optional visual enhancement
+
+The optional `cleanup.enhance` object has exactly four fields, for example
+`{"version":1,"smooth":false,"patch":false,"detail":true}`. All three flags
+are booleans. Presence enables crease-aware normal smoothing on the selected
+render mesh. Absence preserves the previous appearance. Surface changes are
+visual only. Walking and physics keep using the underlying mesh or proxy.
+The project and playable export reconstruct this layer from the source.
+Comparisons, detection candidates, rendered views and masks are temporary.
+Accepted item actions use the existing gameplay and spawn fields.
+An extracted item or an AI-textured GLB is a separate source file.
+
 ### Optional v5 preset / automatic tuning extension
 
 No format bump. Each model's `cleanup` accepts `preset` (`null`, `Object`, `Room`,

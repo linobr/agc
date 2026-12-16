@@ -17,6 +17,7 @@ import "./inspector.css";
 import "./prompt-chat.css";
 import "./mobile-editor.css";
 import "./mobile-play.css";
+import "./scan-enhance.css";
 import { initMobileEditor } from './mobile-editor.js';
 import { initInspector } from "./inspector.js";
 import { analyzeWalk, chaseCamera, WalkPlayer, triangleOverlay } from "./walk.js";
@@ -32,6 +33,8 @@ import { initGameAudio } from './game-audio.js';
 import { initDrafts } from './drafts.js';
 import { createSceneryLayer, sceneryName } from './scenery-layer.js';
 import { prepareBuild, buildPreview } from './build-layer.js';
+import { textureEditor } from './scan-texture.js';
+import { initScanItems } from './scan-items.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { detectLandmarks } from './landmarks.js';
 import { containsKey } from './prompt-plan.mjs';
@@ -202,7 +205,20 @@ const showPanel = initInspector({
 });
 if (!offlineGame) initMobileEditor(showPanel);
 const constructionPreview = buildPreview(scene, camera, orbit, cleanNode);
+const syncTexture = offlineGame ? null : textureEditor(() => objects.find(e => e.kind==='model'),download);
+const scanner = offlineGame ? null : initScanItems({
+  entry: () => objects.find(entry => entry.kind === 'model' && entry.scan), camera,
+  scanUnits: model => model.autoScale === model.root.scale.x ? model.autoScale : 1,
+  getSpawn: () => walkData?.spawn, isRoom: model => scanScale(model.scan.analysis.bounds.dimensions).room,
+});
 const prompts = offlineGame ? null : initPromptEditor({
+  scanner,
+  enhance() {
+    showPanel('scanPanel');
+    if ($('enhanceScan').disabled) return notify('This model is too large to enhance. Try a smaller scan.');
+    $('enhanceScan').click();
+    $('enhanceScan').scrollIntoView({block:'nearest'});
+  },
   openExample,
   openingProject: () => !!pendingProject,
   notify,
@@ -247,6 +263,7 @@ const prompts = offlineGame ? null : initPromptEditor({
   },
   busy: () => gameplayEditor.busy() || !!pendingProject,
   read: () => ({ walk: walkData, sceneName: objects.find(entry => entry.kind === 'model')?.name, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
+    spawnChange:{ spawnMode:walkSettings.spawnMode, spawn:walkSettings.spawn?.slice() || null },
     timeLimit: Number($('gameMode').value) }),
   write: state => {
     if (state.construction && state.scenery) requirePreparedAssets(state.scenery);
@@ -261,6 +278,10 @@ const prompts = offlineGame ? null : initPromptEditor({
     }
     if (!state.definitions) return;
     setSpawnMode(false);
+    if (state.spawnChange) {
+      Object.assign(walkSettings, structuredClone(state.spawnChange));
+      updateSpawn();
+    }
     if (state.timeLimit !== undefined) setTimeLimit(state.timeLimit);
     starter = state.starter || null;
     gameplayEditor.load(state.definitions);
@@ -277,10 +298,15 @@ const scanEditor = new ScanEditor(scene, {
   busy: () => testMode || !!walkPlayer || !$("loadingOverlay").hidden || !!pendingProject,
   loading: showLoading,
   progress: message => { $("loadProgress").textContent=message; },
-  loaded: finishLoading,
+  // Long scan edits can outlast the draft timer while the editor is busy.
+  loaded: () => { finishLoading(); drafts?.schedule(); },
+  visualChanged: entry => {
+    entry.triangleCount = scanEditor.renderCount(entry);
+    syncInspector(); updateStats();
+  },
   changed: entry => {
     disposeWalk();
-    entry.triangleCount=entry.scan.cleanup.mode==='original' ? entry.scan.analysis.triangles : entry.scan.cleanup.mode==='optimized' ? entry.scan.optimized.triangles : (entry.scan.derived?.triangles ?? entry.scan.analysis.triangles);
+    entry.triangleCount = scanEditor.renderCount(entry);
     refreshCollider(entry); syncInspector(); rebuildWalk(); updateStats(); focus(entry);
     return walkData ? "Collider bounds and walkability rebuilt; spawn revalidated." : `Collider bounds rebuilt. Walkability unavailable: ${$("walkStatus").textContent}`;
   },
@@ -1548,6 +1574,7 @@ function setGameRoute(route) {
 
 function updateGuide(blockers, notes) {
   const model = objects.find(entry => entry.kind === 'model');
+  syncTexture?.(model);
   const hasScan = Boolean(model);
   const empty = !objects.length && !gameplayEditor.definitions.length;
   const playing = Boolean(walkPlayer || testMode);
@@ -1695,7 +1722,8 @@ function fitMap(model, automatic = false, length = 40) {
     updateGameReadiness();
     return error.message;
   }
-  const original = { model, position: root.position.clone(), scale: root.scale.clone(), settings: structuredClone(walkSettings) };
+  const original = { model, position: root.position.clone(), scale: root.scale.clone(), settings: structuredClone(walkSettings), autoScale:model.autoScale };
+  model.autoScale = automatic ? scale.x : null;
   root.scale.copy(scale);
   root.position.copy(position);
   walkSettings.spawnMode = 'auto';
@@ -1714,6 +1742,7 @@ function fitMap(model, automatic = false, length = 40) {
 }
 function undoMapFit() {
   const { model, position, scale, settings } = mapFit;
+  model.autoScale = mapFit.autoScale;
   mapFit = null;
   model.root.position.copy(position);
   model.root.scale.copy(scale);
@@ -2333,7 +2362,7 @@ function loop() {
   const hudActive=$('performanceToggle').checked && !!walkPlayer && !document.hidden;
   setHudHidden($('performanceHud'), !hudActive);
   frameDelta = Math.min(clock.getDelta(), 0.05);
-  if (document.hidden || (!walkPlayer && !testMode && $('aiDialog').open)) return;
+  if (document.hidden || (!walkPlayer && !testMode && ($('aiDialog').open || $('scanItemsDialog').open))) return;
   // A paused or completed game is a still image. A rotation or a restored
   // WebGL context clears the canvas, so draw once at its new resolution.
   if (gameSession?.paused || gameSession?.won || trialLost) {

@@ -1,0 +1,42 @@
+#aiTexture { border-top:1px solid #cde2d7; margin:12px 0; padding-top:10px; }
+#aiTexture p { font-size:12px; line-height:1.45; color:#34544a; margin:6px 0; }
+#scanPanel .scan-enhance {
+  background: #f0f7f3;
+  border: 1px solid #cde2d7;
+  padding: 10px;
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+#scanPanel .enhance-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#scanPanel .scan-enhance button {
+  border-radius: 8px;
+  min-height: 38px;
+  border-color: #b9d3c6;
+  background: white;
+  font-size: 12px;
+  font-weight: 600;
+}
+#scanPanel .enhance-row button { flex: 1 0 auto; }
+#scanPanel #enhanceScan {
+  background: #10674e;
+  color: white;
+  border-color: #10674e;
+}
+#scanPanel #enhanceOptionsButton[aria-expanded=true] { background: #d6ebde; }
+#scanPanel #enhanceOptions label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  min-height: 30px;
+  font-size: 13px;
+}
+#enhanceOptions input { width: 17px; height: 17px; margin: 0; }
+#scanPanel #enhanceStatus { margin: 9px 1px 1px; font-size: 12px; color: #38594d; }
+@media (pointer: coarse) {
+  #scanPanel .scan-enhance button, #scanPanel #enhanceOptions label { min-height: 44px; }
+}

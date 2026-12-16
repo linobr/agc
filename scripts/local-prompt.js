@@ -2,6 +2,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { createOpenAiHandler } from "./openai-prompt.mjs";
 import { isLocalRequest, readJson, validPrompt } from "./loopback.mjs";
 import { release } from "node:os";
+import { createVisionHandler, visionPath } from "./scan-vision.mjs";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("./game-prompt.swift", import.meta.url));
@@ -41,6 +42,7 @@ function readPlan(output, prompt) {
 
 function install(server) {
   const openAi = createOpenAiHandler();
+  const vision = createVisionHandler();
   const path = `${server.config.base}api/game-prompt`;
   // The /usr/bin/swift shim can prompt to install developer tools. Avoid that
   // on Macs without a selected toolchain, even for the first availability probe.
@@ -49,6 +51,7 @@ function install(server) {
   let busy = false;
   let availableUntil = 0;
   server.middlewares.use(async (req, res, next) => {
+    if (visionPath(req.url)) return vision(req, res);
     if (req.url === server.config.base + "api/openai") return openAi(req, res);
     if (req.url !== path) return next();
     function send(status, data = { available: false }) {

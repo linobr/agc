@@ -24,12 +24,14 @@ export function recommendPreset(analysis) {
 export function scanHealth(entry,state={}) {
   const scan=entry.scan,render=entry.triangleCount ?? scan.analysis.triangles,proxy=proxyForEntry(entry);
   const status=state.ready && state.spawn ? (proxy ? 'valid' : 'fallback') : 'blocked';
-  const recommended=recommendPreset(scan.analysis),collision=proxy?.triangles ?? render;
+  // Tiny visual repairs are excluded from Walk even when no proxy is available.
+  const base = render - (scan.visual?.filled ?? 0);
+  const recommended=recommendPreset(scan.analysis),collision=proxy?.triangles ?? base;
   const collisionComplexity=collision>20000 ? 'High' : collision>5000 ? 'Medium' : 'Low';
   const complexity=render>200000 ? 'High' : render>50000 ? 'Medium' : 'Low';
   const action=status==='blocked' ? 'Auto Tune Proxy; if blocked, crop/align/scale the scan or inspect spawn.' : complexity==='High' ? 'Try Optimized; inspect visual detail.' : 'Ready to test; inspect collisions locally.';
   return {status,recommended,render,proxy:proxy?.triangles ?? 0,complexity,action,
-    text:`${complexity} visual complexity · Render ${render.toLocaleString()} triangles\nCollision complexity: ${collisionComplexity} · ${proxy ? `${proxy.triangles.toLocaleString()} proxy triangles` : `${render.toLocaleString()} visual triangles (fallback)`} · ${status}\nWalkability: ${state.ready ? 'calculated' : 'blocked / not calculated'} · Spawn: ${state.spawn ? 'valid' : 'unvalidated / blocked'}\nRecommended preset: ${recommended} (size/density heuristic, not object recognition)\nRecommended action: ${action}`};
+    text:`${complexity} visual complexity · Render ${render.toLocaleString()} triangles\nCollision complexity: ${collisionComplexity} · ${proxy ? `${proxy.triangles.toLocaleString()} proxy triangles` : `${base.toLocaleString()} ${scan.visual?.collision ? 'base' : 'visual'} triangles (fallback)`} · ${status}\nWalkability: ${state.ready ? 'calculated' : 'blocked / not calculated'} · Spawn: ${state.spawn ? 'valid' : 'unvalidated / blocked'}\nRecommended preset: ${recommended} (size/density heuristic, not object recognition)\nRecommended action: ${action}`};
 }
 
 // Candidate tests are isolated: no active visual, spawn or gameplay state changes.

@@ -9,7 +9,10 @@ if (Number.parseInt(process.versions.node, 10) < 22) {
   process.exit(1);
 }
 
+import { createVisionHandler, visionPath } from './scripts/scan-vision.mjs';
+
 const handleAi = createOpenAiHandler();
+const handleVision = createVisionHandler();
 const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.agc': 'application/json',
@@ -32,6 +35,7 @@ const server = createServer((req, res) => {
   const host = '127.0.0.1:' + req.socket.localPort;
   if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host))
     return res.writeHead(403).end();
+  if (visionPath(req.url)) return handleVision(req, res);
   if (req.url === '/agc/api/openai') return handleAi(req, res);
   if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
   if (req.url === '/agc/api/game-prompt')

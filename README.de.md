@@ -187,10 +187,22 @@ Schreibe «Füge eine Insel hinzu» oder «Add an island» und drücke **Enter**
 
 Um eine platzierte Deko-Insel in eine zweite Welt umzuwandeln, schreibe «Die Insel soll gross neben der jetzigen Karte sein». Bei mehreren Treffern wählst du die gewünschte Insel aus. Prüfe die Vorschau, bevor du sie ersetzt. **Discard** behält das Original. **Undo** stellt es nach der Übernahme wieder her. Ist die Insel mit einer Spielaktion verknüpft, stelle **In game** zuerst auf **Decoration** oder baue eine separate Insel.
 
+### Aus gescannten Gegenständen Spielobjekte machen
+
+Unter **AI Prompt → Scan items** kannst du eine Stelle antippen und ein Sprungfeld, einen Sammelpunkt, einen Checkpoint oder ein Ziel auswählen. Prüfe die Markierung mit **Preview action** und übernimm sie mit **Apply changes**. Die Oberfläche bleibt Teil des Scans. Bei einem leeren Spiel testet **Jump challenge** den Sprung zum Stern und die Rückkehr zum Ziel. **Undo** stellt auch den bisherigen Spielerstart wieder her.
+
+Für die automatische Erkennung brauchst du den **lokalen Editor** und einmalig Node.js 22+ mit npm. Starte im entpackten AGC-Local-Ordner **Set up scan AI.command** auf dem Mac oder **Set up scan AI.cmd** auf Windows. Alternativ verwende `node scripts/vision/setup.mjs`. Plane 3 GB freien Speicher ein. Die Einrichtung lädt die Modelle und Werkzeuge herunter. Öffne danach **Scan items** in AGC Local erneut. Ein API-Schlüssel ist dafür nicht nötig.
+
+- Lasse die Suche für eine automatische Erkennung mit Florence-2 leer oder gib einen englischen Objektnamen für Grounding DINO ein. CLIP prüft die vorgeschlagenen Bildausschnitte. Die Analyse von bis zu vier Ansichten bleibt auf dem Rechner.
+- Wähle bei Innenräumen **Around player start**. Für kleine Gegenstände zoome im Editor heran und wähle **Current view**. Prüfe die Position und korrigiere sie bei Bedarf per Fingertipp.
+- Probiere «Find objects in my scan» oder «Turn the fidget spinner in my scan into a jump challenge». **Extract 3D item** speichert die von MediaPipe freigestellte sichtbare Oberfläche als eigene GLB. Verdeckte Rückseiten fehlen. Prüfe die Kanten in der Vorschau.
+- **Enhance scan** verbessert Schattierung und Texturdetails. Unter **Advanced → Scan → Options** kannst du kleine Unebenheiten glätten und winzige dreieckige Lücken schliessen. Vergleiche mit **Show before**. Kollisionen bleiben gleich. Speichere das Projekt, um die Einstellungen zu behalten.
+- **Save AI texture copy** übergibt einzelne Farbbilder an AGC Local auf demselben Rechner. Die neue GLB enthält auch die ursprünglichen Bilder. Bewahre beide Dateien privat auf. [Grenzen und Offline-Anleitung](docs/texture.md)
+
 ### Ein Sprungfeld kostenlos ausprobieren
 
 1. Öffne einen Scan und wähle **+ → Edit game**. Schreibe «Füge einen Leuchtturm ein und der Spinner soll mich nach oben katapultieren» und drücke **Enter**.
-2. Der Spinner ist Teil deines Scans. Du bestimmst seine Position, indem du auf eine freie, begehbare Stelle auf dem Spinner oder direkt daneben klickst. AGC markiert die Stelle mit einem Ring. Die Position lässt sich vor dem Übernehmen neu wählen.
+2. Prüfe bei aktiver Erkennung den Vorschlag mit **Preview action**. Du kannst auch eine freie, begehbare Stelle auf dem Spinner oder direkt daneben anklicken. AGC markiert die Stelle mit einem Ring.
 3. Wähle **Apply changes**, starte **Walk Test** und laufe auf den Ring. Verlasse ihn und laufe erneut hinein, um noch einmal zu springen.
 
 Drücke **Esc** und probiere unter **Edit game** den Befehl «Mach ihn grösser» oder «Make it bigger». AGC ändert lokal die ausgewählte Dekoration. Ohne Auswahl nimmt es die zuletzt hinzugefügte. Mit «Add a jump pad» platziert AGC automatisch ein neues Sprungfeld.

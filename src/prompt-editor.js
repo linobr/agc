@@ -1,3 +1,5 @@
+import { scanCommand, scanAction } from './scan-actions.js';
+import { visionReady } from './scan-views.js';
 import { customName, resolveScenery } from './scenery-reference.js';
 import { propCommand, previewPropAction, syncPropActions } from './prop-actions.js';
 import { chatIntent, checkChatObjects, newObjectRole, placeRequested, resolveAnchor } from './prompt-objects.js';
@@ -135,7 +137,7 @@ function describeScenery(groups, combined = false) {
   return 'Add ' + labels.join(', ') + (combined ? '.' : '. Decorative only. Your game stays the same.');
 }
 
-export function initPromptEditor({ openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
+export function initPromptEditor({ scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
   const redo = $('redoPrompt'), localPreview = $('localPreview'), meter = $('promptUsage');
@@ -156,6 +158,8 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
   }
   function syncPicker() {
     const active = picking();
+    $('scanShortcuts').hidden = !!pending || !!proposal || !scanner.hasScan() || openingProject();
+    $('locateLaunchpad').hidden = !needsSpot() || !scanner.hasScan();
     pick.hidden = !proposal?.launch?.surface;
     pick.textContent = needsSpot() ? 'Choose spot on scan' : 'Change jump spot';
     $('launchTip').hidden = !active;
@@ -190,6 +194,36 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     refresh();
     $('sceneCanvas').scrollIntoView({ block: 'center' });
   };
+  function scanTool(command={}, fromChat=false) {
+    if (busy() || openingProject() || pending || !scanner.hasScan() || (proposal && !needsSpot())) return;
+    if (command.enhance) return enhance();
+    const source=snapshot(), previous=proposal;
+    scanner.open({
+      query: previous?.launch.name || command.query || '',
+      action: previous ? 'launchpad' : command.action,
+      lockAction: !!previous, auto: fromChat || !!previous,
+      onPreview(pick,action) {
+        if (busy() || openingProject() || pending || proposal!==previous || !current(source))
+          throw Error('Scene changed. Reopen Scan items and choose the object again.');
+        const state=read();
+        if (previous) {
+          const change=scanAction({...state,...previous,definitions:previous.beforePad},pick,'launchpad');
+          proposal={...previous,pad:change.definitions.at(-1),definitions:change.definitions};
+          message(previous.summary+' '+change.summary);
+        } else {
+          const change=scanAction(state,pick,action);
+          clearChoices();
+          proposal={...source,...change,viaScan:!fromChat};
+          message(change.summary);
+        }
+        refresh();
+        requestAnimationFrame(()=>apply.parentElement.scrollIntoView({block:'nearest'}));
+      },
+    });
+  }
+  $('openScanItems').onclick = () => scanTool();
+  $('locateLaunchpad').onclick = () => scanTool();
+  $('quickEnhance').onclick = () => scanTool({enhance:true});
   const firstIdea = $('firstIdea');
   const chat = initPromptChat({
     firstIdea, input, contextChanged: refresh,
@@ -697,6 +731,14 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     redo.hidden = !future.length || !!pending || !!proposal;
     undo.title = 'Undo prompt (' + past.length + ')';
     redo.title = 'Redo prompt (' + future.length + ')';
+    const command = !preview.hidden && scanCommand(text);
+    if (command) {
+      preview.disabled = blocked || !scanner.hasScan() || $('promptPanel').hidden;
+      preview.textContent = command.enhance ? 'Enhance scan' : 'Scan items';
+      preview.title = preview.disabled ? 'Import a model first.' : preview.textContent + ' on this device (Enter)';
+      for (const attr of ['data-cloud','data-library','data-local-launch']) preview.removeAttribute(attr);
+      localPreview.hidden = $('connectForObjects').hidden = true;
+    }
     chat.sync();
   }
   // A copied Markdown quote can include the literal “> ”. Remove it from
@@ -722,6 +764,7 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     $('ideaWarning').textContent = invalid ? 'Enter API keys only in AI settings in AGC Local.' : '';
   };
   function reset(keepFirstIdea = false) {
+    scanner.close();
     library.close(keepFirstIdea);
     clearHistory();
     chat.close();
@@ -806,7 +849,10 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
   }
   async function runPreview(allowCloud, event) {
     const text = input.value.trim();
-    if (busy() || pending || proposal || !text || text.length > 400 || !read().walk?.spawn || $('promptPanel').hidden) return;
+    if (busy() || pending || proposal || !text || text.length > 400 || $('promptPanel').hidden) return;
+    const command = scanCommand(text);
+    if (command) return scanTool(command,true);
+    if (!read().walk?.spawn) return;
     if (containsKey(text)) return input.oninput();
     const chosenId = choice && current(choice) ? choice.id : null;
     clearChoices();
@@ -1094,6 +1140,13 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
         pending = null;
         refresh();
         if (proposal && !$('inspector').hidden && !$('createTools').hidden) {
+          if (needsSpot() && proposal.launch.name && scanner.hasScan()) {
+            const awaiting=proposal;
+            visionReady().then(ready => {
+              if (ready && awaiting===proposal && picking() && current(awaiting) && !document.querySelector('dialog[open]'))
+                scanTool();
+            });
+          }
           // Keep keyboard submission in the text field. Holding Enter cannot apply an edit.
           if (document.activeElement !== input) (needsSpot() ? pick : apply).focus({ preventScroll: true });
           // Keep Apply and Discard visible together, even below a long brief.
@@ -1107,6 +1160,7 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
   function capture(change, after = false) {
     const { definitions, route, starter, presentation, timeLimit } = read();
     return {
+      ...(change.spawnChange && { spawnChange: structuredClone(read().spawnChange) }),
       ...(change.construction && { construction: { ...change.construction, present: after, waypoints: read().walk?.bridgePath } }),
       ...(change.scenery && { scenery: read().scenery, selectedProp: controls.selectionId }),
       ...(change.presentation && { presentation: { ...presentation } }),
@@ -1130,7 +1184,8 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
   }
   apply.onclick = () => {
     if (!proposal || needsSpot() || busy() || openingProject() || !current(proposal)) return refresh();
-    const direct = proposal.direct;
+    const viaScan = proposal.viaScan;
+    const direct = proposal.direct || viaScan;
     const behavior = proposal.propAction;
     const launched = !!proposal.pad;
     const answer = proposal.answer;
@@ -1146,7 +1201,7 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     message(built ? 'Connection built. ' + (guided ? 'Choose Walk Test → Follow path, or use ' + built + '.' : 'Start Walk Test and use ' + built + '.') : result ? '' : launched ? 'Changes applied. Step on the marker in Walk Test.' : behavior ? 'Object behavior updated.' : added ? 'Objects added.' : onlyObjects ? 'Objects updated.' : 'Changes applied. Try Game Test.');
     if (direct) {
       refresh();
-      $('propAction').focus({ preventScroll: true });
+      $(viaScan ? 'openScanItems' : 'propAction').focus({ preventScroll: true });
       return;
     }
     drafts[mode] = '';

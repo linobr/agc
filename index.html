@@ -353,6 +353,7 @@
                   <p id="pendingPrompt" class="fine-print" role="status" hidden>Choose the original GLB or cancel opening the project to continue.</p>
                   <p id="promptStatus" role="status" hidden></p>
                   <div id="promptChoices" role="group" aria-label="Choose a matching object" hidden></div>
+                  <button id="locateLaunchpad" class="quiet-button" hidden>Find on scan</button>
                   <button id="pickLaunchpad" class="quiet-button" hidden>Pick a spot on the scan</button>
                   <button id="trySmallHouse" class="quiet-button" hidden>Try a small house</button>
                   <div class="prompt-actions">
@@ -370,6 +371,10 @@
                     <button id="promptMode" aria-haspopup="dialog" title="AI settings">Commands</button>
                     <button id="previewPrompt" class="chat-send" disabled>Preview changes</button>
                   </div>
+                </div>
+                <div id="scanShortcuts" hidden>
+                  <button id="openScanItems" aria-haspopup="dialog"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="4"/></svg> Scan items</button>
+                  <button id="quickEnhance"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v6m-3-3h6"/></svg> Enhance scan</button>
                 </div>
                 <div class="chat-options">
                   <div id="modelSuggestions" hidden></div>
@@ -554,6 +559,27 @@
               </section>
             </div>
             <section id="scanPanel" tabindex="-1" class="panel-section" hidden>
+              <div class="scan-enhance" role="group" aria-label="Scan enhancement">
+                <div class="enhance-row">
+                  <button id="enhanceScan">Enhance scan</button>
+                  <button id="enhanceCompare" hidden>Show before</button>
+                  <button id="enhanceOptionsButton" aria-expanded="false" aria-controls="enhanceOptions">Options</button>
+                </div>
+                <div id="enhanceOptions" hidden>
+                  <label><input type="checkbox" id="enhanceDetail" checked> Balance texture light and detail</label>
+                  <label><input type="checkbox" id="enhanceSmooth"> Smooth small bumps</label>
+                  <label><input type="checkbox" id="enhancePatch"> Patch tiny triangular gaps</label>
+                  <p>Visual changes only. Patches do not create walkable ground. Cropped edges stay open.</p>
+                  <section id="aiTexture" hidden>
+                    <strong>AI texture copy</strong>
+                    <p>Process the original colour textures in AGC Local on this computer. Saves a new GLB with the original and enhanced images. Keep both files private.</p>
+                    <button id="textureSave">Save AI texture copy</button>
+                    <p id="textureStatus" role="status"></p>
+                  </section>
+                  <button id="enhanceRemove" hidden>Remove enhancement</button>
+                </div>
+                <p id="enhanceStatus" role="status" aria-live="polite"></p>
+              </div>
               <p id="scanHealth" style="white-space:pre-line" aria-live="polite"></p>
               <label>Scan preset <select id="scanPreset"><option>Object</option><option>Room</option><option>Outdoor</option><option>Vegetation</option></select></label>
               <button id="presetApply">Apply Preset Defaults</button>
@@ -561,7 +587,7 @@
               <div class="section-title">SCAN QUALITY</div>
               <strong id="scanQuality"></strong>
               <p id="scanAnalysis" class="scan-readout"></p>
-              <label>View <select id="scanMode"><option value="original">Original</option><option value="cleaned">Cleaned</option><option value="optimized">Optimized</option></select></label>
+              <label>Base mesh <select id="scanMode"><option value="original">Original</option><option value="cleaned">Cleaned</option><option value="optimized">Optimized</option></select></label>
               <div class="scan-actions" aria-label="Scan mode"><button data-scan-mode="original">Original</button><button data-scan-mode="cleaned">Cleaned</button><button data-scan-mode="optimized">Optimized</button></div>
               <div class="scan-actions"><button id="autoClean">Auto Clean Scan</button><button id="cleanupReset">Reset Cleanup</button><button id="cleanupUndo" disabled>Undo Last Step</button></div>
               <p id="scanComparison" class="scan-readout"></p>
@@ -593,7 +619,7 @@
                 <div class="scan-actions"><button id="cropPreview">Preview Crop</button><button id="cropCancelPreview" hidden>Cancel Preview</button></div>
                 <div class="scan-actions"><button id="cropKeep">Keep Inside</button><button id="cropRemove">Remove Inside</button><button id="cropReset">Reset Crop</button></div>
               </div>
-              <p id="cleanupStatus" role="status">Original GLB stays unchanged. Cleanup is reversible. Optional error-limited simplification. No hole filling or texture repair.</p>
+              <p id="cleanupStatus" role="status">Original GLB stays unchanged. Cleanup is reversible. Auto Clean removes small isolated fragments. Enhance scan keeps them.</p>
             </section>
             <section id="gamePanel" class="panel-section" tabindex="-1" hidden>
               <div class="section-title">GAMEPLAY <span id="gameCount">0/100</span></div>
@@ -781,6 +807,48 @@
           <label><input type="checkbox" id="draftsEnabled" /> Save unsaved changes automatically</label>
           <p>Drafts include settings and object names. Keep your source model separately. Each scene keeps its last project download, up to eight copies across tabs if space allows. Turning this off removes download copies and active drafts across open tabs. You can delete older drafts individually.</p>
           <div id="draftList"></div>
+        </div>
+      </dialog>
+      <dialog id="scanItemsDialog" aria-labelledby="scanItemsTitle">
+        <header><h2 id="scanItemsTitle">Scan items</h2><button id="itemsClose" aria-label="Close scan items">×</button></header>
+        <p id="itemsIntro">Find an object or mark its position. Your scan stays on this device.</p>
+        <div class="items-grid">
+          <section>
+            <select id="itemPerspective" aria-label="Scan perspective">
+              <option value="overview">Whole scan</option>
+              <option value="room">Around player start</option>
+            </select>
+            <div id="itemPicture">
+              <img id="itemImage" alt="Scan view. Tap a surface to mark a game action." draggable="false" />
+              <div id="itemBox" hidden></div>
+            </div>
+            <div id="itemViews" role="group" aria-label="Scan views">
+              <button>Top</button><button>Front</button><button>Back</button><button hidden>Left</button><button>Current view</button>
+            </div>
+          </section>
+          <section>
+            <form id="itemsSearch" hidden>
+              <label for="itemQuery">Find an object</label>
+              <div><input id="itemQuery" type="search" placeholder="Object name (optional)" maxlength="80" autocomplete="off"/><button class="primary-button" id="itemFind">Find items</button></div>
+            </form>
+            <details id="itemsSetup" hidden>
+              <summary>Set up automatic recognition</summary>
+              <p><a id="itemsDownload" href="/agc/agc-local.zip" download>Download AGC Local</a> <span id="itemsInstall">Install Node.js 22+ with npm. In AGC Local, run <strong>Set up scan AI.command</strong> on Mac or <strong>Set up scan AI.cmd</strong> on Windows. Allow 3 GB of free space. Reopen Scan items in the local editor.</span></p>
+            </details>
+            <p id="itemStatus" role="status"></p>
+            <div id="itemResults" role="group" aria-label="Possible matches"></div>
+            <div id="itemSelection" hidden>
+              <label for="itemName">Item name</label><input id="itemName" maxlength="65" autocomplete="off"/>
+              <label for="itemAction">In game</label><select id="itemAction"></select>
+              <p id="itemDetail"></p>
+              <button class="primary-button" id="itemPreview">Preview action</button>
+              <button id="itemExtract">Extract 3D item</button>
+              <div id="itemOutput" hidden>
+                <img id="itemThumb" alt="Extracted surface preview"/>
+                <div><a id="itemSave" download="scan-item.glb">Save item GLB</a><p>Visible surface only. Check the edges before saving.</p></div>
+              </div>
+            </div>
+          </section>
         </div>
       </dialog>
       <dialog id="aiDialog" class="help-dialog" aria-labelledby="aiTitle">

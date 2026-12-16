@@ -34,6 +34,21 @@ Drag or use two fingers on a trackpad to look in any direction while playing.
 Press V for first person and C to reset the camera. WASD moves relative to
 the new view. Press Space to jump and Esc to leave a test.
 
+Scan items (optional, on this computer)
+Choose Scan items to mark something in your model by hand. For automatic
+recognition, install Node.js 22+ with npm, then run Set up scan AI.command
+(Mac) or Set up scan AI.cmd (Windows) once. From a terminal in this folder:
+node scripts/vision/setup.mjs
+This downloads local models and their runtime. Allow 3 GB of free space.
+Use the local editor here, reopen Scan items, then choose Find items to
+discover objects, or enter an English name like "fidget spinner". Rendered
+views go only to this computer. No API key is needed. Review the location
+and choose an action. Extract 3D item saves a separate GLB of the visible
+surface. Check the preview before saving.
+Enhance scan works without models. Advanced > Scan > Options > Save AI
+texture copy uses the installed model. The new GLB contains the original
+images too. Keep both files private. See docs/texture.md for details.
+
 Type in the AI Prompt chat on the right. Use + to pick an editable preset.
 Press Enter for a local preview or Shift+Enter for a new line. Review each
 change before applying or discarding it. You can collapse the chat and
@@ -128,6 +143,32 @@ if not defined NODE_EXE (
 if errorlevel 1 pause
 `.replace(/\n/g, '\r\n');
 
+const setupMac = `#!/bin/sh
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+export PATH
+echo 'Install optional local scan recognition? Allow 3 GB for models and tools.'
+printf 'Type yes to download: '
+read -r reply
+if [ "$reply" = yes ]; then
+  node "$(dirname "$0")/scripts/vision/setup.mjs"
+  echo 'Press Return to close.'
+  read -r reply
+fi
+`;
+const setupWindows = `@echo off
+setlocal DisableDelayedExpansion
+echo Install optional local scan recognition? Allow 3 GB for models and tools.
+choice /c YN /m "Download and install"
+if errorlevel 2 exit /b
+for %%N in (node.exe) do set "NODE_EXE=%%~$PATH:N"
+if not defined NODE_EXE (
+  echo Install Node.js 22 or newer with npm first.
+) else (
+  "%NODE_EXE%" "%~dp0scripts\\vision\\setup.mjs"
+)
+pause
+`.replace(/\n/g, '\r\n');
+
 // Small ZIP32 archive with fixed ASCII names and one central record per file.
 // Node's zlib handles compression and CRCs without external programs.
 function zip(entries) {
@@ -182,7 +223,14 @@ export function portableEditor() {
         ['README.txt', Buffer.from(instructions)], ['agc.mjs', Buffer.from(server)],
         ['Start AGC.command', Buffer.from(macStarter), true],
         ['Start AGC.cmd', Buffer.from(windowsStarter)],
-        ...['LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs',
+        ['Set up scan AI.command', Buffer.from(setupMac), true],
+        ['Set up scan AI.cmd', Buffer.from(setupWindows)],
+        ...['scripts/scan-vision.mjs', 'scripts/scan-inference.mjs',
+          'scripts/vision/engine.mjs', 'scripts/vision/ready.mjs', 'scripts/vision/assets.mjs',
+          'scripts/vision/setup.mjs', 'scripts/vision/package.json', 'scripts/vision/package-lock.json',
+          'scripts/vision/texture.mjs', 'scripts/vision/texture-glb.mjs', 'docs/texture.md',
+          'scripts/segmentation/assets.mjs', 'scripts/segmentation/setup.mjs',
+          'LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs',
           'src/asset-catalog.mjs', 'src/cozy-catalog.mjs', 'src/kenney-catalog.mjs',
           'src/online-catalog.mjs', 'src/online-rows.mjs'].map(name => [name, read(name)]),
         ...assets.map(name => ['agc/' + name, readFileSync(join(dir, name))]),
