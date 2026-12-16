@@ -174,6 +174,7 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
   for (const event of ['pointerdown', 'focusin']) document.addEventListener(event, outside, true);
   window.addEventListener('resize', position);
   window.visualViewport?.addEventListener('resize', position);
+  window.visualViewport?.addEventListener('scroll', position);
   document.addEventListener('scroll', position, true);
   document.addEventListener('keydown', event => {
     if (!opener || event.key !== 'Escape') return;

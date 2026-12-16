@@ -1,11 +1,23 @@
 import * as THREE from 'three';
 import { portalBuild } from './portal-build.js';
+import { propAction } from './prop-actions.js';
+import { resolveScenery, sceneryName } from './scenery-reference.js';
 import { placeOnLanding } from './landing-scenery.js';
 import { planWalkBuild } from './walk-build.js';
 
 // Keep only ordinary static scene objects in projects and undo records.
 // No mesh data, runtime walk analysis or provider-supplied coordinates.
 export function prepareBuild(intent, state) {
+  // Resolve a replacement against the current scene. Keep it in the editor,
+  // undo snapshot and saved project until the whole route is accepted.
+  let replacement;
+  if (intent.replaceId) {
+    const item = resolveScenery('island', state.scenery, intent.replaceId);
+    replacement = sceneryName(item, state.scenery.indexOf(item));
+    if (propAction(state, item.id) !== 'none')
+      throw new Error(replacement + ' has a gameplay action. Set In game to Decoration first or build a separate island.');
+    state = { ...state, scenery: state.scenery.filter(o => o !== item) };
+  }
   let plan;
   try { plan = planWalkBuild(intent, state); }
   catch (error) {
@@ -24,6 +36,11 @@ export function prepareBuild(intent, state) {
     };
   });
   const change = { construction: { objects, present: true, waypoints, portal }, summary, hint };
+  if (replacement) {
+    change.replaceId = intent.replaceId;
+    change.scenery = state.scenery;
+    change.summary = 'Replace ' + replacement + ' with a walkable island. ' + summary;
+  }
   if (state.groups?.length) {
     change.additions = placeOnLanding(state.groups, plan);
     change.scenery = [...(state.scenery || []), ...change.additions];

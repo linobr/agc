@@ -59,6 +59,7 @@ export function initOpenAiSettings(onChange) {
   function clear() {
     generation++;
     key.value = file.value = '';
+    $('aiChecking').hidden = true;
     key.disabled = true;
     showError();
   }
@@ -119,7 +120,10 @@ export function initOpenAiSettings(onChange) {
     }
     const version = generation;
     try {
-      const res = await fetch(endpoint, { ...options, signal: AbortSignal.timeout(4000) });
+      // A large scene can delay processing the loopback response during
+      // startup. This is a read-only check, never repeat a paid request.
+      $('aiChecking').hidden = false;
+      const res = await fetch(endpoint, { ...options, signal: AbortSignal.timeout(15000) });
       if (!res.ok || (await res.json()).available !== true) throw new Error();
       if (generation !== version || !dialog.open) return;
       $('aiImport').hidden = enable.hidden = false;
@@ -127,6 +131,8 @@ export function initOpenAiSettings(onChange) {
       key.focus();
     } catch {
       if (generation === version) showError('Local AI service unavailable. Start AGC Local and try again.');
+    } finally {
+      if (generation === version) $('aiChecking').hidden = true;
     }
   }
   function revoke(id) {

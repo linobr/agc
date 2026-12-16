@@ -101,7 +101,7 @@ export function validSceneryPlan(plan) {
   return true;
 }
 
-export const chatHelp = 'Describe your idea or ask a question about AGC. Try “Build a lighthouse and add a jump pad”.';
+export const chatHelp = 'AGC couldn’t use this reply. Nothing changed. Try naming the object and the change you want.';
 
 // The model can translate free text into these short editor requests. Use
 // the same grammar for structured output and for untrusted replies. The

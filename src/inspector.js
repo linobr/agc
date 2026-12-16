@@ -36,8 +36,10 @@ export function initInspector({ endTest, openExample, onNavigate }) {
       : !$('applyPrompt').hidden ? $('cancelPrompt')
       : $('createTools').classList.contains('needs-start') ? $('nextStep') : $('gamePrompt');
     target.focus({ preventScroll: true });
-    if (matchMedia('(max-width: 980px)').matches)
-      document.querySelector('.workspace-modes').scrollIntoView({ block: 'start' });
+    if (matchMedia('(max-width: 980px)').matches) {
+      if (creating) target.scrollIntoView({ block: 'nearest' });
+      else document.querySelector('.workspace-modes').scrollIntoView({ block: 'start' });
+    }
   }
 
   for (const button of tabs) button.onclick = () => showPanel(button.dataset.panel);

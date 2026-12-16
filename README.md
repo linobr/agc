@@ -77,7 +77,9 @@ If AGC cannot verify a route, move the start or [place objects manually](#build-
 
 ### Describe your game
 
-Type one request (up to 400 characters) in the **AI Prompt** chat on the right. You can start before importing a model or choosing **Use Pine Island**. Your idea carries over to the first scene. If the map has no player start, follow the steps in the chat to enable previews.
+On a phone, type directly on the start screen. The arrow opens Pine Island for a preview. You can also import your own model. With a scene open, the chat sits below it in portrait and beside it on wide landscape screens. **AI Prompt** brings the input back into view. The menu in the upper right contains **Save Project**, **Drafts** and **Advanced tools**.
+
+Type one request (up to 400 characters) in **AI Prompt**. You can start before importing a model or choosing **Use Pine Island**. Your idea carries over to the first scene. If the map has no player start, follow the steps in the chat to enable previews.
 
 Choose **+** for **Edit game**, **AI chat**, **Objects** or **Mission**. Picking a preset fills the input so you can edit it first. **Enter** can start a local preview and **Shift+Enter** adds a new line. Only **Preview with OpenAI** can use API credits.
 
@@ -99,7 +101,18 @@ Try “Add an island connected with a bridge and plant a tree on it” or “Mak
 
 In a closed room, AGC can offer an alternative when it finds clear space. Choose **Use portal and bridge** to link two blue pads. Walk onto the indoor pad to reach the outside landing, then cross the bridge. Step off the pad before returning to it. AGC checks both directions and keeps the original walls intact.
 
-“Add an island and a bridge” asks for two decorative library models. Specify a connection when you want to walk between them. An existing decoration stays in place unless you remove it.
+For new portal connections, **Save Project** keeps the waypoints. Select **Walk Test → Follow path** to cross, then **Walk back** to return. The arrows follow your view. Move or jump to take control at any point.
+
+Before adding game rules, choose **Play portal quest** to try a verified round trip with a gem across the bridge. From the starting view, hold **W** to reach the gem and **S** to return to the green goal. Press **C** to reset the camera. **Undo starter game** removes the mission and keeps the build. **Export playable ZIP** includes your scan for offline play.
+
+#### Choose a second world or a decoration
+
+Type “Add an island” and press **Enter**. Both previews run locally.
+
+- **Walkable second world** adds a 12 × 12 m island beside the map. AGC checks a bridge in both directions and can offer portal access in a closed room. To include a tree, try “Add a large island with a bridge and a tree”.
+- **Decoration** places a small library model on the existing map. “Add an island and a bridge” requests two decorative models.
+
+To turn a placed decoration into a second world, type “Make the island bigger next to my scan”. If several islands match, choose one. Check the preview before replacing it. **Discard** keeps the original and **Undo** restores it after replacement. If the island has a gameplay action, set **In game** to **Decoration** first or build a separate island.
 
 ### Try a jump pad for free
 
@@ -238,7 +251,7 @@ Triggers also support **Player leaves zone**. Collectibles use **Collectible col
 | Walk or Game Test | V / First person | Switch between follow view and first person |
 | Walk or Game Test | C / Reset view | Restore the starting camera |
 | Walk or Game Test | Space | Jump from the ground |
-| Touch | On-screen arrows and Jump | Hold to move and tap to jump |
+| Touch | Arrows, swipe and Jump | Slide between arrows to steer diagonally. Swipe the scene with another finger to look around. Tap Jump to jump. |
 | Game Test or exported game | P or Pause | Pause or resume the game and clock |
 | Walk or Game Test | R or Respawn | Return to the start and reset the run |
 | Walk or Game Test | Esc or Back to Editor | Return to editing |
@@ -246,7 +259,7 @@ Triggers also support **Player leaves zone**. Collectibles use **Collectible col
 
 **Play mode** sets the default for the project and exported game. Choose **Classic** or a 30, 60 or 120 second time trial. Local prompts also accept whole seconds from 10 to 600. In an exported game, **Change mode** on the pause or results screen affects only the current session. The timer pauses when you switch tabs or open a dialog. Select **Sound off** to enable sound effects for this session.
 
-During play, the direction arrow points toward the next waypoint even when the camera cannot see it. The distance is horizontal. Rule messages and directions appear separately. Return to the editor before making gameplay changes.
+During play, the direction arrow points toward the next waypoint even when the camera cannot see it. The distance is horizontal. On a phone, the eye button switches views and the crosshair resets the camera. Use **Pause** to read full mission messages, see completed objectives and check your last checkpoint. The exit icon returns to the editor in Game Test. In Walk Test, tap **Back to Editor**.
 
 <a id="projekte-speichern"></a>
 

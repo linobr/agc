@@ -307,19 +307,167 @@ test('a closed room offers a pair of portals and verifies the outside deck in bo
   await page.setInputFiles('#projectScanInput', model);
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
   await page.click('#walkBtn');
-  await expect(page.locator('#followPath')).toBeHidden();
+  expect(project.editor.bridgePath).toHaveLength(4);
+  const guide = page.locator('#followPath');
+  await expect(guide).toHaveText('Follow path');
+  await expect(page.locator('#portalCue')).toContainText('Blue portal');
   const [x, , z] = project.objects.find(o => o.name === 'Island meadow').transform.position;
   const [sx, , sz] = project.walk.spawn;
-  const [out, back] = Math.abs(x-sx) > Math.abs(z-sz) ? (x > sx ? ['d','a'] : ['a','d']) : (z > sz ? ['s','w'] : ['w','s']);
-  for (const [key, tx, tz, uses] of [[out, x, z, 1],[back, sx, sz, 2]]) {
-    await page.keyboard.down(key);
-    try {
-      await page.waitForFunction(([tx, tz, uses]) => {
-        const p = window.agcDebug.walk.player;
-        return p.portalVersion === uses && p.grounded && Math.hypot(p.position.x-tx,p.position.z-tz)<.45;
-      }, [tx, tz, uses], { timeout: 25000 });
-    } finally { await page.keyboard.up(key); }
+  for (const [label, tx, tz, uses] of [['Walk back', x, z, 1], ['Follow path', sx, sz, 2]]) {
+    await guide.click();
+    await expect(guide).toHaveText(label, { timeout: 25000 });
+    const player = await page.evaluate(() => {
+      const p = window.agcDebug.walk.player;
+      return [p.portalVersion, p.respawnVersion, p.grounded, p.position.x, p.position.z];
+    });
+    expect(player.slice(0, 3)).toEqual([uses, 1, true]);
+    expect(Math.hypot(player[3] - tx, player[4] - tz)).toBeLessThan(.3);
   }
-  expect(await page.evaluate(() => window.agcDebug.walk.player.respawnVersion)).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.click('#portalGameBtn');
+  await expect(page.locator('#gameMessage')).toContainText('Press W ↑ to reach the blue portal');
+  await expect(page.locator('#portalCue')).toBeHidden();
+  await expect(guide).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#undoStarterBtn');
+  expect((await save(page)).gameplay).toEqual(project.gameplay);
+  expect(log).toEqual([]);
+});
+
+// These use the actual chat and project writer, with paid requests intercepted.
+test('island choice previews the library, then upgrades one model without an API call or duplicate', async ({ page }) => {
+  const log = await setup(page, []);
+  await example(page);
+  await talk(page);
+  await ask(page, 'add an island');
+  const choices = page.locator('#promptChoices button');
+  await expect(choices).toHaveCount(2);
+  await expect(choices.first()).toContainText('Walkable second world');
+  await expect(choices.first()).toContainText('12 × 12 m');
+  await expect(choices.last()).toContainText('Decoration');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await choices.last().click();
+  await expect(page.locator('#promptStatus')).toContainText(/tropical island/i);
+  await page.click('#applyPrompt');
+  const before = await save(page);
+  expect(before.scenery).toHaveLength(1);
+  const followup = 'the island schould be big next to the currend object';
+  await ask(page, followup);
+  await expect(page.locator('#applyPrompt')).toHaveText('Replace island');
+  await expect(page.locator('#promptStatus')).toContainText('Replace Tropical Island 1');
+  await expect(page.locator('#promptStatus')).toContainText('12 × 12 m');
+  const originalVisible = () => page.evaluate(id => window.agcDebug.scenery.rootFor(id)?.visible, before.scenery[0].id);
+  expect(await originalVisible()).toBe(false);
+  expect((await save(page)).scenery).toEqual(before.scenery);
+  await page.click('#cancelPrompt');
+  expect(await originalVisible()).toBe(true);
+  expect((await save(page)).objects).toEqual(before.objects);
+  await ask(page, followup);
+  await page.click('#applyPrompt');
+  const after = await save(page);
+  expect(after.scenery).toBeUndefined();
+  expect(after.objects.filter(o => o.name === 'Island meadow').map(o => o.transform.scale)).toEqual([[12, .18, 12]]);
+  expect(after.objects.filter(o => o.name === 'Bridge deck')).toHaveLength(1);
+  expect(after.gameplay).toEqual(before.gameplay);
+  expect(after.walk).toEqual(before.walk);
+  await page.click('#undoPrompt');
+  const undone = await save(page);
+  expect(undone.objects).toEqual(before.objects);
+  expect(undone.scenery).toEqual(before.scenery);
+  expect(await originalVisible()).toBe(true);
+  await page.click('#redoPrompt');
+  expect((await save(page)).objects).toEqual(after.objects);
+  await page.reload();
+  await page.setInputFiles('#projectInput', { name: 'world.agc', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(after)) });
+  await page.waitForSelector('#chooseProjectScan');
+  await page.setInputFiles('#projectScanInput', 'public/examples/pine-island.glb');
+  await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  await page.click('#walkBtn');
+  const [, , z] = after.objects.find(o => o.name === 'Island meadow').transform.position;
+  await walk(page, 's', z - .3);
+  await walk(page, 'w', after.walk.spawn[2] + .35);
+  await page.keyboard.press('Escape');
+  expect(log).toEqual([]);
+});
+
+test('island choice clears on edits and asks which decoration should be replaced', async ({ page }) => {
+  const log = await setup(page);
+  await example(page);
+  await talk(page);
+  await ask(page, 'Füge eine Insel hinzu');
+  const choices = page.locator('#promptChoices button');
+  await expect(choices).toHaveCount(2);
+  await page.fill('#gamePrompt', 'Add two islands');
+  await expect(choices).toHaveCount(0);
+  await page.press('#gamePrompt', 'Enter');
+  await expect(page.locator('#applyPrompt')).toBeVisible();
+  await page.click('#applyPrompt');
+  const before = await save(page);
+  expect(before.scenery).toHaveLength(2);
+  await ask(page, 'Make the island walkable');
+  await expect(choices).toHaveCount(2);
+  await expect(choices.first()).toHaveText('Tropical Island 1');
+  await choices.first().click();
+  await expect(page.locator('#promptStatus')).toContainText('Replace Tropical Island 1');
+  await page.click('#applyPrompt');
+  expect((await save(page)).scenery).toEqual(before.scenery.slice(1));
+  await page.click('#undoPrompt');
+  expect((await save(page)).scenery).toEqual(before.scenery);
+  expect(log).toEqual([]);
+});
+
+test('island choice keeps other follow-ups and refuses to detach gameplay silently', async ({ page }) => {
+  const log = await setup(page);
+  // A checkpoint needs standing room all around its anchor, unlike a decoration.
+  const field = scanFile([-12,0,-12, -12,0,12, 12,0,12, 12,0,-12], [0,1,2, 0,2,3]);
+  await page.setInputFiles('#fileInput', field);
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
+  await talk(page);
+  await ask(page, 'Add a decorative island');
+  await expect(page.locator('#applyPrompt')).toBeVisible();
+  await page.click('#applyPrompt');
+  await ask(page, 'Make it a checkpoint');
+  await expect(page.locator('#applyPrompt')).toBeVisible();
+  await page.click('#applyPrompt');
+  const before = await save(page);
+  await ask(page, 'Make it bigger');
+  await expect(page.locator('#promptStatus')).toContainText('gameplay action');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  const unchanged = await save(page);
+  expect(unchanged.scenery).toEqual(before.scenery);
+  expect(unchanged.gameplay).toEqual(before.gameplay);
+  await ask(page, 'Add a flower');
+  await page.click('#applyPrompt');
+  await ask(page, 'Make it bigger');
+  await expect(page.locator('#promptStatus')).toContainText(/Resize|clearer spot/);
+  expect(log).toEqual([]);
+});
+
+test('island choice offers a large second world and keeps portal access in a saved room', async ({ page }) => {
+  const log = await setup(page);
+  const room = scanFile([-4,0,-4, -4,0,4, 4,0,4, 4,0,-4, -4,3,-4, -4,3,4, 4,3,4, 4,3,-4],
+    [0,1,2, 0,2,3, 0,4,1, 1,4,5, 1,5,2, 2,5,6, 2,6,3, 3,6,7, 3,7,0, 0,7,4]);
+  await page.setInputFiles('#fileInput', room);
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
+  await ask(page, 'Add an island');
+  await page.locator('#promptChoices button').first().click();
+  await expect(page.locator('#applyPrompt')).toHaveText('Use portal and bridge');
+  await expect(page.locator('#promptStatus')).toContainText('12 × 12 m');
+  await page.click('#cancelPrompt');
+  await ask(page, 'Add a decorative island');
+  await page.click('#applyPrompt');
+  const before = await save(page);
+  await ask(page, 'Make the island bigger');
+  await expect(page.locator('#applyPrompt')).toContainText('Replace island with portal access');
+  await page.click('#applyPrompt');
+  const after = await save(page);
+  expect(after.version).toBe(12);
+  expect(after.scenery).toBeUndefined();
+  expect(after.objects.filter(o => o.portal)).toHaveLength(2);
+  expect(after.objects.find(o => o.name === 'Island meadow').transform.scale).toEqual([12, .18, 12]);
+  expect(after.walk).toEqual(before.walk);
+  await page.click('#undoPrompt');
+  expect((await save(page)).scenery).toEqual(before.scenery);
   expect(log).toEqual([]);
 });

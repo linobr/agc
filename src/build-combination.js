@@ -1,5 +1,6 @@
 import { LIBRARY } from './asset-catalog.mjs';
 import { parseBuildRequest, unambiguousBuild } from './build-intent.mjs';
+import { islandRequest } from './island-request.js';
 import { splitChatCommands } from './chat-combination.js';
 import { queryLibrary } from './library-query.js';
 import { normalizeRequest } from './prompt-language.js';
@@ -68,7 +69,10 @@ export function matchBuild(text, sceneName) {
       if (!i && j === cuts.length) continue;
       const left = cuts[i - 1], right = cuts[j];
       const build = input.slice(left ? left.index + left[0].length : 0, right?.index).trim();
-      const intent = parseBuildRequest(build, sceneName) || unambiguousBuild(build, sceneName);
+      const island = islandRequest(build);
+      const intent = island?.mode === 'world'
+        ? { kind: 'island', direction: island.direction, large: island.large }
+        : parseBuildRequest(build, sceneName) || unambiguousBuild(build, sceneName);
       if (!intent) continue;
       const clauses = [];
       if (left) clauses.push(...input.slice(0, left.index).split(separator));

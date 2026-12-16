@@ -1,0 +1,230 @@
+/* The desktop and offline player keep their usual layout. */
+#projectMore, .mobile-intro { display: none; }
+
+.mobile-editor {
+  --edge: clamp(14px, 4.5vw, 24px);
+  padding-bottom: var(--keyboard-space, 0px);
+  background: white;
+  & .topbar {
+    min-height: 56px;
+    flex-wrap: nowrap;
+    padding: 6px 10px 6px var(--edge);
+    gap: 6px;
+  }
+  & .brand { font-size: 18px; gap: 6px; }
+  & .brand svg { width: 24px; height: 26px; }
+  & .brand-sub { display: none; }
+  & .topbar .top-actions {
+    flex: 0 1 auto;
+    width: auto;
+    flex-wrap: nowrap;
+    justify-content: end;
+    margin-left: auto;
+    gap: 3px;
+  }
+  & .top-actions button { min-width: 42px; min-height: 42px; margin: 0; white-space: nowrap; }
+  & .top-actions .quiet-button .icon { display: block; }
+  & #openProjectBtn { gap: 6px; color: #35554a; font-size: 13px; }
+  & #projectMore, & #closeProjectSheet {
+    background: transparent;
+    display: grid;
+    place-items: center;
+    border: 0;
+    width: 44px;
+    height: 44px;
+    color: #213f34;
+    border-radius: 12px;
+  }
+  & #projectMore .icon, & #closeProjectSheet .icon { width: 22px; height: 22px; }
+  & #aiSettings { margin: 0; padding-inline: 9px; border-radius: 12px; gap: 5px; }
+  & #promptShortcut { margin: 0; padding-inline: 10px; border-radius: 12px; gap: 5px; }
+  &:has(#emptyState[hidden]) #promptShortcut { background: #14674e; color: white; }
+  & #aiSettings:not(.connected) { background: transparent; border-color: transparent; color: #285548; }
+  &:has(#emptyState[hidden]) #aiSettings .icon { display: none; }
+  & .camera-hint { display: none; }
+  &:has(#emptyState:not([hidden])) #promptShortcut,
+  &:has(#emptyState:not([hidden])):has(#aiWelcome:not([hidden])):has(#advancedTools[hidden]) #aiSettings {
+    display: none;
+  }
+  &:has(#emptyState[hidden]) #openProjectBtn { font-size: 0; gap: 0; padding: 0; }
+  &:has(#emptyState[hidden]) #openProjectBtn .icon { width: 20px; height: 20px; }
+  & .project-notice {
+    gap: 6px;
+    padding: 7px var(--edge);
+    line-height: 1.4;
+    font-size: 12px;
+  }
+  & .project-notice:not(:has(.has-message, button:not([hidden]))) { display: none; }
+  & .project-notice button { min-height: 38px; }
+  & #projectStatus:not(.has-message):has(~ #recoverDraft:not([hidden])) { display: none; }
+  & .project-notice #projectStatus { flex: 1 1 185px; width: auto; }
+  & #projectSheet {
+    background: white;
+    color: #15392e;
+    margin: auto auto 0;
+    border: 0;
+    border-radius: 22px 22px 0 0;
+    padding: 8px 18px max(20px, env(safe-area-inset-bottom));
+    width: min(100%, 480px);
+    max-width: 100%;
+    max-height: 90dvh;
+    overscroll-behavior: contain;
+  }
+  & #projectSheet::backdrop { background: #081d196b; }
+  & #projectSheet header { display: flex; align-items: center; justify-content: space-between; }
+  & #projectSheet h2 { font-size: 19px; margin: 0; }
+  & #projectSheet .project-title { margin: 3px 0 11px 5px; }
+  & #projectSheet #projectLinks button, & #showEditingTools {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 10px 6px;
+    width: 100%;
+    height: auto;
+    min-height: 48px;
+    border: 0;
+    border-top: 1px solid #e4ece8;
+    border-radius: 0;
+    background: none;
+    color: #1b503d;
+    font: 600 15px system-ui, sans-serif;
+  }
+  & #projectSheet #projectLinks #helpBtn { font-size: 0; }
+  & #helpBtn::before { content: 'Help'; font-size: 15px; }
+  & #projectLinks #exportBtn .icon { order: 1; margin-left: auto; }
+  & #projectLinks :is(#draftsBtn, #helpBtn)::after, & #showEditingTools::after {
+    content: '';
+    margin-left: auto;
+    width: 8px;
+    height: 8px;
+    border-top: 1.5px solid #668476;
+    border-right: 1.5px solid #668476;
+    transform: rotate(45deg);
+  }
+  &:has(#draftsBtn.draft-warning) #projectMore {
+    color: #8c480e;
+    background: #fff0d5;
+  }
+  &:has(#gameHud:not([hidden])) #showEditingTools { display: none; }
+  & #projectLinks button:active, & #showEditingTools:active { background: #eff7f2; }
+
+  /* Keep the exact editor tools under Advanced, alongside the inspector tabs. */
+  &:has(#advancedTools[hidden]):not(:has(#promptPaused:not([hidden])))
+    :is(.left-rail, .viewport-toolbar, .timeline) { display: none; }
+  & .inspector { min-width: 0; }
+  & .workspace-modes { padding: 4px 10px 0; }
+  & .workspace-modes button { min-height: 44px; }
+  & #collapseChat { flex-basis: 44px; }
+  & .panel-nav { top: 50px; }
+  & .panel-nav button { min-height: 40px; }
+  & .inspector-scroll { max-width: 100%; }
+  & #promptPanel { padding: 12px var(--edge); }
+  & #chatIntro { display: none; }
+  & #chatFeed { max-height: min(23dvh, 190px); margin: 0; }
+  & #chatFeed:has(#chatHistory:not(:empty), #sceneryManager:not([hidden])) { margin-bottom: 10px; }
+  & #createTools:not(.needs-start) #nextStep { order: 1; }
+  & .chat-composer {
+    border: 0;
+    border-radius: 22px;
+    padding: 14px 10px 9px;
+    background: #262a2c;
+    box-shadow: 0 5px 14px #10261816;
+    scroll-margin-block: 58px 14px;
+  }
+  & .chat-composer:focus-within { box-shadow: 0 0 0 3px #9fdcc5, 0 6px 20px #10261814; }
+  & .chat-composer textarea {
+    padding: 0 7px;
+    line-height: 1.4;
+    min-height: 45px;
+    max-height: max(45px, calc(var(--visible-height, 100dvh) - 100px));
+  }
+  & .chat-composer textarea::placeholder { color: #d0d5d5; }
+  & .composer-tools { margin-top: 4px; flex-wrap: wrap; }
+  & .composer-tools button { min-height: 44px; font-size: 13px; }
+  & .composer-tools :is(.chat-plus, .chat-send) { width: 44px; }
+  & .chat-plus .icon { width: 25px; height: 25px; }
+  & #promptMenu button { min-height: 42px; }
+  & .composer-tools .chat-send:enabled { color: #113f30; background-color: #96efc7; }
+  & #previewPrompt:is([data-cloud], [data-library]) { margin-left: auto; }
+  & #promptExample { display: flex; align-items: center; gap: 7px; }
+  & #promptExample .icon { color: #95dfc0; }
+  & .mobile-intro { display: inline; }
+  & .wide-intro, & #promptImport { display: none; }
+  & #welcomeGuide { padding: 14px var(--edge); }
+  & #welcomeGuide .chat-intro { padding: 0 0 18px; }
+  & #welcomeGuide h1 {
+    margin: 0 0 8px;
+    font-size: clamp(28px, 7.7vw, 40px);
+    line-height: 1.12;
+    letter-spacing: -.045em;
+    color: #122f26;
+    font-weight: 750;
+  }
+  & #welcomeGuide h1 span { color: #16815e; }
+  & #ideaHelp { max-width: 36ch; text-wrap: balance; font-size: 14px; line-height: 1.45; }
+  & .intro-actions { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; margin-top: 14px; }
+  & .intro-actions button { min-height: 48px; font-size: 13px; padding: 9px 5px; border-radius: 13px; }
+  & #aiWelcome { align-self: center; padding: 0; margin: 12px 0 0; border: 0; }
+  & #aiWelcome button { min-height: 42px; padding: 0 4px; }
+  & #aiSkip { margin-left: 0; }
+
+  &:has(#emptyState[hidden]):has(#playControls[hidden]):has(#advancedTools[hidden]) .viewport {
+    height: clamp(172px, 36dvh, 425px);
+    min-height: 0;
+  }
+  &:has(#playControls[hidden]):has(#advancedTools[hidden]):has(#promptPanel:not([hidden]) :is(#chatTools, #promptChoices):not([hidden])) .viewport {
+    height: clamp(148px, 25dvh, 340px);
+  }
+  &:has(#inspector[hidden]):has(#playControls[hidden]) .viewport { height: calc(100dvh - 110px); }
+  &:has(#emptyState:not([hidden])):has(#advancedTools[hidden]):has(#inspector:not([hidden])) {
+    --art-height: clamp(145px, calc(100svh - 420px), 360px);
+    background: linear-gradient(#ecf7f0, white calc(var(--art-height) + 170px));
+    & .workspace { flex: none; }
+    & :is(.workspace-modes, .play-panel, .inspector-footer, .viewport-bottom, .intro-copy) { display: none; }
+    & .viewport {
+      height: var(--art-height);
+      min-height: 0;
+      background: radial-gradient(circle, #326e571a .85px, transparent 1px) center / 22px 22px;
+    }
+    & .viewport-vignette { display: none; }
+    & .empty-state { display: grid; padding: 0; grid-template-columns: 1fr; place-items: center; }
+    & .intro-art { width: min(86%, 108cqh); }
+    & #islandPreview { width: 100%; }
+    & #previewCaption { display: none; }
+    & .inspector { border: 0; background: transparent; }
+    & #welcomeGuide { width: 100%; max-width: 530px; margin-inline: auto; }
+  }
+}
+
+@media (max-width: 360px) {
+  .mobile-editor {
+    & .topbar { gap: 0; padding-inline: 9px 5px; }
+    & .brand { gap: 4px; font-size: 16px; }
+    & .topbar .top-actions { gap: 0; }
+    & #aiSettings, & #promptShortcut { font-size: 12px; padding-inline: 7px; }
+    & #promptShortcut .icon { display: none; }
+    & .intro-actions { gap: 7px; }
+    & .intro-actions button { font-size: 12px; gap: 4px; }
+    & .composer-tools button { font-size: 12px; }
+  }
+}
+@media (max-height: 560px) and (min-width: 540px) {
+  .mobile-editor:has(#advancedTools[hidden]):has(#inspector:not([hidden])):has(#playControls[hidden]):has(#promptPaused[hidden]) {
+    & .workspace { display: grid; grid-template-columns: 41% 59%; align-items: start; }
+    & .viewport-column { position: sticky; top: 0; }
+    & .viewport { height: max(230px, calc(100dvh - 62px)); }
+    & .inspector { border-left: 1px solid #e5eee9; }
+    & #welcomeGuide { padding: 10px 14px; }
+    & #welcomeGuide .chat-intro { padding-bottom: 10px; }
+    & #welcomeGuide h1 { font-size: 24px; margin-bottom: 4px; }
+    & #ideaHelp { font-size: 13px; max-width: none; }
+    & #ideaHelp br { display: none; }
+    &:has(#emptyState[hidden]) .viewport-column .viewport { height: max(230px, calc(100dvh - 105px)); }
+    & #welcomeGuide .intro-actions { margin-top: 9px; }
+    & #aiWelcome { margin-top: 4px; }
+    & #chatFeed { max-height: 64px; }
+  }
+}
+@media (max-height: 360px) {
+  .mobile-editor #welcomeGuide #ideaHelp { display: none; }
+}

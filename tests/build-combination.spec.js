@@ -22,6 +22,20 @@ test('a decoration can precede or follow a complete crossing in either language'
   expect(matchBuild(crossing + ' and an apple').models).toEqual(queryLibrary('Add an apple', LIBRARY));
 });
 
+test('a second world keeps its full size when scenery or lighting is requested', () => {
+  for (const text of ['Add a big island with a bridge and a tree', 'Build a second world and plant a tree on it',
+    'Füge eine grosse Insel mit einer Brücke und einen Baum hinzu']) {
+    expect(matchBuild(text), text).toMatchObject({
+      intent: { ...island, large: true }, models: queryLibrary('Add a tree', LIBRARY),
+    });
+  }
+  expect(matchBuild('Make it night and add a large island to the right')).toMatchObject({
+    intent: { kind: 'island', direction: 'right', large: true }, commands: ['Night'],
+  });
+  expect(matchBuild('Add an island and a bridge')).toBeNull();
+  expect(matchBuild('Make the island bigger and delete a house')).toBeNull();
+});
+
 test('directions, catalogs, counts and modifiers survive composition', () => {
   const models = queryLibrary('Add two small blue trees and a lighthouse', LIBRARY);
   const request = matchBuild('Build a walkable platform on the right. Add two small blue trees and a lighthouse on it.');

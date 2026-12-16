@@ -1,27 +1,38 @@
-import { Box3, MathUtils } from 'three';
-import { frame, design, reservedVolumes, trialWalk } from './walk-build.js';
-import { LIMITS, WalkPlayer } from './walk.js';
+import { MathUtils } from 'three';
+import { buildCapacity, frame, design, mapBounds, reservedVolumes, trialWalk } from './walk-build.js';
+import { WalkPlayer } from './walk.js';
 import { routeGap } from './scenery-clearance.js';
 
 // A portal is an explicit alternative, never a hole in the scanned wall.
 // Walk to the indoor pad, cross the actual outdoor deck and return via the
 // same pair. An unrelated pad, fall or launch invalidates the whole plan.
-function roundTrip(check, definitions, path, target) {
+function roundTrip(check, definitions, path, target, distance, outside, floor, padTop) {
   const player = new WalkPlayer(check, definitions);
-  const along = () => path.forward.dot(player.position.clone().sub(check.spawn));
+  const indoor = path.point(distance, padTop), outdoor = path.point(outside, padTop);
+  const intended = check.portals.find(([a, b]) => a.distanceTo(indoor) < .001 && b.distanceTo(outdoor) < .001);
+  if (!intended) return false;
+  // Only the indoor approach and the stretch beyond the landing are on foot.
+  // Use the true size of the island and the same speed allowance as the deck planner.
+  const maxSteps = Math.ceil((distance + target - outside) / .025) + 80;
   const step = 1 / 120;
   for (let i = 0; i < 60 && !player.grounded; i++) player.step(step);
-  if (!player.grounded) return false;
+  if (!player.grounded || player.launchVersion) return false;
   for (const sign of [1, -1]) {
-    const reached = () => sign === 1 ? along() >= target : along() <= .02;
-    for (let i = 0; i < 760 && !reached(); i++) {
+    const end = sign === 1 ? path.point(target, floor) : check.spawn;
+    const uses = sign === 1 ? 1 : 2;
+    const reached = () => player.portalVersion === uses &&
+      Math.hypot(player.position.x - end.x, player.position.z - end.z) < .15 &&
+      Math.abs(player.position.y - end.y) < .2;
+    for (let i = 0; i < maxSteps && !reached(); i++) {
+      const oldVersion = player.portalVersion;
       player.step(step, sign * path.forward.x, sign * path.forward.z);
-      if (player.launchVersion || player.respawnVersion > 1 || player.portalVersion > 2) return false;
+      if (player.launchVersion || player.respawnVersion > 1 || player.portalVersion > uses) return false;
+      if (oldVersion !== player.portalVersion && player.lastPortal !== intended[sign === 1 ? 1 : 0]) return false;
     }
     for (let i = 0; i < 8 && !player.grounded; i++) player.step(step);
-    if (!reached() || !player.grounded || player.portalVersion !== (sign === 1 ? 1 : 2)) return false;
+    if (!reached() || !player.grounded || player.launchVersion || player.respawnVersion > 1) return false;
   }
-  return player.position.distanceTo(check.spawn) < .25;
+  return player.position.distanceTo(check.spawn) < .25 && intended;
 }
 
 // A level, unobstructed square, away from gameplay objects and the existing route.
@@ -39,16 +50,26 @@ function indoorSite(walk, path, d, route, reserved) {
   return y;
 }
 
-export function portalBuild({ kind, direction = 'auto' }, state) {
+// A narrow strip of level floor often falls between the preferred distances.
+// The whole pad must fit, and remain at least a capsule radius from the start.
+const distances = new Set([1.65, 1.2, 2.25]);
+for (let cm = 100; cm <= 350; cm += 10) distances.add(cm / 100);
+
+export function portalBuild({ kind, direction = 'auto', large = false }, state) {
   const { walk, entries, walkSettings, definitions = [], scenery = [], route, groups = [] } = state;
-  const capacity = Math.min(500 - entries.length, Math.floor((LIMITS.triangles - walk.triangles.length) / 12));
+  if (!walk?.spawn || !['island', 'platform'].includes(kind)) return;
+  const capacity = buildCapacity(entries, walk);
   if (capacity < 5) return;
-  const bounds = new Box3();
-  for (const t of walk.triangles) bounds.expandByPoint(t.a).expandByPoint(t.b).expandByPoint(t.c);
+  const bounds = mapBounds(entries, walk);
   const reserved = reservedVolumes(scenery, definitions);
-  const directions = direction === 'auto' ? ['front', 'right', 'left', 'back'] : [direction];
+  const sides = ['front', 'right', 'left', 'back'];
+  if (direction !== 'auto' && !sides.includes(direction)) return;
+  const directions = direction === 'auto' ? sides : [direction];
+  // When the normal raised pad would act as a wall, recess it. Leave
+  // 1 mm above the supporting floor so it is still a distinct surface.
+  const padRise = (walkSettings?.stepHeight ?? walk.stepHeight) < .032 ? .001 : .032;
   let remaining = 4;
-  for (const distance of [1.65, 1.2, 2.25]) for (const dir of directions) {
+  for (const distance of distances) for (const dir of directions) {
     const path = frame(walk.spawn, dir, 0);
     const floor = indoorSite(walk, path, distance, route, reserved);
     if (floor == null) continue;
@@ -57,12 +78,13 @@ export function portalBuild({ kind, direction = 'auto' }, state) {
     const outside = (bounds[sign > 0 ? 'max' : 'min'][axis] - walk.spawn[axis]) * sign + 3;
     if (outside > 50) continue;
     const y = floor + .001, bank = { near: outside + 1.6, y, overlap: .1 };
-    const plan = design(path, bank, kind, capacity - 3, !!groups.length);
-    const box = path.range(outside - 1.6, plan.end + plan.landing + .1, y - 2, y + 4, 2.6);
-    if (reserved.some(b => b.intersectsBox(box))) continue;
-    const portal = MathUtils.generateUUID();
+    const plan = design(path, bank, kind, capacity - 3, !!groups.length, large);
+    const deck = path.range(outside - 1.7, plan.end + .1, y - 2, y + 4, 1.7);
+    const destination = path.range(plan.end - .1, plan.end + plan.landing + .1, y - 2, y + 4, plan.landing / 2 + .1);
+    if (reserved.some(b => b.intersectsBox(deck) || b.intersectsBox(destination))) continue;
+    const portal = MathUtils.generateUUID(), padTop = floor + padRise;
     const pad = (name, d) => ({ name, color: '#118bff', portal,
-      position: path.point(d, floor + .012).toArray(), scale: [1.06, .04, 1.06] });
+      position: path.point(d, padTop - .02).toArray(), scale: [1.06, .04, 1.06] });
     plan.parts.push({ name: 'Outside landing', color: '#55768c',
       position: path.point(outside, floor - .1).toArray(), scale: [3.2, .2, 3.2] },
       pad('Portal · Room', distance), pad('Portal · Outside', outside));
@@ -70,10 +92,14 @@ export function portalBuild({ kind, direction = 'auto' }, state) {
     if (remaining === 0) return;
     remaining--;
     const check = trialWalk(entries, walk, plan.parts, walkSettings);
-    if (!check || !roundTrip(check, definitions, path, plan.target)) continue;
+    const pair = check && roundTrip(check, definitions, path, plan.target, distance, outside, floor, padTop);
+    if (!pair) continue;
+    // Save pad centres from the verified collision geometry. The guide only
+    // enables a crossing if both pads still form the same working pair.
+    const waypoints = [check.spawn, ...pair, path.point(plan.target, floor)].map(p => p.toArray());
     const hint = path.key + ' onto the blue portal and across the bridge';
-    return { parts: plan.parts, portal: true, checkedWalk: check, forward: path.forward, hint,
+    return { parts: plan.parts, portal: true, waypoints, checkedWalk: check, forward: path.forward, hint,
       summary: 'No direct exit found. Two blue portals lead to an outside landing and a ' +
-        plan.gap + ' m bridge to a new ' + kind + '. Tested both ways. Hold ' + hint + '.' };
+        plan.gap + ' m bridge to a new ' + kind + plan.size + '. Tested both ways. Hold ' + hint + '.' };
   }
 }

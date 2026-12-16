@@ -4,8 +4,8 @@ import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { readLocalGlb } from './glb.js';
 
-export const MODEL_EXTENSIONS = Object.freeze(['glb', 'gltf', 'obj', 'stl', 'ply', 'off']);
-export const convertedName = name => /\.glb$/i.test(name) ? name : name + '.glb';
+import { convertedName, MODEL_EXTENSIONS } from './model-formats.js';
+export { convertedName, MODEL_EXTENSIONS };
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_FACES = 600_000;

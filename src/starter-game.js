@@ -2,6 +2,7 @@ import { MathUtils } from 'three';
 import { GameSession } from './gameplay.js';
 import { routeGap, sceneryHitsRoute, sceneryHitsObject } from './scenery-clearance.js';
 import { WalkPlayer } from './walk.js';
+import { portalRoute } from './portal-guide.js';
 import { directions, nextDirection, samePoint } from './route-guidance.js';
 
 export { routeHint } from './route-guidance.js';
@@ -23,6 +24,59 @@ function makeObjects(spawn, gems) {
   }];
 }
 
+// A portal joins separate floor regions, so testing ordinary walkable floor
+// samples cannot prove this mission. Replay the pickup and return with the
+// live controller and rules. Reuse the result while the geometry and game
+// are unchanged, including during the editor's repeated readiness checks.
+const portalChecks = new WeakMap();
+
+export function verifiedPortalGame(walk, definitions) {
+  const link = portalRoute(walk);
+  if (!link) return false;
+  const items = definitions.filter(o => o.type !== 'launchpad');
+  const gem = items.find(o => o.type === 'collectible');
+  const goal = items.find(o => o.type === 'goal');
+  if (items.length !== 2 || !gem?.enabled || !goal?.enabled || !goal.requireAll ||
+      definitions.some(o => o.rules?.length) || !samePoint(link.end.toArray(), gem.position, .7) ||
+      !samePoint(link.home.toArray(), goal.position, .9)) return false;
+
+  const key = JSON.stringify([walk.spawn, walk.bridgePath, definitions]);
+  const previous = portalChecks.get(walk);
+  if (previous?.key === key) return previous.won;
+  const budget = { contacts: 650000 };
+  const player = simulationPlayer(walk, definitions, budget);
+  const game = new GameSession(definitions);
+  const dx = link.axis === 'x' ? link.sign : 0, dz = link.axis === 'z' ? link.sign : 0;
+  let won = false;
+  for (let i = 0; i < 2000 && budget.contacts > 0; i++) {
+    const sign = game.collected.size ? -1 : 1;
+    const uses = player.portalVersion;
+    player.step(dt, dx * sign, dz * sign);
+    if (player.launchVersion || player.respawnVersion !== 1 || player.portalVersion > 2) break;
+    if (uses !== player.portalVersion && player.lastPortal !== (uses ? link.inside : link.outside)) break;
+    game.tick(player.position, dt, walk, player.grounded);
+    // The goal can trigger mid-step while walking down from the pad.
+    // Continue the verification until the player is back on the room floor.
+    if (game.won && player.grounded && player.position.distanceTo(link.home) < .25) {
+      won = game.collected.has(gem.id) && player.portalVersion === 2;
+      break;
+    }
+  }
+  portalChecks.set(walk, { key, won });
+  return won;
+}
+
+export function createPortalGame(walk, scenery = [], pads = []) {
+  const link = portalRoute(walk);
+  if (!link) return null;
+  const definitions = makeObjects(link.home, [link.end]);
+  const approach = walk.bridgePath.slice(0, 2), crossing = walk.bridgePath.slice(2);
+  if (scenery.some(item => sceneryHitsRoute(item, approach) || sceneryHitsRoute(item, crossing) ||
+      definitions.some(o => sceneryHitsObject(item, o)))) return null;
+  if (!verifiedPortalGame(walk, [...definitions, ...pads])) return null;
+  return { definitions, hint: 'Take the blue portal, cross the bridge for the gem and return to the green goal.' };
+}
+
 function roundTrip(path, gems) {
   const outward = path.filter((point, i) => {
     if (!i || gems.includes(point)) return true;
@@ -32,10 +86,8 @@ function roundTrip(path, gems) {
   return [...outward, ...outward.slice(0, -1).reverse().map(point => [...point])];
 }
 
-// Check both directions with the actual controller. Standing positions alone
-// do not rule out a one-way drop or a narrow gap between two samples.
-function canPlay(walk, regionId, definitions, route, budget, turning, pads) {
-  const player = new WalkPlayer({
+function simulationPlayer(walk, pads, budget) {
+  return new WalkPlayer({
     ...walk,
     nearby: p => {
       const triangles = walk.nearby(p);
@@ -43,6 +95,12 @@ function canPlay(walk, regionId, definitions, route, budget, turning, pads) {
       return triangles;
     },
   }, pads);
+}
+
+// Check both directions with the actual controller. Standing positions alone
+// do not rule out a one-way drop or a narrow gap between two samples.
+function canPlay(walk, regionId, definitions, route, budget, turning, pads) {
+  const player = simulationPlayer(walk, pads, budget);
   const game = new GameSession(definitions);
   for (let i = 0; i < 60 && !player.grounded && budget.contacts > 0; i++) player.step(dt);
   if (!player.grounded || player.launchVersion) return false;

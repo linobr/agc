@@ -12,6 +12,10 @@ test('compact editor keeps import and inspector controls reachable without exter
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Open Project' })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Import 3D model' })).toBeInViewport();
+  for (const id of ['firstIdea', 'ideaPlus', 'sendIdea', 'tryIslandBtn'])
+    await expect(page.locator('#' + id)).toBeInViewport({ ratio: 1 });
+  await page.locator('#fileInput').setInputFiles(roomFile());
+  await expect(page.locator('#gamePrompt')).toBeInViewport({ ratio: 1 });
   await page.locator('#walkBtn').scrollIntoViewIfNeeded();
   await expect(page.locator('#walkBtn')).toBeInViewport();
   await expect(page.locator('#fileButton')).toBeVisible();

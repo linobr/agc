@@ -323,6 +323,14 @@
 #modelCards button:disabled { opacity: .46; cursor: default; }
 #promptChoices { display: flex; gap: 6px; flex-wrap: wrap; max-height: 135px; overflow: auto; margin-top: 7px; }
 #promptChoices button { font-size: 12px; border-radius: 12px; padding: 7px 10px; }
+#promptChoices.island-options { flex-direction: column; flex-wrap: nowrap; max-height: none; }
+#promptChoices.island-options button {
+  display: block; width: 100%; text-align: left; padding: 10px 13px; font-size: 13px; line-height: 1.3; font-weight: 650;
+  white-space: normal; height: auto;
+}
+#promptChoices.island-options .quiet-button { border: 1px solid #c3d8cd; }
+#promptChoices.island-options span { display: block; font-size: 12px; font-weight: 400; margin-top: 3px; }
+#promptPanel:has(.island-options:not([hidden])) :is(#chatIntro, #promptHelp) { display: none; }
 #sceneryManager .prop-function {
   display: flex; gap: 10px; align-items: center; justify-content: space-between;
   margin-top: 9px; color: #26513d; font-weight: 600; font-size: 12px;

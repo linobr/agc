@@ -1,0 +1,101 @@
+import { test, expect } from '@playwright/test';
+
+test.use({ viewport: { width: 390, height: 665 }, hasTouch: true, isMobile: true });
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: { available: false } }));
+  await page.goto('./');
+  await expect(page.locator('#firstIdea')).toBeVisible();
+});
+
+async function onScreen(page, ids) {
+  for (const id of ids) {
+    const field = page.locator('#' + id);
+    await expect(field).toBeInViewport({ ratio: .99 });
+    if (await field.isEnabled()) {
+      await expect.poll(() => field.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }), { message: id + ' must respond to a tap' }).toBe(true);
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+}
+
+test('the phone opens on the prompt and keeps the draft across the project menu and rotation', async ({ page }) => {
+  await onScreen(page, ['firstIdea', 'ideaPlus', 'sendIdea', 'importEmptyBtn', 'tryIslandBtn']);
+  await page.tap('#ideaPlus');
+  await page.getByRole('button', { name: '2 gems', exact: true }).tap();
+  const first = page.locator('#firstIdea');
+  const draft = 'Create a game with two gems and a return goal';
+  await expect(first).toHaveValue(draft);
+  await page.tap('#projectMore');
+  await onScreen(page, ['exportBtn', 'helpBtn', 'draftsBtn', 'showEditingTools']);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#projectMore')).toBeFocused();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await onScreen(page, ['firstIdea', 'ideaPlus', 'sendIdea', 'importEmptyBtn', 'tryIslandBtn']);
+  await expect(first).toHaveValue(draft);
+  await page.tap('#sendIdea');
+  await expect(page.locator('#applyPrompt')).toHaveText('Replace gameplay');
+  await onScreen(page, ['applyPrompt', 'cancelPrompt']);
+  await page.tap('#cancelPrompt');
+  await expect(page.locator('#gamePrompt')).toHaveValue(draft);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.tap('#promptShortcut');
+  await expect(page.locator('#gamePrompt')).toBeFocused();
+  await onScreen(page, ['gamePrompt', 'promptPlus', 'previewPrompt']);
+});
+
+test('advanced controls, project actions and desktop layout stay reachable on resize', async ({ page }) => {
+  await page.tap('#projectMore');
+  await page.tap('#showEditingTools');
+  await expect(page.locator('#advancedTools')).toBeVisible();
+  await expect(page.locator('#addBoxBtn')).toBeVisible();
+  await page.tap('#promptTab');
+  await expect(page.locator('#firstIdea')).toBeFocused();
+  await page.tap('#tryIslandBtn');
+  await expect(page.locator('#gamePrompt')).toBeVisible();
+  await page.tap('#projectMore');
+  await onScreen(page, ['newSceneBtn', 'openExampleBtn', 'exportBtn', 'helpBtn', 'draftsBtn']);
+  await page.tap('#helpBtn');
+  await expect(page.locator('#projectSheet')).toBeHidden();
+  await expect(page.locator('#helpDialog')).toBeVisible();
+  await page.tap('#closeHelp');
+  await page.fill('#gamePrompt', 'Add a bridge');
+  await page.tap('#projectMore');
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(page.locator('#projectSheet')).toBeHidden();
+  await expect(page.locator('.topbar #exportBtn')).toBeVisible();
+  await expect(page.locator('.project-notice #draftsBtn')).toBeVisible();
+  await expect(page.locator('#gamePrompt')).toHaveValue('Add a bridge');
+  await page.setViewportSize({ width: 390, height: 665 });
+  await page.tap('#projectMore');
+  const download = page.waitForEvent('download');
+  await page.tap('#exportBtn');
+  expect((await download).suggestedFilename()).toBe('scene.agc');
+  await expect(page.locator('#projectSheet')).toBeHidden();
+});
+
+test('a smaller visual viewport keeps the complete composer above a simulated phone keyboard', async ({ page }) => {
+  // Mobile WebKit can leave innerHeight unchanged while the keyboard is open.
+  for (const id of ['firstIdea', 'gamePrompt']) {
+    if (id === 'gamePrompt') await page.tap('#tryIslandBtn');
+    const field = page.locator('#' + id);
+    await field.tap();
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 302 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await field.fill('Build an island\nwith a bridge\nand two trees\nby the water');
+    await expect.poll(() => field.evaluate(el => {
+      const box = el.closest('.chat-composer').getBoundingClientRect();
+      return box.top >= visualViewport.offsetTop && box.bottom <= visualViewport.height + visualViewport.offsetTop;
+    })).toBe(true);
+    await page.evaluate(() => {
+      delete visualViewport.height;
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await expect(page.locator('.shell')).not.toHaveAttribute('style', /keyboard-space/);
+  }
+});

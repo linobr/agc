@@ -9,19 +9,24 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { localGlbResourceURL, readLocalGlb } from "./glb.js";
-import { convertModel } from "./model-import.js";
-import { inspectModelFile, modelAccept, originalModelName, projectModelFile } from "./model-files.js";
+import { convertModel, inspectModelFile, modelAccept, originalModelName, projectModelFile } from "./model-files.js";
 import { scanScale, scaleForLength, scaledPose } from "./room-scale.js";
 import * as CANNON from "cannon-es";
 import "./style.css";
 import "./inspector.css";
 import "./prompt-chat.css";
+import "./mobile-editor.css";
+import "./mobile-play.css";
+import { initMobileEditor } from './mobile-editor.js';
 import { initInspector } from "./inspector.js";
 import { analyzeWalk, chaseCamera, WalkPlayer, triangleOverlay } from "./walk.js";
+import { initTouchControls } from './touch-controls.js';
 import { initLookControls, rotateGround } from './look-controls.js';
 import { makePlayer } from './player-model.js';
-import { createStarterGame, matchesRoute } from './starter-game.js';
-import { gameGuidance } from './route-guidance.js';
+import { createPortalGame, createStarterGame, matchesRoute, verifiedPortalGame } from './starter-game.js';
+import { gameGuidance, towards } from './route-guidance.js';
+import { portalRoute, walkDestination } from './portal-guide.js';
+import { PORTAL_RADIUS } from './portals.js';
 import { findEnemyPosition } from './enemies.js';
 import { initGameAudio } from './game-audio.js';
 import { initDrafts } from './drafts.js';
@@ -56,7 +61,6 @@ const renderer = new THREE.WebGLRenderer({
   alpha: true,
   powerPreference: "high-performance",
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.6));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -196,6 +200,7 @@ const showPanel = initInspector({
     }
   },
 });
+if (!offlineGame) initMobileEditor(showPanel);
 const constructionPreview = buildPreview(scene, camera, orbit, cleanNode);
 const prompts = offlineGame ? null : initPromptEditor({
   openExample,
@@ -219,7 +224,7 @@ const prompts = offlineGame ? null : initPromptEditor({
   display: proposal => {
     renderLighting(proposal?.presentation || presentation);
     gameplayEditor.showPreview(proposal?.definitions ? proposal : null);
-    sceneryLayer.preview(proposal?.additions);
+    sceneryLayer.preview(proposal?.additions, proposal?.replaceId);
     constructionPreview.show(proposal?.construction, walkData?.spawn);
   },
   planBuild(intent, groups, extra) {
@@ -228,7 +233,8 @@ const prompts = offlineGame ? null : initPromptEditor({
     const project = projectData();
     project.objects.push(...change.construction.objects);
     project.editor.bridgePath = change.construction.waypoints;
-    if (change.scenery) project.scenery = change.scenery;
+    if (change.scenery?.length) project.scenery = change.scenery;
+    else if (change.scenery) delete project.scenery;
     if (extra?.presentation) project.presentation = extra.presentation;
     if (extra?.definitions) {
       project.gameplay = extra.definitions;
@@ -280,13 +286,15 @@ const scanEditor = new ScanEditor(scene, {
   },
 });
 const walkHelpers = new THREE.Group(), walkKeys = new Set();
-const touches = new Map();
 const canLook = () => !!walkPlayer && !gameSession?.won && !gameSession?.paused &&
   !trialLost && !document.hidden && !document.querySelector('dialog[open]');
 const look = initLookControls(canvas, canLook);
 function changeView(toggle = false) {
   if (toggle) look.toggle();
-  else look.reset();
+  else {
+    look.reset();
+    look.yaw = walkView?.initialYaw ?? 0;
+  }
   $('lookView').setAttribute('aria-pressed', String(look.firstPerson));
 }
 function viewButton(toggle) {
@@ -302,37 +310,29 @@ function clearWalkInput() {
   touches.clear();
 }
 function moving(key, arrow) {
-  return Number(walkKeys.has(key) || walkKeys.has(arrow) || [...touches.values()].includes(key));
+  return Number(walkKeys.has(key) || walkKeys.has(arrow) || touches.held.has(key));
 }
-for (const button of document.querySelectorAll('[data-key]')) {
-  function press(event) {
-    if (!walkPlayer || gameSession?.won || gameSession?.paused || trialLost || event.button !== 0) return;
-    event.preventDefault();
-    if (event.pointerId !== undefined) button.setPointerCapture(event.pointerId);
-    if (guideStep) stopFollowing();
-    if (button.dataset.key === 'jump') walkKeys.add('jump');
-    else touches.set(event.pointerId ?? 'mouse', button.dataset.key);
-  }
-  button.addEventListener('pointerdown', press);
-  // Firefox can deliver mouse events without pointer events on a touch profile.
-  // preventDefault on pointerdown suppresses the normal compatibility events.
-  button.addEventListener('mousedown', press);
-  for (const action of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    button.addEventListener(action, event => touches.delete(event.pointerId));
-  }
-}
-window.addEventListener('mouseup', event => { if (event.button === 0) touches.delete('mouse'); });
-window.addEventListener('mouseout', event => { if (!event.relatedTarget) touches.delete('mouse'); });
+const touches = initTouchControls(document.querySelector('.touch-controls'), canLook, key => {
+  if (guideStep) stopFollowing();
+  if (key === 'jump') walkKeys.add('jump');
+});
 scene.add(walkHelpers);
 const raycaster = new THREE.Raycaster(),
   pointer = new THREE.Vector2(),
   planeHit = new THREE.Vector3();
+let redraw = true;
+canvas.addEventListener('webglcontextrestored', () => { redraw = true; preview?.invalidate(); });
 const resize = () => {
   const r = viewport.getBoundingClientRect();
   if (!r.width || !r.height) return;
   camera.aspect = r.width / r.height;
   camera.updateProjectionMatrix();
-  renderer.setSize(r.width, r.height, false);
+  // Limit the backing buffer on high-density tablets and large phones.
+  // Text and touch controls stay at native resolution.
+  const maxScale = touchInput.matches ? Math.sqrt(800000 / (r.width * r.height)) : 1.6;
+  const scale = Math.min(devicePixelRatio || 1, 1.6, Math.max(1, maxScale));
+  renderer.setDrawingBufferSize(r.width, r.height, scale);
+  redraw = true;
   preview?.invalidate();
 };
 new ResizeObserver(resize).observe(viewport);
@@ -506,6 +506,7 @@ function detachEntry(entry) {
 }
 function projectMessage(message) {
   $("projectStatus").textContent = message;
+  $("projectStatus").classList.add('has-message');
 }
 function clearPendingProject() {
   pendingProject = pendingDraft = pendingApproval = null;
@@ -1593,6 +1594,7 @@ function updateGuide(blockers, notes) {
   $('nextStep').hidden = !hasScan || playing;
   const canCreate = !hasRules && !!walkData?.spawn;
   $('starterBtn').hidden = $('starterOptions').hidden = !canCreate;
+  $('portalGameBtn').hidden = !canCreate || !portalRoute(walkData);
   const needsStart = !walkData?.spawn;
   $('promptPanel').hidden = !hasScan || playing || !!offlineGame;
   $('createTools').classList.toggle('needs-start', needsStart);
@@ -1636,8 +1638,9 @@ function updateGuide(blockers, notes) {
     repair.onclick = () => showPanel('gamePanel');
   } else {
     repair.hidden = true;
-    hint = canCreate ? 'Or try a gem hunt with a return goal.' :
-      (gameRoute && starter?.hint) || 'Start Game Test to try your route. Save Project keeps your edits.';
+    hint = canCreate ? ($('portalGameBtn').hidden ? 'Or try a gem hunt with a return goal.' :
+      'Take the portal, collect a gem across the bridge and bring it back.') :
+      ((gameRoute || walkData?.bridgePath) && starter?.hint) || 'Start Game Test to try your route. Save Project keeps your edits.';
   }
   if ($('stepHint').textContent !== hint) $('stepHint').textContent = hint;
   // Keep actual actions and repairs visible without repeating the Play button.
@@ -1745,19 +1748,23 @@ $('undoFitBtn').onclick = () => {
   $('scaleNotice').textContent = 'Previous size restored.';
   projectMessage('Previous map scale and walk settings restored. Your GLB is unchanged.');
 };
-$('starterBtn').onclick = () => {
+$('starterBtn').onclick = () => startMission(false);
+$('portalGameBtn').onclick = () => startMission(true);
+function startMission(usePortal) {
   if (gameplayEditor.busy() || pendingProject || gameplayEditor.definitions.some(o => o.type !== 'launchpad')) return;
   const pads = gameplayEditor.definitions;
-  const count = Number($('starterCount').value);
+  const count = usePortal ? 1 : Number($('starterCount').value);
   if (pads.length + count + 1 > GAME_LIMITS.objects) {
     $('stepHint').textContent = `A game can have up to ${GAME_LIMITS.objects} objects. Remove jump pads or choose fewer gems to leave room for the goal.`;
     return;
   }
   invalidateWalk();
   if (!walkData?.spawn) return;
-  const result = createStarterGame(walkData, count, null, sceneryLayer.items, pads);
+  const result = usePortal ? createPortalGame(walkData, sceneryLayer.items, pads)
+    : createStarterGame(walkData, count, null, sceneryLayer.items, pads);
   if (!result) {
-    $('stepHint').textContent = count === 1 ? 'No clear 2.25 m route. Move the spawn to an open area or place objects manually.' :
+    $('stepHint').textContent = usePortal ? 'Could not verify the portal round trip. Check the pads and bridge in Walk Test.' :
+      count === 1 ? 'No clear 2.25 m route. Move the spawn to an open area or place objects manually.' :
       'No verified round trip for this many gems. Try fewer gems or move the start to a more open area.';
     return;
   }
@@ -1767,7 +1774,7 @@ $('starterBtn').onclick = () => {
   gameplayEditor.load(result.definitions);
   setGameRoute(result.route);
   startWalk(true);
-};
+}
 $('undoStarterBtn').onclick = () => {
   if (!starter || gameplayEditor.busy() || pendingProject) return;
   if (JSON.stringify(gameplayEditor.definitions) !== starter.snapshot) return;
@@ -1898,10 +1905,11 @@ function installWalk(data) {
   walkSignature = signature();
   for (const pair of data.portals) for (const at of pair) {
     // Visual rings sit outside the collision meshes and the object picker.
-    for (const r of [.27, .45]) {
+    for (const r of [.27, PORTAL_RADIUS]) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(r - .035, r, 48),
         new THREE.MeshBasicMaterial({ color: 0xbfffff, side: THREE.DoubleSide }));
       ring.rotation.x = -Math.PI / 2;
+      ring.name = 'portal';
       ring.position.copy(at).y += .015;
       walkHelpers.add(ring);
     }
@@ -1968,8 +1976,25 @@ for (const id of ['spawnX','spawnY','spawnZ']) $(id).onchange = () => {
   setManualSpawn(values);
 };
 function showWalkHelpers() {
-  for (const o of walkHelpers.children) o.visible = $(o.name === 'surfaces' ? 'walkSurfaces' : o.name === 'colliders' ? 'walkColliders' : 'walkMarkers').checked && (o.name !== 'spawn' || (!!walkSettings.spawn && !walkPlayer));
+  for (const o of walkHelpers.children) {
+    const toggle = o.name === 'surfaces' ? 'walkSurfaces' : o.name === 'colliders' ? 'walkColliders' : 'walkMarkers';
+    o.visible = o.name === 'portal' || ($(toggle).checked && (o.name !== 'spawn' || (!!walkSettings.spawn && !walkPlayer)));
+  }
 }
+// Walk Test uses the existing editor buttons, even when the inspector
+// is off-screen. Restore their exact positions on exit or input change.
+const walkActions = [$('walkBtn'), $('walkRespawn')].map(button => {
+  const home = document.createComment('walk action');
+  button.before(home);
+  return { button, home };
+});
+function positionWalkActions() {
+  for (const { button, home } of walkActions) {
+    if (touchInput.matches && walkPlayer && !gameSession) $('walkActions').append(button);
+    else if (button.parentElement === $('walkActions')) home.after(button);
+  }
+}
+touchInput.addEventListener('change', positionWalkActions);
 const follow = $('followPath');
 let guideStep;
 function stopFollowing() {
@@ -1982,15 +2007,23 @@ function updateFollow() {
   const near = ([x, y, z]) => Math.hypot(walkPlayer.position.x - x, walkPlayer.position.z - z) <= .3 &&
     Math.abs(walkPlayer.position.y - y) < .6;
   const returning = near(points.at(-1));
-  follow.disabled = !returning && !near(points[0]);
+  const disabled = !returning && !near(points[0]);
+  if (follow.disabled !== disabled) follow.disabled = disabled;
   setHudText('followPath', returning ? 'Walk back' : follow.disabled ? 'Restart to follow' : 'Follow path');
 }
 follow.onclick = () => {
   if (!walkPlayer || gameSession || !walkData?.bridgePath) return;
   if (guideStep) stopFollowing();
   else {
-    try { guideStep = bridgeGuide(walkData.bridgePath, follow.textContent === 'Walk back'); }
+    const returning = follow.textContent === 'Walk back';
+    const portal = walkView.portal;
+    try { guideStep = bridgeGuide(walkData.bridgePath, returning, portal); }
     catch (error) { return notify(error.message); }
+    if (portal) {
+      const target = returning ? portal.home : portal.end;
+      look.yaw = Math.atan2(target.x - walkPlayer.position.x, walkPlayer.position.z - target.z);
+      look.pitch = 0;
+    }
     follow.textContent = 'Stop walking';
     follow.setAttribute('aria-pressed', 'true');
   }
@@ -2014,7 +2047,12 @@ function startWalk(withGame = false) {
   }
   setSpawnMode(false);
   walkView = { position: camera.position.clone(), target: orbit.target.clone(), near: camera.near, far: camera.far, follow: chaseCamera(walkData) };
+  walkView.portal = portalRoute(walkData);
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
+  if (withGame && walkView.portal && verifiedPortalGame(walkData, gameplayEditor.definitions)) {
+    const { home, end } = walkView.portal;
+    walkView.initialYaw = Math.atan2(end.x - home.x, home.z - end.z);
+  }
   trialSeconds = withGame ? Number($(offlineGame ? 'offlineMode' : 'gameMode').value) : 0;
   trialLost = false;
   walkPlayer = new WalkPlayer(walkData, gameplayEditor.definitions,
@@ -2030,6 +2068,8 @@ function startWalk(withGame = false) {
   walkHelpers.add(makePlayer());
   showWalkHelpers();
   follow.hidden = withGame || !walkData.bridgePath;
+  $('portalCue').hidden = withGame || !walkView.portal;
+  positionWalkActions();
   $('playControls').hidden = false;
   updateGameReadiness();
   $('toast').classList.remove('show');
@@ -2057,6 +2097,7 @@ function stopWalk() {
   walkView = null; orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
   stopFollowing();
   $('playControls').hidden = true;
+  positionWalkActions();
   showWalkHelpers();
   updateGameReadiness();
   $("walkLabel").textContent = 'Walk Test'; $("walkRespawn").hidden = true; $("walkTelemetry").textContent = '';
@@ -2085,6 +2126,10 @@ const pauseDialog = $('pauseDialog');
 function pauseGame() {
   if (!gameSession || gameSession.won || trialLost || gameSession.paused) return;
   $('pauseStatus').textContent = $('gameHudCount').textContent + ' · ' + $('gameHudTime').textContent;
+  const details = ['gameMessage', 'gameRuleMessage', 'gameCheckpoint', 'gameHudObjectives']
+    .map($).filter(el => !el.hidden && el.textContent).map(el => el.textContent);
+  $('pauseDetails').textContent = details.join('\n');
+  $('pauseDetails').hidden = !details.length;
   pauseDialog.showModal();
 }
 $('gamePause').onclick = pauseGame;
@@ -2148,8 +2193,19 @@ function updateWalk(dt) {
   const avatarInView = walkView.follow(camera, p, dt, look);
   visual.visible = avatarInView && $('walkMarkers').checked;
   if (gameSession) { gameplayEditor.sync(gameSession); updateGameHud(avatarInView); }
+  else if (walkView.portal) {
+    const [point, label] = walkDestination(walkView.portal, walkPlayer);
+    const dx = point.x - p.x, dz = point.z - p.z;
+    const { key, arrow } = towards(dx, dz, look.yaw);
+    const input = touchInput.matches || guideStep ? arrow : key + ' ' + arrow;
+    setHudText('portalCue', `${input}  ${label} · ${Math.hypot(dx, dz).toFixed(1)} m`);
+  }
   updateFollow();
-  $("walkTelemetry").textContent = `Player: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} · ${walkPlayer.grounded ? 'grounded' : 'falling'}`;
+  setHudText('walkTelemetry', `Player: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} · ${walkPlayer.grounded ? 'grounded' : 'falling'}`);
+}
+// Avoid invalidating CSS selectors on every frame when nothing changed.
+function setHudHidden(element, hidden) {
+  if (element.hidden !== hidden) element.hidden = hidden;
 }
 function setHudText(id, value) {
   const element = $(id);
@@ -2158,41 +2214,41 @@ function setHudText(id, value) {
 const projectedTarget = new THREE.Vector3();
 function updateRouteCue(guide, avatarInView) {
   const cue = $('routeCue');
-  if (!guide?.position) { cue.hidden = true; return; }
+  if (!guide?.position) { setHudHidden(cue, true); return; }
   camera.updateMatrixWorld();
   const point = projectedTarget.fromArray(guide.position).project(camera);
   // At eye level keep the next input visible even for targets behind us.
   const inView = Math.abs(point.x) <= .94 && Math.abs(point.y) <= .94 && Math.abs(point.z) <= 1;
-  cue.hidden = avatarInView && inView;
+  setHudHidden(cue, avatarInView && inView);
   if (!cue.hidden) setHudText('routeCue', `${guide.arrow}  ${guide.distance.toFixed(1)} m`);
 }
 function updateGameHud(avatarInView = true) {
   if (!gameSession) return;
   gameAudio.sync(gameSession);
-  const count = `Collectibles: ${gameSession.collected.size} / ${gameSession.total}`;
+  const score = `${gameSession.collected.size} / ${gameSession.total}`;
   const elapsed = `${gameSession.elapsed.toFixed(1)} s`;
-  setHudText('gameHudCount', count);
+  setHudText('gameScore', score);
   const remaining = Math.max(0, trialSeconds - gameSession.elapsed);
   setHudText('gameHudTime', trialSeconds ? (trialLost ? '0.0' : remaining.toFixed(1)) + ' s left' : `Time: ${elapsed}`);
   $('gameHudTime').classList.toggle('hurry', trialSeconds > 0 && remaining <= 10);
   setHudText('gameHudObjectives', `Objectives complete: ${[...gameSession.objectives].join(' · ')}`);
-  $('gameHudObjectives').hidden = !gameSession.objectives.size;
+  setHudHidden($('gameHudObjectives'), !gameSession.objectives.size);
   const checkpoint = gameSession.checkpointId && gameSession.definitions.find(o => o.id === gameSession.checkpointId);
-  $('gameCheckpoint').hidden = !checkpoint;
+  setHudHidden($('gameCheckpoint'), !checkpoint);
   if (checkpoint) setHudText('gameCheckpoint', '⚑ Saved · ' + checkpoint.name);
-  const guide = trialLost ? null : gameGuidance(gameRoute, gameSession, walkPlayer.position, look.yaw);
+  const guide = trialLost ? null : gameGuidance(gameRoute, gameSession, walkPlayer.position, look.yaw, walkView.portal, walkPlayer.lastPortal);
   const hint = guide?.text || '';
   const direction = touchInput.matches ? hint.replace(/^Press [WASD] ([↑↓←→]) /, 'Hold $1 ') : hint;
   setHudText('gameMessage', direction || gameSession.message);
   const rule = direction ? gameSession.ruleMessage : '';
   setHudText('gameRuleMessage', rule);
-  $('gameRuleMessage').hidden = !rule;
+  setHudHidden($('gameRuleMessage'), !rule);
   updateRouteCue(guide, avatarInView);
   const wasHidden = $('gameWin').hidden;
-  $('gameWin').hidden = !gameSession.won && !trialLost;
+  setHudHidden($('gameWin'), !gameSession.won && !trialLost);
   if (trialLost || gameSession.won) {
     setHudText('gameResult', trialLost ? 'Time’s up!' : 'Game complete!');
-    setHudText('gameWinStats', trialLost ? trialSeconds + ' s · ' + count : elapsed + ' · ' + count);
+    setHudText('gameWinStats', (trialLost ? trialSeconds + ' s' : elapsed) + ' · Collectibles: ' + score);
     if (wasHidden) $('gameWinRestart').focus({ preventScroll: true });
   }
 }
@@ -2275,7 +2331,17 @@ let frameDelta = 0;
 function loop() {
   requestAnimationFrame(loop);
   const hudActive=$('performanceToggle').checked && !!walkPlayer && !document.hidden;
-  $('performanceHud').hidden=!hudActive;
+  setHudHidden($('performanceHud'), !hudActive);
+  frameDelta = Math.min(clock.getDelta(), 0.05);
+  if (document.hidden || (!walkPlayer && !testMode && $('aiDialog').open)) return;
+  // A paused or completed game is a still image. A rotation or a restored
+  // WebGL context clears the canvas, so draw once at its new resolution.
+  if (gameSession?.paused || gameSession?.won || trialLost) {
+    if (redraw) renderer.render(scene, camera);
+    redraw = false;
+    frameMeter.reset();
+    return;
+  }
   if(hudActive) {
     const now=performance.now(),sample=frameMeter.sample(now);
     if(now-hudUpdate>500) {
@@ -2284,7 +2350,6 @@ function loop() {
     }
   } else frameMeter.reset();
   if (!walkPlayer) orbit.update();
-  frameDelta = Math.min(clock.getDelta(), 0.05);
   updateWalk(frameDelta);
   if (!gameSession?.paused && !gameSession?.won && !trialLost && !document.hidden)
     gameplayEditor.tickLaunchpads(frameDelta);
@@ -2311,6 +2376,7 @@ function loop() {
   if ($("loadingOverlay").hidden) {
     if (preview && !$("emptyState").hidden) preview.draw();
     else renderer.render(scene, camera);
+    redraw = false;
   }
 }
 const clock = new THREE.Clock();
@@ -2513,7 +2579,7 @@ async function prepareOfflineGame() {
     document.title = $("offlineGameTitle").textContent;
     $('gameHud').querySelector('strong').textContent = 'PLAYING';
     status.textContent = touchInput.matches
-      ? "Hold the arrows to move. Tap Jump to jump and Restart to try again."
+      ? "Slide between arrows to steer. Swipe the scene to look around. Tap Jump to jump or ↻ to restart."
       : "Use WASD or the arrow keys to move, Space to jump, and R to restart.";
     start.disabled = false;
     start.onclick = () => {

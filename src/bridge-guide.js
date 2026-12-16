@@ -1,11 +1,16 @@
 // Replay the same cardinal inputs as the crossing check. The walk controller
 // still owns position, collisions and gravity, including during a turn.
-export function bridgeGuide(waypoints, returning = false) {
+export function bridgeGuide(waypoints, returning = false, portal = null) {
   if (!Array.isArray(waypoints) || waypoints.length < 2 || waypoints.length > 4 ||
       !waypoints.every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite)))
     throw new Error('Preview a walkable connection before following its route.');
 
-  const points = waypoints.map(([x, y, z]) => ({ x, y, z }));
+  // Through a paired portal the verified walk is a straight line. Keep
+  // walking in the same direction and let collision handling do the crossing.
+  const path = portal ? [waypoints[0], waypoints.at(-1)] : waypoints;
+  const points = path.map(([x, y, z]) => ({ x, y, z }));
+  const expectedExit = portal && (returning ? portal.inside : portal.outside);
+  let crossed = false;
   // Contact with a wall can nudge the player sideways through a doorway.
   // On the way back aim for the previous intended coordinate on this axis,
   // just as the reverse simulation did, not the incidental sideways drift.
@@ -14,7 +19,7 @@ export function bridgeGuide(waypoints, returning = false) {
     const from = points[i];
     const axis = Math.abs(point.x - from.x) > Math.abs(point.z - from.z) ? 'x' : 'z';
     const target = returning ? last[axis] : point[axis];
-    if (Math.abs(point[axis] - last[axis]) < .01 || Math.abs(point[axis] - last[axis]) > 64)
+    if (Math.abs(point[axis] - last[axis]) < .01 || Math.abs(point[axis] - last[axis]) > (portal ? 128 : 64))
       throw new Error('The route has changed. Preview the connection again.');
     last[axis] = point[axis];
     return { axis, target };
@@ -31,7 +36,13 @@ export function bridgeGuide(waypoints, returning = false) {
     const { position, grounded, respawnVersion, launchVersion, portalVersion } = player;
     initial ??= { player, respawnVersion, launchVersion, portalVersion };
     if (player !== initial.player || respawnVersion !== initial.respawnVersion ||
-        launchVersion !== initial.launchVersion || portalVersion !== initial.portalVersion) stop();
+        launchVersion !== initial.launchVersion) stop();
+    if (portalVersion !== initial.portalVersion) {
+      if (!expectedExit || crossed || portalVersion !== initial.portalVersion + 1 ||
+          player.lastPortal !== expectedExit) stop();
+      crossed = true;
+      initial.portalVersion = portalVersion;
+    }
 
     for (;;) {
       const leg = legs[index];
@@ -44,6 +55,7 @@ export function bridgeGuide(waypoints, returning = false) {
         }
         if (Math.abs(position.y - point.y) > .3) stop();
         if (!leg) {
+          if (expectedExit && !crossed) stop();
           done = true;
           return null;
         }
@@ -51,7 +63,8 @@ export function bridgeGuide(waypoints, returning = false) {
         sign = Math.sign(distance);
         // WalkPlayer covers 3 m/s in 120 fixed steps. Keep the same
         // allowance for slopes and contact adjustments as the planner.
-        allowance = Math.ceil(Math.abs(distance) / .025) + 80;
+        const skip = portal ? Math.abs(portal.outside[leg.axis] - portal.inside[leg.axis]) : 0;
+        allowance = Math.ceil((Math.abs(distance) - skip) / .025) + 80;
       }
       if ((leg.target - position[leg.axis]) * sign < .0125) {
         index++;

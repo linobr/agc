@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
 
+export const PORTAL_RADIUS = .53;
+
 // Pair only explicit project metadata. A tilted, obstructed or
 // incomplete pad must never teleport the player into empty space or a wall.
 export function portalPairs(entries, support, clear) {
@@ -23,10 +25,10 @@ export function portalPairs(entries, support, clear) {
 export function crossPortal(player) {
   const { position: p } = player;
   const inside = (pad, radius) => Math.abs(p.y - pad.y) < .12 && Math.hypot(p.x - pad.x, p.z - pad.z) < radius;
-  if (player.lastPortal && inside(player.lastPortal, .62)) return false;
+  if (player.lastPortal && Math.hypot(p.x - player.lastPortal.x, p.z - player.lastPortal.z) < .62) return false;
   player.lastPortal = null;
   for (const pair of player.data.portals) {
-    const index = pair.findIndex(pad => inside(pad, .42));
+    const index = pair.findIndex(pad => inside(pad, PORTAL_RADIUS));
     if (index < 0) continue;
     player.lastPortal = pair[1 - index];
     p.copy(player.lastPortal);

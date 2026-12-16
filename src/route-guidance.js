@@ -33,7 +33,7 @@ export const directions = [
   { x: 0, z: 1, key: 'S', arrow: '↓' },
 ];
 
-function towards(dx, dz, yaw) {
+export function towards(dx, dz, yaw) {
   const { x, z } = rotateGround(dx, dz, -yaw);
   if (Math.abs(x) > Math.abs(z)) return directions[x > 0 ? 1 : 2];
   return directions[z > 0 ? 3 : 0];
@@ -59,13 +59,26 @@ export function nextDirection(route, session, player, yaw = 0) {
 }
 
 // The HUD and the off-screen cue must point the same way, including at bends.
-export function gameGuidance(route, session, player, yaw = 0) {
+export function gameGuidance(route, session, player, yaw = 0, portal = null, lastPortal = null) {
   if (!session || !player || session.won || session.grace || session.mustReenter) return null;
   const simple = !route?.length;
   if (simple && !simpleGameHint(session, player)) return null;
   const objective = session.definitions.find(o => o.type === 'collectible' && !session.collected.has(o.id))
     || session.definitions.find(o => o.type === 'goal');
   if (!objective || !session.enabled.get(objective.id)) return null;
+  if (portal) {
+    const outside = portal.isOutside(player);
+    const targetOutside = portal.isOutside({ x: objective.position[0], z: objective.position[2] });
+    if (outside !== targetOutside) {
+      const pad = outside ? portal.outside : portal.inside;
+      const dx = pad.x - player.x, dz = pad.z - player.z;
+      const distance = Math.hypot(dx, dz);
+      if (lastPortal === pad && distance < .62) return { text: 'Step off the blue pad, then walk back onto it.' };
+      const { arrow, key } = towards(dx, dz, yaw);
+      return { text: `Press ${key} ${arrow} to reach the ${outside ? 'return' : 'blue'} portal.`,
+        arrow, distance, position: pad.toArray() };
+    }
+  }
   const dx = objective.position[0] - player.x, dz = objective.position[2] - player.z;
   const direction = simple ? towards(dx, dz, yaw) : nextDirection(route, session, player, yaw);
   if (!direction) return { text: 'Off route. Restart to return to the start.' };

@@ -174,7 +174,7 @@ export function portableEditor() {
         'index.html', 'windows.html', 'examples/pine-island.agc', 'examples/pine-island.glb',
         'assets/agc-playable-template.html', 'play/example/index.html',
         ...new Set([...LIBRARY.map(e => e.file), ...ALL_MODELS.map(e => e.thumb)]),
-        ...Object.keys(bundle).filter(name => /^assets\/(?:index|scan-analysis\.worker)-[\w-]+\.(?:js|css)$/.test(name)).sort(),
+        ...Object.keys(bundle).filter(name => /^assets\/(?:index|scan-analysis\.worker|model-import\.worker)-[\w-]+\.(?:js|css)$/.test(name)).sort(),
       ];
       const server = read('scripts/portable-server.mjs').toString()
         .replace('[/* AGC_ASSETS */]', JSON.stringify(assets));

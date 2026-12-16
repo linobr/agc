@@ -1,5 +1,6 @@
 // All sound is optional, synthesized locally and scoped to one playtest.
 export function initGameAudio(button, canvas) {
+  const label = button.querySelector('#soundLabel');
   const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
   let context = null, pickups = null, count = 0, caught = false, won = false;
   const voices = new Set();
@@ -14,12 +15,12 @@ export function initGameAudio(button, canvas) {
     context = null;
     if (previous && previous.state !== 'closed') previous.close().catch(() => {});
     button.setAttribute('aria-pressed', 'false');
-    button.textContent = 'Sound off';
+    label.textContent = 'Sound off';
   }
   function unavailable() {
     mute();
     button.disabled = true;
-    button.textContent = 'Sound unavailable';
+    label.textContent = 'Sound unavailable';
   }
   function note(hz, duration, delay = 0, endHz = hz) {
     if (context?.state !== 'running') return;
@@ -56,7 +57,7 @@ export function initGameAudio(button, canvas) {
       if (next !== context) return;
       if (next.state !== 'running') return mute();
       button.setAttribute('aria-pressed', 'true');
-      button.textContent = 'Sound on';
+      label.textContent = 'Sound on';
       note(660, .14);
     } catch {
       if (!next || next === context) unavailable();

@@ -85,6 +85,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
       if (b.length >= LIMITS.perCell) throw new Error('Scan is too dense in one area for a stable Walk Test.');
       b.push(id);
     });
+    t.walkBounds = box;
     return box;
   });
   const room = roomSized(...scanBounds.getSize(new THREE.Vector3()).toArray());
@@ -101,13 +102,15 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
   // The short chase-camera segment uses the same collision mesh and spatial
   // grid as the player. Check both sides of thin scan surfaces.
   const cameraClearance = (origin, direction, length) => {
-    const end = origin.clone().addScaledVector(direction, length);
-    const candidates = query(new THREE.Box3().setFromPoints([origin, end]));
+    // A wall just beyond the arm still reduces the camera's safety margin.
+    const margin = 0.16;
+    const end = origin.clone().addScaledVector(direction, length + margin);
+    const candidates = query(new THREE.Box3().setFromPoints([origin, end]), true);
     const ray = new THREE.Ray(origin, direction), hit = new THREE.Vector3();
     let distance = length;
     for (const t of candidates) {
       if (ray.intersectTriangle(t.a, t.b, t.c, false, hit))
-        distance = Math.min(distance, Math.max(0, hit.distanceTo(origin) - 0.16));
+        distance = Math.min(distance, Math.max(0, hit.distanceTo(origin) - margin));
     }
     return distance;
   };
@@ -154,10 +157,11 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     position.clone().add(new THREE.Vector3(-.7,-1,-.7)),
     position.clone().add(new THREE.Vector3(.7,2.2,.7))), true);
   const clear = position => {
-    const ts = nearby(position), point = new THREE.Vector3();
+    const ts = nearby(position), point = new THREE.Vector3(), c = new THREE.Vector3();
     return offsets.every(y => {
-      const c = position.clone().add(new THREE.Vector3(0,y,0));
-      return ts.every(t => t.closestPointToPoint(c,point).distanceTo(c) >= radius-0.002);
+      c.copy(position).y += y;
+      return ts.every(t => t.walkBounds.distanceToPoint(c) >= radius ||
+        t.closestPointToPoint(c,point).distanceTo(c) >= radius-0.002);
     });
   };
   // Nearest hit wins, even if steep: never probe through an obstacle to a floor below it.
@@ -165,8 +169,9 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     const ray = new THREE.Ray(position.clone().add(new THREE.Vector3(0,up,0)),new THREE.Vector3(0,-1,0));
     const ts = query(new THREE.Box3(position.clone().add(new THREE.Vector3(-0.001,-down,-0.001)),position.clone().add(new THREE.Vector3(0.001,up,0.001))), true);
     let best = null;
+    const point = new THREE.Vector3();
     for (const t of ts) {
-      const hit = ray.intersectTriangle(t.a,t.b,t.c,false,new THREE.Vector3());
+      const hit = ray.intersectTriangle(t.a,t.b,t.c,false,point);
       if (hit && hit.y >= position.y-down && (!best || hit.y > best.height)) best = { height:hit.y, triangle:t };
     }
     return best && best.triangle.walkNormal.y >= slopeCos ? best : null;
@@ -208,7 +213,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
     }
     if (spawn || attempts>=512) break;
   }
-  return { triangles, candidates, regions, activeRegion, portals: portalPairs(entries, support, clear), area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
+  return { inputTriangles: count, triangles, candidates, regions, activeRegion, portals: portalPairs(entries, support, clear), area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
     nearby, trianglesIn: query, clear, support, validateSpawn, wallBetween, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
     timings: { walkabilityMs, regionMs, colliderMs, totalMs:performance.now()-started }, comparisons };
 }
@@ -253,6 +258,11 @@ export class WalkPlayer {
     this.data = data;
     this.position = data.spawn.clone();
     this.velocity = new THREE.Vector3();
+    // Scratch space is local to this player, including during route simulation.
+    this.contact = {
+      center: new THREE.Vector3(), closest: new THREE.Vector3(),
+      normal: new THREE.Vector3(), projected: new THREE.Vector3(),
+    };
     this.pads = pads.filter(pad => pad.type === 'launchpad');
     this.isEnabled = isEnabled;
     this.latchedPads = new Set();
@@ -332,35 +342,44 @@ export class WalkPlayer {
     const previousFootY = this.position.y;
     this.position.addScaledVector(this.velocity,dt);
     this.grounded=false;
-    const ts=this.data.nearby(this.position), closest=new THREE.Vector3();
-    for (let pass=0; pass<4; pass++) for (const y of offsets) {
-      const c=this.position.clone().add(new THREE.Vector3(0,y,0));
-      for (const t of ts) {
-        t.closestPointToPoint(c,closest);
-        const n=c.clone().sub(closest), distance=n.length();
-        if (distance >= radius || distance < 1e-8) continue;
-        n.divideScalar(distance);
-        let penetration=radius-distance+1e-5;
-        const walkable=t.walkNormal.y>=this.data.slopeCos;
-        // Prevent rounded feet from climbing steep faces or raised platform edges.
-        // On a walkable face the center must project inside the triangle before it supports us.
-        let overFace=false, planeY=-Infinity;
-        if (walkable) {
-          planeY=t.a.y-(t.walkNormal.x*(c.x-t.a.x)+t.walkNormal.z*(c.z-t.a.z))/t.walkNormal.y;
-          overFace=t.containsPoint(new THREE.Vector3(c.x,planeY,c.z));
+    const ts = this.data.nearby(this.position);
+    const { center: c, closest, normal: n, projected } = this.contact;
+    for (let pass = 0; pass < 4; pass++) {
+      let corrected = false;
+      for (const y of offsets) {
+        c.copy(this.position).y += y;
+        for (const t of ts) {
+          // Test the current sphere after every correction. A nearby face can
+          // become reachable part way through the same pass.
+          if (t.walkBounds && t.walkBounds.distanceToPoint(c) >= radius) continue;
+          t.closestPointToPoint(c,closest);
+          const distance=n.subVectors(c,closest).length();
+          if (distance >= radius || distance < 1e-8) continue;
+          corrected = true;
+          n.divideScalar(distance);
+          let penetration=radius-distance+1e-5;
+          const walkable=t.walkNormal.y>=this.data.slopeCos;
+          // Prevent rounded feet from climbing steep faces or raised platform edges.
+          // On a walkable face the center must project inside the triangle before it supports us.
+          let overFace=false, planeY=-Infinity;
+          if (walkable) {
+            planeY=t.a.y-(t.walkNormal.x*(c.x-t.a.x)+t.walkNormal.z*(c.z-t.a.z))/t.walkNormal.y;
+            overFace=t.containsPoint(projected.set(c.x,planeY,c.z));
+          }
+          // A fast landing can cross the floor by more than 3 cm in one tick.
+          // A seam approached from above is not the side of a raised platform.
+          if (n.y>0 && (!walkable || (!overFace && planeY>Math.max(previousFootY,this.position.y)+0.03))) {
+            const horizontal=Math.hypot(n.x,n.z);
+            if (horizontal>0.001) { n.y=0; n.divideScalar(horizontal); penetration/=horizontal; }
+          }
+          this.position.addScaledVector(n,penetration);
+          c.addScaledVector(n,penetration);
+          const inward=this.velocity.dot(n);
+          if (inward<0) this.velocity.addScaledVector(n,-inward);
+          if (walkable && n.y>=this.data.slopeCos) this.grounded=true;
         }
-        // A fast landing can cross the floor by more than 3 cm in one tick.
-        // A seam approached from above is not the side of a raised platform.
-        if (n.y>0 && (!walkable || (!overFace && planeY>Math.max(previousFootY,this.position.y)+0.03))) {
-          const horizontal=Math.hypot(n.x,n.z);
-          if (horizontal>0.001) { n.y=0; n.divideScalar(horizontal); penetration/=horizontal; }
-        }
-        this.position.addScaledVector(n,penetration);
-        c.addScaledVector(n,penetration);
-        const inward=this.velocity.dot(n);
-        if (inward<0) this.velocity.addScaledVector(n,-inward);
-        if (walkable && n.y>=this.data.slopeCos) this.grounded=true;
       }
+      if (!corrected) break;
     }
     if (this.climb && this.position.y>=this.climb.y-0.001) {
       const floor=this.data.support(this.position,0.01,0.04);

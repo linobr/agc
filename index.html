@@ -27,14 +27,23 @@
         <div class="top-actions">
           <button id="newSceneBtn" class="quiet-button" hidden>New scene</button>
           <button id="openExampleBtn" class="quiet-button" hidden>Try example</button>
-          <button id="openProjectBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Open Project</button>
+          <button id="openProjectBtn" aria-label="Open Project" title="Open Project" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Open Project</button>
           <input id="projectInput" type="file" accept=".agc,.json,application/json" hidden />
           <button id="exportBtn" class="quiet-button" title="Save editor settings as .agc and keep your source model to reopen"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Save Project</button>
-          <button id="promptShortcut" class="quiet-button" aria-label="Jump to AI Prompt" aria-controls="createTools">AI Prompt ↓</button>
+          <button id="promptShortcut" class="quiet-button" aria-label="Jump to AI Prompt" aria-controls="createTools"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4ZM19 2v6m-3-3h6"/></svg>AI Prompt</button>
           <button id="aiSettings" class="icon-button" aria-labelledby="aiSettingsLabel" aria-haspopup="dialog" title="AI settings"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg><span id="aiSettingsLabel">AI setup</span></button>
+          <button id="projectMore" type="button" aria-label="Project menu" title="Project menu" aria-haspopup="dialog" aria-controls="projectSheet"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
           <button id="helpBtn" class="icon-button" aria-label="Help" aria-haspopup="dialog">?</button>
         </div>
       </header>
+      <dialog id="projectSheet" aria-labelledby="sheetTitle">
+        <header>
+          <h2 id="sheetTitle">Project</h2>
+          <button id="closeProjectSheet" aria-label="Close project menu" autofocus><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div id="projectLinks"></div>
+        <button id="showEditingTools">Advanced tools</button>
+      </dialog>
       <div class="project-notice">
         <span id="projectStatus" role="status">Drafts save settings locally. Keep the source model to reopen a scene.</span>
         <button id="recoverDraft" aria-haspopup="dialog" hidden>Recover draft</button>
@@ -130,12 +139,14 @@
               ><span class="axis-z">Z</span><i></i>
             </div>
             <div id="playControls" hidden>
+              <div id="walkActions" role="group" aria-label="Walk test"></div>
               <div id="cameraActions" role="group" aria-label="Play controls">
                 <button id="followPath" type="button" hidden>Follow path</button>
-                <button id="lookView" type="button" aria-pressed="false" aria-keyshortcuts="V" title="Switch between follow view and first person (V)">First person</button>
-                <button id="lookReset" type="button" aria-keyshortcuts="C" title="Restore the starting camera (C)">Reset view</button>
+                <button id="lookView" type="button" aria-pressed="false" aria-keyshortcuts="V" title="Switch between follow view and first person (V)"><svg class="play-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>First person</button>
+                <button id="lookReset" type="button" aria-keyshortcuts="C" title="Restore the starting camera (C)"><svg class="play-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/></svg>Reset view</button>
               </div>
               <div id="routeCue" aria-hidden="true" hidden></div>
+              <div id="portalCue" hidden></div>
               <span class="key-guide"><kbd>WASD</kbd> Move <span>· Drag to look</span> <kbd>Space</kbd> Jump <span id="pauseGuide"><kbd>P</kbd> Pause</span> <kbd>R</kbd> Restart <span id="escapeGuide"><kbd>Esc</kbd> Exit</span></span>
               <div class="touch-controls" aria-label="Touch controls" role="group">
                 <button data-key="w" aria-label="Move forward">↑</button>
@@ -157,12 +168,12 @@
             </div>
             <output id="performanceHud" hidden aria-label="Performance HUD"></output>
             <div id="gameHud" class="game-hud" hidden>
-              <strong>GAME TEST</strong><div class="game-stats"><span id="gameHudCount"></span><span id="gameHudTime"></span></div>
+              <strong>GAME TEST</strong><div class="game-stats"><span id="gameHudCount"><svg class="play-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12l4 6-10 11L2 10ZM2 10h20M8 10l4 11 4-11-4-6Z"/></svg><span class="count-label">Collectibles: </span><span id="gameScore"></span></span><span id="gameHudTime"></span></div>
               <span id="gameHudObjectives"></span><span id="gameCheckpoint" role="status" hidden></span><p id="gameMessage" role="status"></p>
               <p id="gameRuleMessage" role="status" hidden></p>
-              <button id="gamePause" class="quiet-button" aria-haspopup="dialog" aria-keyshortcuts="P" title="Pause game (P)">Pause</button>
-              <button id="gameSound" class="quiet-button" aria-pressed="false">Sound off</button>
-              <button id="gameRestart" class="quiet-button">Restart</button><button id="gameExit" class="quiet-button">Back to Editor</button>
+              <button id="gamePause" class="quiet-button" aria-haspopup="dialog" aria-keyshortcuts="P" title="Pause game (P)"><svg class="play-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>Pause</button>
+              <button id="gameSound" class="quiet-button" aria-pressed="false" title="Toggle sound"><svg class="play-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5z"/><path class="muted" d="m16 9 6 6m-6 0 6-6"/><path class="audible" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg><span id="soundLabel">Sound off</span></button>
+              <button id="gameRestart" class="quiet-button" title="Restart (R)"><svg class="play-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/></svg>Restart</button><button id="gameExit" class="quiet-button" title="Back to Editor"><svg class="play-icon icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 8V4H4v16h11v-4M9 12h13m-4-4 4 4-4 4"/></svg>Back to Editor</button>
             </div>
             <div id="gameWin" class="game-win" hidden role="dialog" aria-labelledby="gameResult">
               <div><h2 id="gameResult">Game complete!</h2><p id="gameWinStats"></p>
@@ -220,8 +231,9 @@
               <section id="welcomeGuide" class="panel-section">
                 <div class="chat-intro">
                   <span class="chat-mark"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg></span>
-                  <h2>What would you like to play?</h2>
-                  <p id="ideaHelp">Start with Pine Island or import a scan. Use <b>+</b> for ideas.</p>
+                  <h2 class="wide-intro">What would you like to play?</h2>
+                  <h1 class="mobile-intro">Build a game <span>with AI</span></h1>
+                  <p id="ideaHelp"><span class="wide-intro">Start with Pine Island or import a scan. Use <b>+</b> for ideas.</span><span class="mobile-intro">Start with Pine&nbsp;Island or your own scan. <br />Tap <b>+</b> for ideas and 3D models.</span></p>
                 </div>
                 <p role="status" id="ideaWarning" hidden></p>
                 <div class="chat-composer">
@@ -229,7 +241,7 @@
                   <textarea id="firstIdea" rows="2" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Describe your game…" aria-describedby="ideaHelp"></textarea>
                   <div class="composer-tools">
                     <button id="ideaPlus" class="chat-plus" aria-label="Prompt presets" title="Prompt presets" aria-controls="promptMenu" aria-expanded="false" aria-haspopup="dialog"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-                    <button id="promptExample" title="Open the example with your draft">Use Pine Island</button>
+                    <button id="promptExample" title="Open the example with your draft"><svg aria-hidden="true" class="icon mobile-intro" viewBox="0 0 24 24"><path d="m2 19 8-14 5 9 3-5 5 10H2ZM7 10l3 2 2-2"/></svg>Use Pine Island</button>
                     <button id="sendIdea" aria-label="Try prompt on Pine Island" title="Try prompt on Pine Island" class="chat-send"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
                   </div>
                 </div>
@@ -382,6 +394,7 @@
                 <p id="stepHint" role="status"></p>
                 <button id="fitScanBtn" class="quiet-button" hidden>Fit scan to map</button>
                 <button id="undoFitBtn" class="quiet-button" hidden>Undo map scale</button>
+                <button id="portalGameBtn" class="primary-button" hidden>Play portal quest</button>
                 <label id="starterOptions" hidden>Gems on route
                   <select id="starterCount" aria-label="Gems on route"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
                 </label>
@@ -740,6 +753,7 @@
           <div class="empty-kicker">PAUSED</div>
           <h2 id="pauseTitle">Game paused</h2>
           <p id="pauseStatus"></p>
+          <div id="pauseDetails" hidden></div>
           <button id="gameResume" class="primary-button" autofocus>Resume</button>
           <button id="pauseOptions" class="quiet-button" hidden>Change mode</button>
         </div>
@@ -776,6 +790,7 @@
           <h2 id="aiTitle">Use OpenAI</h2>
           <div id="aiPrivacy">Only <b>Preview with OpenAI</b> sends your prompt to GPT-6 Luna and may use API credits. Your scan stays on this device.</div>
           <p id="aiReviewPrompt" dir="auto" tabindex="0" aria-label="Prompt for OpenAI" hidden></p>
+          <p id="aiChecking" role="status" hidden>Checking AGC Local…</p>
           <div id="aiImport" hidden>
             <div class="ai-key-label">
               <label for="aiKey">Your OpenAI API key</label>

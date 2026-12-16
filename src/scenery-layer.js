@@ -43,11 +43,12 @@ export function createSceneryLayer(scene, dispose) {
       meshCount = 0;
       placed.traverse(node => { if (node.isMesh) meshCount++; });
     },
-    preview(additions) {
+    preview(additions, replaceId) {
       reset(preview);
       // A preview can replace an existing decoration. Restore the original
       // if the user discards, without mutating its geometry or material.
       const replaced = new Set(additions?.map(item => item.id));
+      if (replaceId) replaced.add(replaceId);
       items.forEach((item, i) => { placed.children[i].visible = !replaced.has(item.id); });
       for (const item of additions || []) {
         const root = makeScenery(item);

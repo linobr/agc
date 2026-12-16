@@ -149,7 +149,9 @@ Du brauchst einen gültigen Startpunkt. Die Gameplay-Liste darf leer sein oder n
 
 ### Ein Spiel beschreiben
 
-Schreibe rechts im Chat **AI Prompt** einen Wunsch mit bis zu 400 Zeichen. Du kannst schon vor dem ersten Import beginnen. Dein Text bleibt beim Öffnen der ersten Szene erhalten. Fehlt ein Startpunkt, zeigt AGC im Chat, was zu tun ist.
+Auf dem Handy kannst du direkt auf der Startseite tippen. Der Pfeil öffnet Pine Island für die Vorschau. Du kannst auch dein eigenes Modell importieren. Der Chat steht im Hochformat unter der Szene und auf breiten Querformaten daneben. **AI Prompt** bringt dich zurück zum Eingabefeld. Im Menü oben rechts findest du **Save Project**, **Drafts** und **Advanced tools**.
+
+Schreibe im Chat **AI Prompt** einen Wunsch mit bis zu 400 Zeichen. Du kannst schon vor dem ersten Import beginnen. Dein Text bleibt beim Öffnen der ersten Szene erhalten. Fehlt ein Startpunkt, zeigt AGC im Chat, was zu tun ist.
 
 - Über **+** findest du **Edit game**, **AI chat**, **Objects**, **Mission** und die **3D library**. Eine Vorlage füllt das Eingabefeld. Du kannst den Text vor der Vorschau ändern.
 - **Enter** startet eine verfügbare lokale Vorschau. **Umschalt+Enter** fügt eine neue Zeile ein. Bei einer kostenpflichtigen Vorschau fordert AGC einen Klick auf **Preview with OpenAI** an.
@@ -172,7 +174,18 @@ Probiere «Füge eine Insel mit einer Brücke und einen Baum hinzu» oder «Make
 
 Wenn AGC in einem geschlossenen Raum Platz für einen alternativen Zugang findet, bietet die Vorschau **Use portal and bridge** an. Betritt die blaue Bodenplatte, um zur Aussenplattform mit Brücke zu gelangen. Verlasse die Platte, bevor du sie für den Rückweg erneut betrittst. AGC prüft beide Richtungen und lässt die Wände des Scans intakt.
 
-«Add an island and a bridge» bestellt zwei Dekorationen aus der Bibliothek. Für einen begehbaren Weg muss die Verbindung im Auftrag stehen. Bereits platzierte Deko bleibt erhalten.
+Bei neuen Portalverbindungen speichert **Save Project** auch die Wegpunkte. Wähle **Walk Test → Follow path** für den Hinweg und **Walk back** für den Rückweg. Die Richtungspfeile folgen der Kamera. Mit eigener Bewegung oder einem Sprung übernimmst du die Steuerung.
+
+Solange es noch keine Spielregeln gibt, startet **Play portal quest** eine geprüfte Runde mit einem Edelstein auf der anderen Seite der Brücke. Halte in der Startansicht **W** für den Hinweg und nach dem Einsammeln **S** für den Rückweg zum grünen Ziel. Mit **C** setzt du die Blickrichtung zurück. **Undo starter game** entfernt die Mission und behält den Bau. Über **Export playable ZIP** kannst du die Runde offline spielen. Das Archiv enthält den Scan.
+
+#### Zweite Welt oder Dekoration wählen
+
+Schreibe «Füge eine Insel hinzu» oder «Add an island» und drücke **Enter**. Beide Vorschauen laufen lokal.
+
+- **Walkable second world** ergänzt eine 12 × 12 m grosse Insel neben der Karte. AGC prüft die Brücke in beiden Richtungen und kann in geschlossenen Räumen einen Zugang über ein Portal anbieten. Für eine Insel mit Baum probiere «Add a large island with a bridge and a tree».
+- **Decoration** platziert ein kleines Bibliotheksmodell auf der vorhandenen Karte. Mit «Add an island and a bridge» erhältst du zwei dekorative Modelle.
+
+Um eine platzierte Deko-Insel in eine zweite Welt umzuwandeln, schreibe «Die Insel soll gross neben der jetzigen Karte sein». Bei mehreren Treffern wählst du die gewünschte Insel aus. Prüfe die Vorschau, bevor du sie ersetzt. **Discard** behält das Original. **Undo** stellt es nach der Übernahme wieder her. Ist die Insel mit einer Spielaktion verknüpft, stelle **In game** zuerst auf **Decoration** oder baue eine separate Insel.
 
 ### Ein Sprungfeld kostenlos ausprobieren
 
@@ -360,7 +373,7 @@ Die [Gameplay-Referenz](docs/TECHNICAL_GUIDE.md#make-a-small-game-without-code) 
 | Walk / Game Test | Mit der Maus ziehen, auf dem Trackpad scrollen oder auf dem Touchscreen wischen | Umsehen |
 | Walk / Game Test | V / First person | Zwischen Verfolgerkamera und Ich-Perspektive wechseln |
 | Walk / Game Test | C / Reset view | Startansicht wiederherstellen |
-| Walk / Game Test | Pfeile und Jump auf dem Touchscreen | Bewegen und springen |
+| Walk / Game Test | Pfeile und Jump auf dem Touchscreen | Zwischen den Pfeilen gleiten, um diagonal zu laufen. Mit einem zweiten Finger über die Szene wischen, um sich umzusehen. Zum Springen auf Jump tippen. |
 | Walk / Game Test | Leertaste | Vom Boden abspringen |
 | Game Test / Export | P / Pause | Spiel und Uhr anhalten oder fortsetzen |
 | Walk / Game Test | R / Respawn | Zum Start zurückkehren und im Game Test den Lauf zurücksetzen |
@@ -479,7 +492,7 @@ Animierte oder instanzierte Meshes, dünne Flächen, falsche Skalierung und dich
 
 **Game readiness** prüft den Startpunkt und die Siegbedingungen. Deaktiviert ein Pflichtobjekt das einzige Ziel dauerhaft, blockiert AGC den Export. Bei möglichen Hindernissen auf dem direkten Weg erscheint ein Hinweis. Wähle ihn aus und prüfe im **Game Test**, ob es einen Umweg gibt. Die Wandprüfung arbeitet mit Stichproben.
 
-Während des Spiels bleiben eigene Meldungen und Richtungshinweise getrennt sichtbar. Bei niedriger Decke oder einem Ziel ausserhalb des Blickfelds zeigt der Pfeil die nächste Laufrichtung. Die Meterangabe ist der horizontale Abstand zum Ziel.
+Auf dem Handy wechselst du mit dem Auge die Perspektive und setzt mit dem Fadenkreuz die Kamera zurück. Über **Pause** siehst du ganze Spielmeldungen, erledigte Aufgaben und den letzten Kontrollpunkt. Im **Game Test** führt das Ausgangssymbol zurück in den Editor, im **Walk Test** die Taste **Back to Editor**. Bei niedriger Decke oder einem Ziel ausserhalb des Blickfelds zeigt der Pfeil die nächste Laufrichtung. Die Meterangabe ist der horizontale Abstand zum Ziel.
 
 **Export playable ZIP** enthält den vollständigen Originalscan. Bei separat enthaltener GLB prüft der Spieler die Datei mit SHA-256, bevor das Spiel startet. [Pine Island](https://linobr.github.io/agc/play/example/) ist direkt spielbar.
 

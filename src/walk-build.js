@@ -2,6 +2,8 @@ import { Box3, BoxGeometry, Mesh, Vector3 } from 'three';
 import { scenerySize } from './scenery-clearance.js';
 import { analyzeWalk, LIMITS, WalkPlayer } from './walk.js';
 
+export const LARGE_ISLAND_SIZE = 12;
+
 // Cardinal axes keep the deck, its collision surface and the movement hint
 // aligned. Distances along each ray are measured from the actual player start.
 const directions = {
@@ -98,12 +100,24 @@ function banks(walk, path, seekBank) {
   return { near, y, overlap };
 }
 
-export function design(path, bank, kind, capacity, dressed) {
+// The original mesh may extend past its simplified collision proxy. Keep
+// the destination beside the whole scan, even on a map with several floors.
+export function mapBounds(entries, walk, scanOnly = false) {
+  const bounds = new Box3();
+  for (const t of walk.triangles) {
+    if (!scanOnly || t.isScan) bounds.expandByPoint(t.a).expandByPoint(t.b).expandByPoint(t.c);
+  }
+  for (const entry of entries) if (entry.kind === 'model') bounds.expandByObject(entry.root);
+  return bounds;
+}
+
+export function design(path, bank, kind, capacity, dressed, large = false) {
   const { near, y, far } = bank;
   const pier = kind === 'pier', island = kind === 'island';
-  const gap = far ? far - near : island ? 7 : 5;
+  const world = island && large;
+  const gap = far ? far - near : island ? bank.span ?? 7 : 5;
   const end = near + gap;
-  const landing = far || pier ? 0 : island ? 5 : 3;
+  const landing = far || pier ? 0 : world ? LARGE_ISLAND_SIZE : island ? 5 : 3;
   const target = far ? end + bank.farOverlap + .8 : pier ? end - .72 : end + landing / 2;
   const parts = [];
   function box(name, color, along, side, height, width, thickness, length) {
@@ -117,9 +131,13 @@ export function design(path, bank, kind, capacity, dressed) {
   box(pier ? 'Pier deck' : 'Bridge deck', '#af7540', (start + finish) / 2, 0, -.101, path.halfWidth * 2, .2, finish - start);
   if (landing)
     box(island ? 'Island meadow' : 'Platform', island ? '#87b94d' : '#c99056', target, 0, -.091, landing, .18, landing);
-  if (island && parts.length + 2 <= capacity) {
-    box('Island soil', '#955f3e', target, 0, -.74, 4.92, 1.12, 4.92);
-    box('Island stone', '#47575d', target, 0, -1.44, 4.52, .28, 4.52);
+  if (world && parts.length + 3 <= capacity) {
+    box('Island soil', '#996038', target, 0, -.41, landing - .16, .46, landing - .16);
+    box('Island cliff', '#69757b', target, 0, -.98, landing - .72, .68, landing - .86);
+    box('Island stone', '#47575d', target + .22, -.23, -1.61, landing - 2, .58, landing - 2.2);
+  } else if (island && parts.length + 2 <= capacity) {
+    box('Island soil', '#955f3e', target, 0, -.74, landing - .08, 1.12, landing - .08);
+    box('Island stone', '#47575d', target, 0, -1.44, landing - .48, .28, landing - .48);
   }
   // Add detail only in complete sets. A nearly full project can still
   // accommodate the functional deck and landing without decorative trim.
@@ -133,14 +151,32 @@ export function design(path, bank, kind, capacity, dressed) {
     }
   }
   if (island && !dressed) {
-    for (const [side, distance, scale] of [[-1.68, 1.25, 1.22], [1.7, .23, .91], [-1.71, -1.28, .61]]) {
+    // Leave a level central corridor and a clear turnaround. When models
+    // were requested, the placement pass needs the full, unobstructed lawn.
+    const rise = world && parts.length + 2 <= capacity ? .16 : 0;
+    if (rise) {
+      box('Grassy rise', '#6fa545', target + 3.8, -3.7, rise / 2 - .001, 3.3, rise, 3.3);
+      box('Grassy rise', '#77aa47', target - 1.7, 4.2, rise / 2 - .001, 2.9, rise, 4.2);
+    }
+    const trees = world ? [
+      [-4.15, 4.05, 1.55, rise], [4.5, -2.7, 1.32, rise], [4.2, 3.9, .93],
+      [-4.6, -2.4, .82], [-2.95, 2.95, .9, rise], [3.55, -1.55, .73, rise],
+    ] : [[-1.68, 1.25, 1.22], [1.7, .23, .91], [-1.71, -1.28, .61]];
+    for (const [side, distance, scale, base = 0] of trees) {
       if (parts.length + 4 > capacity) break;
-      box('Trunk', '#75402c', target + distance, side, .35 * scale, .22 * scale, .7 * scale, .22 * scale);
+      box('Trunk', '#75402c', target + distance, side, base + .35 * scale, .22 * scale, .7 * scale, .22 * scale);
       for (const [h, w, color] of [[.92, 1.04, '#0f704e'], [1.4, .8, '#168f61'], [1.88, .5, '#39ab73']])
-        box('Pine', color, target + distance, side, h * scale, w * scale, .54 * scale, w * scale);
+        box('Pine', color, target + distance, side, base + h * scale, w * scale, .54 * scale, w * scale);
+    }
+    if (world && parts.length + 4 <= capacity) {
+      for (const [side, distance] of [[2.95, 3.3], [-3.8, -1.25]]) {
+        box('Boulder', '#718188', target + distance, side, .23, 1.03, .47, .78);
+        box('Boulder', '#9aaaab', target + distance - .35, side + .52, .13, .64, .28, .52);
+      }
     }
   }
-  return { parts, target, end, landing, gap };
+  const size = world ? ' (' + landing + ' × ' + landing + ' m)' : '';
+  return { parts, target, end, landing, gap, size };
 }
 
 function clearSite(walk, path, bank, design, reserved) {
@@ -156,12 +192,18 @@ function clearSite(walk, path, bank, design, reserved) {
   const gapStart = near + (bank.overlap > .1 ? 1.05 : .04);
   const gapEnd = end - (bank.farOverlap > .1 ? 1.05 : .04);
   if (gapStart < gapEnd && !empty(path.range(gapStart, gapEnd, y - .21, y + .02, path.halfWidth))) return false;
-  if (landing && !empty(path.range(end, end + landing, y - (landing === 5 ? 1.6 : .2),
-    y + (landing === 5 ? 2.8 : 2), landing / 2))) return false;
+  const depth = landing === LARGE_ISLAND_SIZE ? 2 : landing === 5 ? 1.6 : .2;
+  const height = landing === LARGE_ISLAND_SIZE ? 4 : landing === 5 ? 2.8 : 2;
+  if (landing && !empty(path.range(end, end + landing, y - depth, y + height, landing / 2))) return false;
   const deck = path.range(from - .03, to + .03, y - .25, y + 2, path.halfWidth + .1);
-  const shore = landing && path.range(end - .12, end + landing + .12,
-    y - (landing === 5 ? 1.65 : .25), y + (landing === 5 ? 2.85 : 2), landing / 2 + .1);
+  const shore = landing && path.range(end - .12, end + landing + .12, y - depth - .05, y + height + .05, landing / 2 + .1);
   return !reserved.some(box => deck.intersectsBox(box) || (shore && shore.intersectsBox(box)));
+}
+
+// Each unit box adds 12 faces to the limit checked by analyzeWalk before
+// duplicate and zero-area faces are filtered from the collision mesh.
+export function buildCapacity(entries, walk) {
+  return Math.min(500 - entries.length, Math.floor((LIMITS.triangles - walk.inputTriangles) / 12));
 }
 
 export function trialWalk(entries, walk, parts, walkSettings) {
@@ -234,15 +276,16 @@ function verify(entries, walk, path, design, definitions, budget, walkSettings) 
   return valid && check;
 }
 
-export function planWalkBuild({ kind, direction = 'auto', existing = false }, { walk, entries, scenery = [], definitions = [], walkSettings, groups = [] }) {
+export function planWalkBuild({ kind, direction = 'auto', existing = false, large = false }, { walk, entries, scenery = [], definitions = [], walkSettings, groups = [] }) {
   if (!walk?.spawn) throw new Error('Choose a valid player start in Walk before building a crossing.');
   if (!['bridge', 'island', 'pier', 'platform'].includes(kind) || (existing && kind !== 'bridge') ||
       (direction !== 'auto' && !Object.hasOwn(directions, direction)))
     throw new Error('Choose a walkable bridge, island, platform or pier and a map direction.');
-  const capacity = Math.min(500 - entries.length, Math.floor((LIMITS.triangles - walk.triangles.length) / 12));
+  const capacity = buildCapacity(entries, walk);
   if (capacity < (kind === 'island' || kind === 'platform' ? 2 : 1)) throw new Error('No room for a crossing. Remove a box or simplify the collision mesh first.');
   const reserved = reservedVolumes(scenery, definitions);
   const choices = direction === 'auto' ? Object.keys(directions) : [direction];
+  const bounds = kind === 'island' && large && mapBounds(entries, walk, true);
   const budget = { contacts: 650000, analyses: 150000 };
   function* search() {
     // Only spend the extra probes on side passages after all straight and
@@ -254,6 +297,16 @@ export function planWalkBuild({ kind, direction = 'auto', existing = false }, { 
         const path = frame(walk.spawn, dir, offset, lead);
         const bank = banks(walk, path, kind === 'bridge');
         if (!bank || (existing && !bank.far)) continue;
+        if (bounds) {
+          // A break in the floor can be inside the scan. Span that gap
+          // only within the same 12 m reach used to seek an opposite bank.
+          const axis = path.forward.x ? 'x' : 'z';
+          const sign = path.forward[axis];
+          const edge = bounds[sign > 0 ? 'max' : 'min'][axis];
+          const required = sign * (edge - path.point(bank.near, bank.y)[axis]);
+          bank.span = Math.max(7, Math.ceil((required + .1) * 10) / 10);
+          if (bank.span > 12) continue;
+        }
         candidates.push({ path, bank });
       }
       // Prefer a real opposing bank over inventing a landing for a generic bridge.
@@ -265,7 +318,7 @@ export function planWalkBuild({ kind, direction = 'auto', existing = false }, { 
     }
   }
   for (const { path, bank } of search()) {
-    const plan = design(path, bank, kind, capacity, !!groups.length);
+    const plan = design(path, bank, kind, capacity, !!groups.length, large);
     if (plan.parts.length > capacity || plan.parts.some(p => p.position.some(v => Math.abs(v) > 1e6))) continue;
     if (!clearSite(walk, path, bank, plan, reserved)) continue;
     if (budget.contacts < 0 || budget.analyses <= 0) break;
@@ -280,7 +333,7 @@ export function planWalkBuild({ kind, direction = 'auto', existing = false }, { 
     return {
       checkedWalk: check, forward: path.forward, waypoints: plan.waypoints,
       parts: plan.parts, direction: path.direction, startKey, hint,
-      summary: 'Build a ' + plan.gap.toFixed(1) + ' m ' + name + '. Walked both ways in simulation. Try ' + hint + ' in Walk Test.',
+      summary: 'Build a ' + plan.gap.toFixed(1) + ' m ' + name + plan.size + '. Walked both ways in simulation. Try ' + hint + ' in Walk Test.',
     };
   }
   const error = new Error(existing

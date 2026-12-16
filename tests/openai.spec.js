@@ -52,6 +52,29 @@ test('OpenAI is optional and skipping it makes no connection, including on reloa
   await expect(page.locator('#aiKey')).toHaveValue('');
 });
 
+test('a slow local availability check lets the editor rest and never submits a key', async ({ page }) => {
+  const methods = [];
+  await page.route(endpoint, async route => {
+    methods.push(route.request().method());
+    // Simulate a busy local editor at first launch, past the old four-second timeout.
+    await new Promise(resolve => setTimeout(resolve, 4200));
+    await route.fulfill({ json: { available: true } });
+  });
+  await page.goto('./');
+  await page.click('#tryIslandBtn');
+  await expect(page.locator('#gameBtn')).toBeEnabled();
+  await page.click('#aiSettings');
+  await expect(page.locator('#aiChecking')).toBeVisible();
+  const frame = () => page.evaluate(() => window.agcDebug.renderer.info.render.frame);
+  const before = await frame();
+  await expect(page.locator('#aiKey')).toBeEnabled();
+  await expect(page.locator('#aiChecking')).toBeHidden();
+  expect(await frame()).toBe(before);
+  await page.click('#aiClose');
+  await expect.poll(frame).toBeGreaterThan(before);
+  expect(methods).toEqual(['GET']);
+});
+
 test('a local text key is imported once and cleared on reload without a paid test', async ({ page }) => {
   // Use the real loopback server, but never preview a prompt in this test.
   const requests = [];

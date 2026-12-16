@@ -707,6 +707,7 @@ button {
   background: #fff;
 }
 #repairBtn, #starterBtn, #undoStarterBtn { width: 100%; }
+#portalGameBtn { width: 100%; margin-bottom: 10px; }
 #stepHint { margin: 0 0 12px; line-height: 1.5; }
 #nextStep { background: #f0f8f3; }
 #nextStep .section-title { margin-bottom: 8px; color: #257258; }
@@ -1384,7 +1385,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   overflow-wrap: anywhere;
   line-height: 1.4;
 }
-#routeCue {
+#routeCue, #portalCue {
   position: absolute;
   left: 50%;
   top: 39%;
@@ -1397,6 +1398,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   font: 700 14px/1.25 var(--mono);
   white-space: pre;
   pointer-events: none;
+}
+#portalCue {
+  top: auto;
+  bottom: 68px;
+  transform: translateX(-50%);
+  color: #c4f5ff;
+  border-color: #9ae9ff80;
+  font-size: 13px;
+}
+@media (max-width: 760px), (any-pointer: coarse) {
+  #portalCue { top: 14px; bottom: auto; }
 }
 #playControls { position: absolute; inset: 0; pointer-events: none; z-index: 13; }
 .key-guide {
@@ -1450,11 +1462,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
     font-size: 22px;
     grid-row: 2;
   }
-  .touch-controls button:active { background: #148662; }
   .touch-controls [data-key=w] { grid-area: 1 / 2; }
   .touch-controls [data-key=jump] { grid-column: 5; font-size: 14px; }
 }
-@container scene (max-width: 650px) or (max-height: 365px) {
+@container scene (max-width: 650px) or (max-height: 450px) {
+  @media not (any-pointer: coarse) {
+    #playControls:has(~ #gameHud:not([hidden])) #cameraActions { top: auto; bottom: 75px; }
+  }
+  #performanceHud:has(~ #gameHud:not([hidden])) { display: none; }
   .game-hud {
     display: flex;
     gap: 5px 10px;
@@ -1676,4 +1691,7 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 }
 @container scene (max-width: 490px) {
   #cameraActions { flex-direction: column; }
+}
+@container scene (max-width: 370px) {
+  .key-guide > span:first-of-type { display: none; }
 }

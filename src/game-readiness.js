@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { sceneryNotes } from './scenery-review.js';
 import { GameSession } from './gameplay.js';
+import { verifiedPortalGame } from './starter-game.js';
 import { enemyTouches } from './enemies.js';
 
 const contactRadius = 0.3;
@@ -302,7 +303,7 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
       notes.push({ objectId: winner.id, message: `“${winner.name}” ends the game immediately at spawn. ${tip}` });
     }
   }
-  if (walkData?.spawn && walkData.activeRegion) {
+  if (walkData?.spawn && walkData.activeRegion && !verifiedPortalGame(walkData, definitions)) {
     const needsCollectibles = [...pending].some(object => object.type === 'goal' && object.requireAll);
     const required = new Set();
     for (const object of pending) {

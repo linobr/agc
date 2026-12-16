@@ -9,6 +9,8 @@ import { libraryPreview } from './library-preview.js';
 import { prepareAssets, onlineDownloadsNeeded } from './asset-loader.js';
 import { initLibrary } from './library-ui.js';
 import { objectFollowup, changeObject, withLaunch, conversationPreview } from './conversation.js';
+import { islandRequest } from './island-request.js';
+import { LARGE_ISLAND_SIZE } from './walk-build.js';
 import { matchBuild } from './build-combination.js';
 import { combinedChatPlan } from './chat-combination.js';
 import { initPromptChat } from './prompt-chat.js';
@@ -353,12 +355,19 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     choices.replaceChildren();
     choice = null;
   }
-  function clarify(items) {
+  function clarify(items, island = false) {
     const source = snapshot();
-    choices.replaceChildren(...items.map(({ id, name }) => {
+    choices.classList.toggle('island-options', island);
+    choices.setAttribute('aria-label', island ? 'Choose an island type' : 'Choose a matching object');
+    choices.replaceChildren(...items.map(({ id, name, detail }) => {
       const button = document.createElement('button');
-      button.className = 'quiet-button';
+      button.className = island && id === 'world' ? 'primary-button' : 'quiet-button';
       button.textContent = name;
+      if (detail) {
+        const note = document.createElement('span');
+        note.textContent = detail;
+        button.append(note);
+      }
       button.onclick = () => {
         if (!current(source) || pending || proposal || busy()) return refresh();
         clearChoices();
@@ -373,6 +382,15 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     }));
     choices.hidden = false;
     choice = source;
+  }
+  function chooseIsland({ large, direction }) {
+    const size = large ? LARGE_ISLAND_SIZE : 5;
+    const spot = ['left', 'right'].includes(direction) ? 'on the ' + direction : 'on open ground';
+    message('Which island would you like to preview?');
+    clarify([
+      { id: 'world', name: 'Walkable second world', detail: size + ' × ' + size + ' m beside your map, with a bridge' },
+      { id: 'decoration', name: 'Decoration', detail: 'A small library model ' + spot },
+    ], true);
   }
   function message(text = '', error = false) {
     status.textContent = text;
@@ -392,6 +410,7 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
   const searchOnline = $('searchOnline');
   libraryFirst.onchange = searchOnline.onchange = () => {
     if (!libraryFirst.checked) searchOnline.checked = false;
+    clearChoices();
     message();
     refresh();
     input.focus();
@@ -449,7 +468,20 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     const confirmed = mode === 'talk' && chat.confirmedBrief(text);
     const brief = confirmed || text;
     if (isQuestion(brief)) return;
-    const { sceneName } = read();
+    const { sceneName, scenery } = read();
+    const island = mode !== 'mission' && islandRequest(brief);
+    if (island) {
+      // "Make it bigger" must still resize a selected house, tree, etc.
+      // A named island is resolved at submission so multiple matches can be shown.
+      const intent = { kind: 'island', direction: island.direction, large: island.large };
+      if (island.implicit) {
+        const target = controls.selectionId || scenery.at(-1)?.id;
+        if (!target) return;
+        try { intent.replaceId = resolveScenery('island', scenery, target).id; }
+        catch { return; }
+      }
+      return { island, intent, brief };
+    }
     const intent = parseBuildRequest(brief, sceneName);
     if (intent) return { intent, brief };
     const combined = matchBuild(brief, sceneName);
@@ -620,7 +652,10 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     const online = missingModels && searchOnline.checked;
     const downloads = pinned && onlineDownloadsNeeded(pinned.groups);
     $('libraryOption').title = 'Search ' + LIBRARY.length + ' local models from Grab3D and Kenney. Uncheck for custom designs.';
-    if (build?.intent && online) help.textContent = 'Check missing models on GitHub and test the route locally. Your scan stays here.';
+    const islandMode = build?.island?.mode;
+    if (islandMode === 'choice') help.textContent = 'Choose a walkable world or a decorative model. Both previews are free.';
+    else if (islandMode === 'decoration') help.textContent = 'Free local preview · Add a decorative model from the 3D library.';
+    else if (build?.intent && online) help.textContent = 'Check missing models on GitHub and test the route locally. Your scan stays here.';
     else if (build?.intent) help.textContent = 'Local preview · Checks the path in both directions before you apply. No API credits.';
     else if (build) help.textContent = cloud ? 'Preview with OpenAI can use API credits. AGC tests the route locally.' :
       'Describe a destination and how to reach it. You can include objects on the new landing.';
@@ -636,10 +671,11 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     updatePlaces(read().walk?.landmarks);
     preview.toggleAttribute('data-cloud', cloud);
     preview.toggleAttribute('data-library', searching);
-    preview.toggleAttribute('data-build', !!build?.intent);
+    preview.toggleAttribute('data-build', !!build?.intent && islandMode !== 'decoration');
     preview.toggleAttribute('data-local-launch', localLaunch);
-    preview.textContent = build?.intent ? 'Preview walkable route' : searching ? 'Preview library models' : cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
-    if (!preview.disabled) preview.title = downloads ? 'Preview selected models with a download (Enter)' : online ? 'Check installed and online models (Enter)' : searching ? 'Search 3D libraries locally (Enter)' : cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
+    preview.textContent = islandMode === 'choice' ? 'Choose island type' : islandMode === 'decoration' ? 'Preview decoration' :
+      build?.intent ? 'Preview walkable route' : searching ? 'Preview library models' : cloud ? 'Preview with OpenAI' : openAi.active ? 'Preview locally' : 'Preview changes';
+    if (!preview.disabled) preview.title = islandMode === 'choice' ? 'Choose island type (Enter)' : downloads ? 'Preview selected models with a download (Enter)' : online ? 'Check installed and online models (Enter)' : searching ? 'Search 3D libraries locally (Enter)' : cloud ? 'Preview with OpenAI · uses API credits' : 'Preview changes (Enter)';
     if (cloud && overContextLimit) {
       preview.disabled = true;
       preview.title = $('contextNotice').textContent;
@@ -652,7 +688,8 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
     syncPicker();
     apply.disabled = blocked || needsSpot();
     undo.disabled = redo.disabled = blocked;
-    apply.textContent = proposal?.construction?.portal ? 'Use portal and bridge' :
+    apply.textContent = proposal?.replaceId ? (proposal.construction.portal ? 'Replace island with portal access' : 'Replace island') :
+      proposal?.construction?.portal ? 'Use portal and bridge' :
       proposal?.partial ? 'Apply available changes' : proposal?.replace ? 'Replace gameplay' : 'Apply changes';
     cancel.hidden = !proposal && !pending;
     cancel.textContent = pending ? 'Cancel' : 'Discard';
@@ -782,11 +819,17 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
       const asking = openAi.linked ? 'Confirm this prompt in AGC Local…' : 'Asking OpenAI for a game edit…';
       const pinned = mode !== 'mission' && library.selection(text);
       const build = connection(text);
-      if (build?.intent) return await stageBuild(build.intent, request, build.combined);
+      const island = build?.island;
+      if (island?.mode === 'choice' && !chosenId) return chooseIsland(island);
+      if (island?.mode === 'upgrade' && !build.intent.replaceId) {
+        build.intent.replaceId = resolveScenery('island', read().scenery, chosenId).id;
+      }
+      const decorate = island?.mode === 'decoration' || (island?.mode === 'choice' && chosenId === 'decoration');
+      if (build?.intent && !decorate) return await stageBuild(build.intent, request, build.combined);
       const localTool = !build && !pinned && useGameTools(text);
       if (localTool?.commands) return await stageCombination(localTool, request);
       if (build?.fallback && !allowCloud) return await stageBuild(build.fallback, request, build.combined);
-      if (build && !allowCloud)
+      if (build && !allowCloud && !decorate)
         throw new Error('I could not verify the full connection. Try “Add a new island connected by a bridge” or “Build a walkable platform on the left”.');
       const role = !build && !pinned && mode !== 'mission' && propCommand(text);
       if (role) {
@@ -804,7 +847,12 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
         message(proposal.summary);
         return;
       }
-      const models = !build && !localTool && !createRole && !edit && findModels(text);
+      let models;
+      if (decorate) {
+        const side = ['left', 'right'].includes(island.direction) ? ' on the ' + island.direction : '';
+        models = queryLibrary('Add an island' + side, LIBRARY);
+        if (!models?.groups.length) throw new Error('No decorative island found in the local 3D library.');
+      } else if (!build && !localTool && !createRole && !edit) models = findModels(text);
       if (models) {
         const state = read();
         const online = models.lookupText && searchOnline.checked;
@@ -822,6 +870,8 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
         if (pending !== request) return;
         if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
         const changes = await libraryPreview(matches, state, signal, describeScenery);
+        if (decorate && ['front', 'back'].includes(island.direction))
+          changes.summary += ' Library models support left or right. This preview uses an open spot instead.';
         if (pending !== request) return;
         if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
         proposal = { ...snapshot(), ...changes };
@@ -870,7 +920,8 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
                 if (proposal) message('Local alternative · ' + proposal.summary, true);
                 return;
               }
-              return await stageBuild(construction, request, { commands, models: { groups: plan.groups } }, true);
+              // Size and direction are part of the user's local build intent.
+              return await stageBuild(wanted, request, { commands, models: { groups: plan.groups } }, true);
             }
             if (isQuestion(brief) || commands.length || plan.groups.length ||
                 !matchesBuildIntent(brief, construction, read().sceneName))
@@ -1047,7 +1098,9 @@ export function initPromptEditor({ openExample, read, write, planBuild, busy, di
           if (document.activeElement !== input) (needsSpot() ? pick : apply).focus({ preventScroll: true });
           // Keep Apply and Discard visible together, even below a long brief.
           apply.parentElement.scrollIntoView({ block: 'nearest' });
-        } else if (!$('inspector').hidden && !$('createTools').hidden) status.scrollIntoView({ block: 'nearest' });
+        } else if (!$('inspector').hidden && !$('createTools').hidden) {
+          (choices.hidden ? status : choices).scrollIntoView({ block: 'nearest' });
+        }
       }
     }
   }

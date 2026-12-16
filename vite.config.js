@@ -20,6 +20,11 @@ const contentSecurityPolicy = [
 
 export default defineConfig({
   base: "/agc/",
+  // Discover worker-only addons up front so the first mesh import in dev
+  // doesn't force Vite to reload the editor and lose unsaved changes.
+  optimizeDeps: {
+    include: ["three/addons/loaders/OBJLoader.js", "three/addons/loaders/PLYLoader.js", "three/addons/loaders/STLLoader.js"],
+  },
   server: { host: "127.0.0.1", strictPort: true, watch: { ignored: ['**/test-results/**', '**/playwright-report/**'] }, headers: { "X-Frame-Options": "DENY" } },
   preview: { host: "127.0.0.1", strictPort: true, headers: { "X-Frame-Options": "DENY" } },
   plugins: [{

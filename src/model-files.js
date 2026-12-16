@@ -1,4 +1,4 @@
-import { convertModel, convertedName, MODEL_EXTENSIONS } from './model-import.js';
+import { convertedName, MODEL_EXTENSIONS } from './model-formats.js';
 import { checkScanName, fileName, MAX_GLB_BYTES } from './project.js';
 
 export const modelAccept = [...MODEL_EXTENSIONS.map(ext => '.' + ext), 'model/gltf-binary', 'model/gltf+json'].join(',');
@@ -27,6 +27,32 @@ export function inspectModelFile(file) {
     throw new Error('Use a filename of up to 251 characters without a colon, then try again.');
   checkScanName(convertedName(name));
   return ext;
+}
+
+// Keep mesh loaders off the startup path. Files are immutable and structured
+// cloned, so a failed conversion leaves the original available for a retry.
+export async function convertModel(file) {
+  if (extension(file.name) === 'glb') return file;
+  const unavailable = 'Could not start the local model converter. Reload AGC or import a GLB.';
+  let worker;
+  try {
+    worker = new Worker(new URL('./model-import.worker.js', import.meta.url), { type: 'module' });
+  } catch {
+    throw new Error(unavailable);
+  }
+  try {
+    return await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => {
+        if (data.file instanceof File) resolve(data.file);
+        else reject(new Error(data.message || unavailable));
+      };
+      worker.onerror = event => { event.preventDefault(); reject(new Error(unavailable)); };
+      worker.onmessageerror = () => reject(new Error(unavailable));
+      worker.postMessage(file);
+    });
+  } finally {
+    worker.terminate();
+  }
 }
 
 export async function projectModelFile(file, source) {
