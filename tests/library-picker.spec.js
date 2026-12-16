@@ -17,7 +17,7 @@ test('filtering, paging and resetting preserve a removable selection without fet
   const filter = page.locator('#libraryCollection');
   const cards = page.locator('#modelCards button');
   await filter.selectOption('Grab3D');
-  const grab = LIBRARY.filter(model => !model.file.startsWith('kenney/'));
+  const grab = LIBRARY.filter(model => /^(library|cozy)\//.test(model.file));
   await expect(page.locator('#libraryCount')).toHaveText('1–24 of ' + grab.length + ' models');
   await cards.first().click();
   await page.click('#libraryNext');

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetById } from './asset-catalog.mjs';
-import { localGlbResourceURL, readLocalGlb } from './glb.js';
+import { configureCompressedModel } from './library-codecs.js';
+import { localGlbResourceURL, readLocalGlb, readCompressedLibraryGlb } from './glb.js';
 
 // Only IDs from this build's finite catalog can enter the cache. Eight is
 // the per-prompt limit, not a lifetime limit across edits or projects.
@@ -26,7 +27,7 @@ export function onlineDownloadsNeeded(items) {
 async function download(entry, signal, allowOnline) {
   // Paths come exclusively from the shipped catalog, never from a project.
   if (entry.online) {
-    if (allowOnline !== true) throw new Error('Allow online models to download ' + entry.name + ' from GitHub.');
+    if (allowOnline !== true) throw new Error('Allow online models to download ' + entry.name + ' from ' + (entry.provider === 'tevy' ? 'tevy.dev.' : 'GitHub.'));
     const timeout = AbortSignal.timeout(15000);
     signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   }
@@ -61,11 +62,15 @@ async function verify(entry, bytes) {
 }
 
 async function decode(entry, bytes) {
-  readLocalGlb(bytes.buffer);
+  const compressed = entry.provider === 'tevy';
+  if (compressed) readCompressedLibraryGlb(bytes.buffer);
+  else readLocalGlb(bytes.buffer);
   const manager = new THREE.LoadingManager().setURLModifier(localGlbResourceURL);
   let missingTexture = false;
   manager.onError = () => { missingTexture = true; };
-  const { scene } = await new GLTFLoader(manager).parseAsync(bytes.buffer, '');
+  const loader = new GLTFLoader(manager);
+  if (compressed) configureCompressedModel(loader);
+  const { scene } = await loader.parseAsync(bytes.buffer, '');
   const bounds = new THREE.Box3().setFromObject(scene, true);
   if (missingTexture || bounds.isEmpty() || !Number.isFinite(bounds.getSize(new THREE.Vector3()).length()))
     throw new Error('Could not read the model for ' + entry.name + '.');
@@ -73,8 +78,16 @@ async function decode(entry, bytes) {
   // normalizes the file. The outer group uses the editor's size and yaw.
   const model = new THREE.Group();
   model.add(scene);
-  model.scale.setScalar(entry.scale);
-  bounds.getCenter(model.position).setY(bounds.min.y).multiplyScalar(-entry.scale);
+  let scale = entry.scale;
+  if (compressed) {
+    // The provider publishes bounds for LOD0. Keep a coarser mesh inside
+    // the same placement envelope even if its bounds differ slightly.
+    const { width, height, depth } = entry.parts[0];
+    const size = bounds.getSize(new THREE.Vector3());
+    scale = Math.min(scale, width / size.x, height / size.y, depth / size.z);
+  }
+  model.scale.setScalar(scale);
+  bounds.getCenter(model.position).setY(bounds.min.y).multiplyScalar(-scale);
   return model;
 }
 

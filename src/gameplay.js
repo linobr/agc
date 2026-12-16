@@ -4,7 +4,7 @@ import { advanceEnemy, enemyState, enemyTouches, ENEMY_SIZE } from './enemies.js
 export const GAME_TYPES = ['trigger', 'goal', 'collectible', 'enemy', 'checkpoint', 'launchpad'];
 export const COLLECTIBLE_SHAPES = Object.freeze({ coin: 'Coin', star: 'Star', chest: 'Treasure chest' });
 export const ACTION_TYPES = ['showMessage', 'activate', 'deactivate', 'completeObjective', 'finishGame'];
-export const GAME_LIMITS = { objects: 100, enemies: 8, rules: 8, name: 100, message: 500, objective: 100 };
+export const GAME_LIMITS = { objects: 100, enemies: 8, scanCopies: 6, rules: 8, name: 100, message: 500, objective: 100 };
 const check = (ok, message) => { if (!ok) throw new Error(`Invalid AGC project: gameplay ${message}.`); };
 function keys(value, allowed) {
   check(value && typeof value === 'object' && !Array.isArray(value), 'expected an object');
@@ -14,11 +14,27 @@ const string = (value, max) => typeof value === 'string' && value.trim().length 
 export function validateGameplay(definitions, sceneIds = new Set()) {
   check(Array.isArray(definitions) && definitions.length <= GAME_LIMITS.objects, 'must contain at most 100 objects');
   check(definitions.filter(o => o?.type === 'enemy').length <= GAME_LIMITS.enemies, 'at most eight enemies');
+  check(definitions.filter(o => o?.scanCopy).length <= GAME_LIMITS.scanCopies, 'at most six scan copies');
   const ids = new Set(sceneIds), gameplayIds = new Set();
   for (const o of definitions) {
     const fields = o?.type === 'enemy' ? ['behavior','speed','radius','axis']
       : o?.type === 'launchpad' ? ['surface'] : o?.type === 'goal' ? ['requireAll'] : o?.type === 'collectible' ? ['shape'] : [];
+    if (o?.type === 'collectible' || o?.type === 'launchpad') fields.push('scanCopy');
     keys(o, ['id','name','type','position','size','enabled','rules', ...fields]);
+    if (Object.hasOwn(o, 'scanCopy')) {
+      keys(o.scanCopy, ['frame','mask','speed']);
+      const { frame, mask, speed } = o.scanCopy;
+      check(!Object.hasOwn(o,'shape') && (o.type !== 'launchpad' || o.surface === true), 'scan copy needs a surface pad or an unshaped collectible');
+      check(Array.isArray(frame) && frame.length === 12 &&
+        frame.every(v => Number.isFinite(v) && Math.abs(v) <= 1e12), 'scan copy frame');
+      const [a,b,c,,d,e,f,,g,h,i] = frame;
+      check(Math.abs(a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g)) > 1e-24, 'scan copy orientation');
+      check(Number.isFinite(speed) && speed >= -4 && speed <= 4, 'scan copy speed');
+      if (Object.hasOwn(o.scanCopy,'mask')) {
+        check(typeof mask === 'string' && /^[0-9a-f]{2304}$/.test(mask) &&
+          (parseInt(mask[1164],16)&1) === 1, 'scan copy selection');
+      }
+    }
     check(string(o.id,100) && !ids.has(o.id), 'object IDs must be unique'); ids.add(o.id); gameplayIds.add(o.id);
     check(string(o.name,GAME_LIMITS.name), 'name'); check(GAME_TYPES.includes(o.type), 'object type');
     check(typeof o.enabled === 'boolean', 'enabled flag');
@@ -199,7 +215,7 @@ export class GameSession {
 }
 
 export function pickupHint(object, count = 0, total = 1) {
-  const name = COLLECTIBLE_SHAPES[object.shape]?.toLowerCase();
+  const name = object.scanCopy ? 'scan item' : COLLECTIBLE_SHAPES[object.shape]?.toLowerCase();
   return total === 1 ? `collect the ${name || 'gold gem'}` : `collect ${name || 'gem'} ${count + 1} of ${total}`;
 }
 

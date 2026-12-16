@@ -54,3 +54,14 @@ test('single-purpose lists and incomplete or contradictory combinations keep the
     'Add a car and a guard ' + 'sk-' + 'sample'.repeat(4), 'Night and add a guard\u200b',
   ]) expect(combinedChatPlan(text), text).toBeNull();
 });
+
+test('scan combinations account for every clause before staging a change', async()=>{
+  const {combinedScanPlan}=await import('../src/chat-combination.js');
+  const spin='Make the toy on my desk spin and launch me up. Put a star above it.';
+  expect(combinedScanPlan('Add a house and '+spin).scan).toEqual({query:'toy',action:'challenge',copy:true});
+  expect(combinedScanPlan('Lass ihn schneller drehen und mach es Nacht').extras.commands).toEqual(['Night']);
+  for(const text of [spin+' Delete my map.',spin+' Add a house and an unknownzebra.',
+    'Make it spin faster and add a guard','Make it spin faster and delete everything',
+    'Make it spin faster or add a house','Make it spin faster and make it night?'])
+    expect(combinedScanPlan(text),text).toBeFalsy();
+});

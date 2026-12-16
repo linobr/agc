@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
 import { containsKey } from './prompt-plan.mjs';
 
 import { browserVisionReady, detectBrowser } from './browser-vision.js';
@@ -7,7 +8,7 @@ const size = 800;
 export const localEditor = () => ['localhost','127.0.0.1','[::1]'].includes(location.hostname) &&
   /^https?:$/.test(location.protocol);
 
-async function nativeReady(signal) {
+export async function nativeReady(signal) {
   if (!localEditor()) return false;
   try {
     const r = await fetch('/agc/api/vision', { signal, cache:'no-store', redirect:'error', credentials:'omit' });
@@ -15,9 +16,9 @@ async function nativeReady(signal) {
   } catch { return false; }
 }
 
-export async function visionSource(signal) {
+export async function visionSource(signal, purpose='named') {
   if (await nativeReady(signal)) return 'local';
-  return !signal?.aborted && await browserVisionReady() ? 'browser' : null;
+  return !signal?.aborted && await browserVisionReady(purpose) ? 'browser' : null;
 }
 
 export async function visionReady(signal) {
@@ -90,6 +91,35 @@ export function makeViews(root, current, single = false, spawn = null) {
   }
 }
 
+// Build once for repeated probes, not for a single tap. Indirect storage
+// leaves the index order used for scan cleanup and collision proxies intact.
+const probeTrees = new WeakMap();
+function probe(ray, root) {
+  const hits = [];
+  let budget = 600000;
+  root.traverseVisible(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !ray.layers.test(o.layers)) return;
+    const g = o.geometry, n = (g.index || g.attributes.position).count / 3;
+    if (n >= 5000 && n <= budget && !g.morphAttributes.position && !g.groups.length) {
+      budget -= n;
+      let record = probeTrees.get(g);
+      if (!record || record.position !== g.attributes.position || record.version !== g.attributes.position.version ||
+          record.index !== g.index || record.indexVersion !== g.index?.version ||
+          record.start !== g.drawRange.start || record.count !== g.drawRange.count) {
+        record = { position:g.attributes.position, version:g.attributes.position.version, index:g.index,
+          indexVersion:g.index?.version, start:g.drawRange.start, count:g.drawRange.count };
+        probeTrees.set(g, record);
+      } else if (record.tree === undefined) {
+        try { record.tree = new MeshBVH(g, { indirect:true, setBoundingBox:false }); }
+        catch { record.tree = null; }
+      }
+      if (record.tree) return record.tree.raycastObject3D(o,ray,hits);
+    }
+    o.raycast(ray,hits);
+  });
+  return hits.sort((a,b) => a.distance-b.distance);
+}
+
 export function locate(root, view, box) {
   if (!view || !Array.isArray(box) || box.length !== 4 || !box.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return;
   const [l,t,r,b] = box;
@@ -97,9 +127,8 @@ export function locate(root, view, box) {
   const ray = new T.Raycaster(), camera = view.camera;
   const x = l+r-1, y = 1-t-b;
   ray.setFromCamera(new T.Vector2(x,y),camera);
-  const hit = ray.intersectObject(root,true).find(i => {
-    if (!i.object.isMesh || i.object.isInstancedMesh || i.object.isSkinnedMesh || !i.face) return false;
-    for (let o=i.object;o;o=o.parent) if (!o.visible) return false;
+  const hit = probe(ray,root).find(i => {
+    if (!i.face) return false;
     const m=i.object.material;
     if (!(Array.isArray(m)?m[i.face.materialIndex]:m)?.visible) return false;
     return Math.abs(i.point.clone().project(camera).z)<=1;

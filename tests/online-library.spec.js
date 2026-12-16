@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { ALL_MODELS, LIBRARY, assetById } from '../src/asset-catalog.mjs';
-import { ONLINE, catalogBase } from '../src/online-catalog.mjs';
+import { ONLINE, KENNEY_ONLINE, catalogBase } from '../src/online-catalog.mjs';
 import { availableModels } from '../src/online-library.js';
 import { queryLibrary } from '../src/library-query.js';
 import { validSceneryPlan } from '../src/prompt-plan.mjs';
@@ -43,7 +43,7 @@ test('online catalog cannot invent a model, change a URL, license or length, or 
   }
   pack.license = 'unknown';
   expect(() => availableModels(manifest)).toThrow();
-  const invalid = ONLINE.filter(entry => !validSceneryPlan({ groups: [{ ...match.groups[0], assetId: entry.id }] }) ||
+  const invalid = KENNEY_ONLINE.filter(entry => !validSceneryPlan({ groups: [{ ...match.groups[0], assetId: entry.id }] }) ||
     entry.source !== catalogBase + '910146fb1a9e598f9eafd3bf0fa6ef8294d5f693/packs/' + entry.key + '.glb' ||
     !/^[0-9a-f]{64}$/.test(entry.sha256) || entry.bytes > 400000 || entry.triangles > 25000);
   expect(invalid.map(entry => entry.id)).toEqual([]);

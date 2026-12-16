@@ -1,3 +1,4 @@
+import { scanCommand, scanSpinRequest } from './scan-actions.js';
 import { LIBRARY } from './asset-catalog.mjs';
 import { requiresWalkBuild } from './build-intent.mjs';
 import { challengeRequest } from './challenges.js';
@@ -76,9 +77,16 @@ export function combinedChatPlan(text) {
   if (text.includes('?') && !/^(?:(?:please|bitte) )?(?:(?:can|could|would|will) you|kannst du) /i.test(text.trim())) return null;
   const clauses = input.split(/, ?(?:(?:and|und) )?|[.;] | (?:and|und|plus|&|\+) /);
   if (clauses.length < 2 || clauses.length > 4 || clauses.includes('')) return null;
+  return planClauses(clauses);
+}
+
+function planClauses(clauses, withScan = false) {
   try {
     const batch = splitChatCommands(clauses);
-    if (!batch || batch.tools.size < 2) return null;
+    if (!batch || (!withScan && batch.tools.size < 2)) return null;
+    // A scan challenge verifies its own jump, pickup and return. Adding
+    // gameplay objects here would invalidate that check.
+    if (withScan && [...batch.tools].some(t => t !== 'light' && t !== 'library')) return null;
     const plan = { reply: 'Local preview', commands: batch.commands, groups: [] };
     for (const { clause, shared } of batch.extras) {
       if (requiresWalkBuild(clause)) return null;
@@ -90,4 +98,30 @@ export function combinedChatPlan(text) {
     }
     return validChatPlan(plan) ? plan : null;
   } catch { return null; }
+}
+
+// Keep a complete scan instruction together (including "spin and launch"
+// and a star above it). Only stage companion edits if every clause resolves.
+export function combinedScanPlan(text) {
+  if (typeof text !== 'string' || text.length > 400 || !text.isWellFormed() ||
+      !/\b(?:spin|spinning|rotate|rotating|drehen|drehung|rotieren|scan|scanned|jump|collectible|sprungfeld|sprungaufgabe)\b/i.test(text) ||
+      /[?\p{Cc}\p{Cf}]|\d[.,]\d/u.test(text) || containsKey(text)) return null;
+  const s = normalizeRequest(text);
+  const cuts = [...s.matchAll(/(?:[,;.!] *(?:(?:and|und) )?| (?:and|und|plus|&|\+) )(?:(?:then|dann|also|auch) )*/g)];
+  if (!cuts.length || cuts.length > 6) return null;
+  const pieces = Array.from({length:cuts.length+1}, (_,i)=>
+    s.slice(i ? cuts[i-1].index+cuts[i-1][0].length : 0,cuts[i]?.index).trim());
+  if (pieces.includes('')) return null;
+  for (let i=0; i<pieces.length; i++) {
+    for (let j=Math.min(i+2,cuts.length); j>=i; j--) {
+      const rest = [...pieces.slice(0,i), ...pieces.slice(j+1)];
+      if (!rest.length || rest.length>4) continue;
+      const clause=s.slice(i ? cuts[i-1].index+cuts[i-1][0].length : 0,cuts[j]?.index);
+      const scan=scanCommand(clause), spin=j===i && scanSpinRequest(clause);
+      if (!scan?.action && !spin) continue;
+      const extras=planClauses(rest,true);
+      if (extras) return scan ? { scan, extras } : { spin, extras };
+    }
+  }
+  return null;
 }

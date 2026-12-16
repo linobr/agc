@@ -16,8 +16,12 @@ const labels = { showMessage:'Show message', activate:'Activate object', deactiv
 const option = (value,text) => { const o=document.createElement('option'); o.value=value; o.textContent=text; return o; };
 
 export class GameplayEditor {
-  constructor(scene, { busy, select, position, walk, route, scenery, enemyPosition, notify, change }) {
+  constructor(scene, { copy, busy, select, position, walk, route, scenery, enemyPosition, notify, change }) {
     this.launchpads = new Set();
+    this.copy = copy;
+    $('copySpeed').onchange = () => this.edit(o => {
+      if (o.scanCopy) o.scanCopy.speed = $('copySpeed').valueAsNumber;
+    });
     this.previewGroup = new THREE.Group(); scene.add(this.previewGroup);
     this.group=new THREE.Group(); scene.add(this.group); this.definitions=[]; this.nodes=new Map(); this.selectedId=null;
     this.busy=busy; this.onSelect=select; this.position=position; this.notify=notify; this.onChange=change;
@@ -89,6 +93,11 @@ export class GameplayEditor {
     }
   }
   makeNode(o) {
+    if (o.scanCopy) {
+      const copy = this.copy(o);
+      if (copy.userData.spin) this.launchpads.add(copy);
+      return copy;
+    }
     if (o.type === 'launchpad') {
       const root = makeLaunchpadModel(o.surface);
       root.traverse(node => { node.userData.gameId = o.id; });
@@ -159,10 +168,12 @@ export class GameplayEditor {
   updateNode(o, root = this.nodes.get(o.id)) {
     root.position.fromArray(o.position);
     if (o.type !== 'enemy') root.scale.fromArray(o.size);
+    root.userData.resizeCopy?.(o);
     root.updateMatrixWorld(true);
   }
   disposeNode(root) {
     this.launchpads.delete(root);
+    root.userData.disposeCopy?.();
     root.traverse(n=>{n.geometry?.dispose();n.material?.dispose();});
     root.removeFromParent();
   }
@@ -220,7 +231,9 @@ export class GameplayEditor {
     $('gameName').value=o.name; $('gameEnabled').checked=o.enabled;
     for(const field of ['position','size']) ['x','y','z'].forEach((a,i)=>{$(`game-${field}-${a}`).value=o[field][i];});
     $('gameGoalOptions').hidden=o.type!=='goal'; $('gameRequireAll').checked=!!o.requireAll;
-    $('collectibleOptions').hidden = o.type !== 'collectible';
+    $('collectibleOptions').hidden = o.type !== 'collectible' || !!o.scanCopy;
+    $('copyOptions').hidden = !o.scanCopy;
+    if (o.scanCopy) $('copySpeed').value = o.scanCopy.speed;
     $('collectibleShape').value = o.shape || 'gem';
     const enemy = o.type === 'enemy';
     $('enemyOptions').hidden = !enemy;

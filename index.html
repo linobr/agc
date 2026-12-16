@@ -382,7 +382,7 @@
                   <label id="libraryOption" hidden><input type="checkbox" id="libraryFirst" checked /> Search 3D libraries first</label>
                   <div id="onlineOption" hidden>
                     <label><input type="checkbox" id="searchOnline" aria-describedby="onlineInfo" /> Check online for missing models</label>
-                    <p id="onlineInfo">Library search sends only catalog and model file requests to GitHub.</p>
+                    <p id="onlineInfo">Only matching files are requested from tevy.dev or GitHub, plus the Kenney catalog when needed. Your prompt and scan stay here.</p>
                   </div>
                   <div id="contextOption" hidden>
                     <label><input type="checkbox" id="includeContext" /> Include previous exchange</label>
@@ -640,6 +640,10 @@
                   <p class="fine-print" id="checkpointHelp" hidden>Step onto the blue flag to save a return point. A fall or a catch brings you back with your progress. Restart clears it.</p>
                   <div class="vector-field"><label>Position (world axes)</label><div><span>X</span><input id="game-position-x" type="number" step="0.1" aria-label="Gameplay position x" /><span>Y</span><input id="game-position-y" type="number" step="0.1" aria-label="Gameplay position y" /><span>Z</span><input id="game-position-z" type="number" step="0.1" aria-label="Gameplay position z" /></div></div>
                   <div class="vector-field"><label>Size (world axes)</label><div><span>X</span><input id="game-size-x" type="number" step="0.1" aria-label="Gameplay size x" /><span>Y</span><input id="game-size-y" type="number" step="0.1" aria-label="Gameplay size y" /><span>Z</span><input id="game-size-z" type="number" step="0.1" aria-label="Gameplay size z" /></div></div>
+                  <div id="copyOptions" hidden>
+                    <label class="field-label">Spin speed (×)<input id="copySpeed" type="number" min="-4" max="4" step="0.1" value="1"/></label>
+                    <p class="fine-print">Use 0 to stop, negative values to reverse. Position and size affect only the copy.</p>
+                  </div>
                   <label class="field-label" id="collectibleOptions" hidden>Appearance<select id="collectibleShape"></select></label>
                   <label class="walk-toggle"><input id="gameEnabled" type="checkbox" /> Active at start</label>
                   <div id="enemyOptions" hidden>
@@ -751,6 +755,7 @@
           </div>
           <div class="library-online">
             <label><input type="checkbox" id="libraryOnline" aria-controls="libraryCollection modelCards" aria-describedby="libraryOnlineHint" /> Include online models</label>
+            <button id="libraryPictures" type="button" class="quiet-button" hidden title="Fetch images of the tevy models on this page only. Your query and scan stay here.">Load tevy.dev previews</button>
             <span id="libraryOnlineHint">Browse locally. Confirm downloads at preview.</span>
           </div>
         </header>
@@ -770,7 +775,7 @@
           <button id="libraryClear" class="quiet-button" aria-label="Clear selected models">Clear</button>
         </div>
         <footer>
-          <span id="libraryCredit">Grab3D + Kenney · CC0</span>
+          <span id="libraryCredit">Grab3D + Kenney + tevy · CC0</span>
           <span id="libraryNote" role="status" hidden></span>
           <button id="replaceModels" class="quiet-button" hidden>Replace draft</button>
           <button id="insertModels" class="primary-button" disabled>Use in prompt</button>
@@ -807,7 +812,7 @@
           <div class="empty-kicker">THIS BROWSER</div>
           <h2 id="draftsTitle">Local drafts</h2>
           <label><input type="checkbox" id="draftsEnabled" /> Save unsaved changes automatically</label>
-          <p>Drafts include settings and object names. Keep your source model separately. Each scene keeps its last project download, up to eight copies across tabs if space allows. Turning this off removes download copies and active drafts across open tabs. You can delete older drafts individually.</p>
+          <p>Drafts include settings and object names. For scan copies, they also save the selection area and any extracted outline. Keep your source model separately. Each scene keeps its last project download, up to eight copies across tabs if space allows. Turning this off removes download copies and active drafts across open tabs. You can delete older drafts individually.</p>
           <div id="draftList"></div>
         </div>
       </dialog>
@@ -824,6 +829,17 @@
               <img id="itemImage" alt="Scan view. Tap a surface to mark a game action." draggable="false" />
               <div id="itemBox" hidden></div>
             </div>
+            <div id="itemAdjust" hidden>
+              <button type="button" id="itemZoom" aria-label="Adjust mark position in magnified view" aria-describedby="itemAdjustTip">
+                <img id="itemZoomImage" alt="" draggable="false" />
+                <span id="itemZoomRing"></span>
+              </button>
+              <div>
+                <label for="itemSize">Surface size <output id="itemSizeValue" for="itemSize"></output></label>
+                <input id="itemSize" type="range" min="2" max="200" value="100" step="1" />
+                <small id="itemAdjustTip">Tap the detail or use arrow keys to move the mark.</small>
+              </div>
+            </div>
             <div id="itemViews" role="group" aria-label="Scan views">
               <button>Top</button><button>Front</button><button>Back</button><button hidden>Left</button><button>Current view</button>
             </div>
@@ -835,8 +851,11 @@
             </form>
             <section id="itemsSetup" hidden>
               <div id="browserSetup" hidden>
-                <button id="enableBrowserVision" class="primary-button">Enable AI search</button>
-                <p>One-time download of 638 MB of models plus about 28 MB of tools. Use Wi-Fi and a device with enough memory. Your images stay here.</p>
+                <div class="vision-downloads">
+                  <button id="enableBrowserVision" class="primary-button">Search by name</button>
+                  <button id="enableBrowserDiscovery">Discover items</button>
+                </div>
+                <p id="visionStorage"></p>
               </div>
               <details>
               <summary>Set up in AGC Local</summary>
@@ -852,6 +871,10 @@
               <label for="itemAction">In game</label><select id="itemAction"></select>
               <p id="itemDetail"></p>
               <label id="itemBatchLabel" hidden><input id="itemBatch" type="checkbox"/> <span id="itemBatchText"></span></label>
+              <div id="itemCopyOptions" hidden>
+                <label id="itemCopyLabel"><input id="itemCopy" type="checkbox"/> Use a rotating 3D copy</label>
+                <p id="itemCopyHint" hidden></p>
+              </div>
               <button class="primary-button" id="itemPreview">Preview action</button>
               <button id="itemExtract">Extract 3D item</button>
               <button id="itemBrowserExtract" hidden>Extract 3D item · 18 MB</button>
@@ -946,6 +969,7 @@
         <div class="dialog">
           <h2 id="replaceTitle">Replace the scan?</h2>
           <p>Start fresh to reset the scene, or keep your objects, rules, lighting and walk settings. The new scan gets a new spawn point. If it cannot open, your current scene stays intact.</p>
+          <p id="replaceCopyHint" hidden>Keeping objects preserves their actions. Copies from the old scan will use standard game markers.</p>
           <div class="replace-actions">
             <button id="saveBeforeScan" type="button" class="quiet-button">Save current project</button>
             <p id="scanSaveError" role="alert" hidden>Could not save. Cancel and check the current project.</p>
@@ -981,7 +1005,7 @@
               <b>Create starter game</b> checks a round trip with 1–5 gems and a return goal. Small scans without a player start are automatically fitted to 40 m when possible. Undo map scale restores the original size before gameplay edits.
               <br><b>AI Prompt</b> accepts English and German. Start with “Make a game where I collect two stars and avoid a guard”. After applying the preview, try “Once I pick up the first star, turn off the guard”. Use “Add a coin” to extend the route. Enter previews a free command. Shift + Enter starts a new line. Only the button labelled Preview with OpenAI can request a paid preview. Recent chat messages stay in this tab until you clear them, change scenes or reload.
               <br>Use <b>+</b> for presets. <b>Objects</b> adds decorative 3D objects. You can also enter a game command here. AGC recognises what you want to edit. Try “Add two trees and a bench” for free. Connect OpenAI to sketch a new object from simple shapes. Preview it, then apply, move, resize or remove it. Players can walk through decorations. Select a placed object and use either Move button to choose a spot. To transform the scan, select the scan first.
-              <br><b>+ → 3D library</b> lets you filter by collection and choose up to eight models. In <b>+ → AI chat</b>, use <b>Check online for missing models</b> to look for extra matches on GitHub. This search uses no OpenAI credits.
+              <br><b>+ → 3D library</b> lets you filter by collection and choose up to eight models. In <b>+ → AI chat</b>, use <b>Check online for missing models</b> to look for extra matches on GitHub and tevy.dev. This search uses no OpenAI credits.
               <br><b>+ → Mission</b> offers three local games. Try <b>Moonlight escape</b> to wake a pursuer with a star. For a custom mission, connect OpenAI and describe the items, guards, timer or lighting. Review the full replacement before applying it.
               <br><b>+ → Edit game → Place at a landmark</b> appears when AGC finds a reachable landmark. Choose a place and an object, then select <b>Use in prompt</b>. Check suggested locations in Game Test.
               <br><b>Advanced</b> opens Object, Scan, Gameplay, Walk and View settings. Choose AI Prompt to return to your text.

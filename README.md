@@ -19,14 +19,14 @@ Turn a 3D scan into a playable collection game in your browser. Import a GLB, em
 
 **Try it without an account.** Open the [editor](https://linobr.github.io/agc/), choose **Try example** and enter “Create a game with a star, a coin, a treasure chest and a guard.” Press **Enter**, review the route, choose **Replace gameplay** and start **Game Test**.
 
-- **Build locally** with [826 bundled models](#add-scenery), 16 built-in designs, [jump pads](#try-a-jump-pad-for-free) and editable rules. Browse 1,408 additional models for optional download. No API key is needed for library searches.
+- **Build locally** with [833 bundled models](#add-scenery), 16 built-in designs, [jump pads](#try-a-jump-pad-for-free) and editable rules. Browse 3,069 additional models for optional download. No API key is needed for library searches.
 - **Ask for advice or combine edits** in [AI chat](#ask-a-question-or-combine-edits) with your own OpenAI API key. [Download AGC Local](https://linobr.github.io/agc/agc-local.zip) and follow the [one-request test](#connect-your-own-openai-key).
 - **Share a game** as a [playable ZIP](#share-a-playable-zip). Keep the source model or its GLB copy with the project if you want to edit it later.
 
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
-  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v12-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 12" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v13-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 13" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
@@ -118,7 +118,13 @@ To turn a placed decoration into a second world, type “Make the island bigger 
 
 In **AI Prompt → Scan items**, tap a surface and choose a jump pad, collectible, checkpoint or finish goal. Review **Preview action** and **Apply changes**. A marker gives the location a role. The original surface remains in the scan. On an empty game **Jump challenge** tests a jump to a star and a return route before offering a new start. **Undo** restores the previous start.
 
-**In a browser**, open **Scan items → Enable AI search**. This optional setup downloads about 638 MB of verified models from Hugging Face and about 28 MB of tools from AGC. Use Wi-Fi and a recent browser with available storage and memory. The first search can take several minutes. **Cancel** stops it. Choose **Current view** for a faster single view. **Remove saved browser models** clears the search and cutout models for this site. Browser storage can also be cleared automatically. You can always mark a point by hand.
+**Use a rotating 3D copy** under **Scan items** adds a playable copy of the visible surface beside the original. Use **Original** with scan enhancement off when creating a copy. Mark a point and choose **Jump pad**, **Jump challenge** or **Collectible**. Use the circular selection without AI or refine the outline with **Extract 3D item**. Check the preview and adjust **Advanced → Gameplay → Spin speed** after applying. You can keep up to six copies per project. The original stays in the scan.
+
+Try “Make the fidget spinner on the table spin and launch me up. Put a star above it.” in an empty game. Tap the magnified view or use the arrow keys to correct the mark. Adjust **Surface size** before extracting. A change to the mark clears the previous cutout. Check the proposed start and return goal, then apply. Try “Make it spin faster” or “Stop the spinner spinning” to preview a speed change locally. Choose the copy if several match.
+
+You can combine a scan action with bundled models or lighting in one local preview. For example, try “Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.” After applying, try “Make it spin faster and switch to night”. **Undo** restores the whole previous step.
+
+**In a browser**, open **Scan items**. Choose **Search by name** to find a specific item (about 360.5 MB) or **Discover items** to suggest objects (about 433.6 MB). Both are optional and reuse the shared CLIP model. Installing both uses about 638 MB of verified models from Hugging Face in total, plus about 28 MB of tools from AGC. Use Wi-Fi and a recent browser with available storage and memory. The first search can take several minutes. **Cancel** stops it. Choose **Current view** for a faster single view. **Remove saved browser models** clears the search and cutout models for this site. Browser storage can also be cleared automatically. You can always mark a point by hand.
 
 **In AGC Local**, you can also run recognition through a local process. Install Node.js 22+ with npm. In the extracted AGC Local folder run **Set up scan AI.command** on Mac, **Set up scan AI.cmd** on Windows or `node scripts/vision/setup.mjs`. Allow 3 GB of free space for the models and tools. Setup contacts the model and package hosts once. For later use, reopen **Scan items** in AGC Local. No OpenAI key is required.
 
@@ -153,15 +159,17 @@ Answer a clarification with “u decide”, “you choose”, “the first one�
 
 ### Add scenery
 
-In **+ → AI chat**, **Search 3D libraries first** is on by default. Ask for objects in one list, such as “Could you add a house, two trees and a bridge?” Choose **Preview library models**. AGC searches 826 bundled models without an OpenAI key or API credits. This works offline in AGC Local.
+In **+ → AI chat**, **Search 3D libraries first** is on by default. Ask for objects in one list, such as “Could you add a house, two trees and a bridge?” Choose **Preview library models**. AGC searches 833 bundled models without an OpenAI key or API credits. This works offline in AGC Local.
 
 Try “Add a bathtub, a dog, an ambulance and a moon puppy”. In AI chat, enable **Check online for missing models** before previewing. This option is off by default. The bathtub is bundled. AGC can look up the dog and ambulance among 1,408 additional CC0 models from 23 [Kenney packs](docs/kenney-sources.md#optional-online-models) and report the missing moon puppy.
 
-The chat lookup runs only when you submit a library request with unmatched items. AGC checks the GitHub catalog and downloads matching files as needed. GitHub can see your IP address and which files you request. The search runs in your browser, so GitHub receives no search text, scan or API key.
+The chat lookup runs only when you submit a library request with unmatched items. For Kenney matches AGC checks the GitHub catalog. Another [1,661 tevy models](docs/tevy.md) have pinned links and need no catalog request. GitHub or tevy.dev sees your IP address and the files requested from that provider. Search terms, scans and keys stay out of those requests.
+
+Try “Add a wooden footbridge and a village house” offline. In the model picker, “small house” prioritizes House and “wooden footbrige” suggests Wooden Footbridge. Check a suggestion before applying it. A decorative bridge is scenery. To generate a traversable crossing, ask for an island connected by a walkable bridge.
 
 Review the preview before choosing **Apply changes**. AGC reports missing models, failed downloads and objects that have no room. If only some copies fit, you can apply those together. If none fit, the scene stays unchanged. For a custom design from OpenAI, uncheck **Search 3D libraries first** before sending.
 
-To pick a specific model, open **+ → 3D library**. Search in English or German and filter by provider or collection. **Include online models** adds the optional downloads to the results. Choose **Online only** to see just those models. Thumbnails are bundled. For models marked **↓ Online**, AGC asks before contacting GitHub at preview time.
+To pick a specific model, open **+ → 3D library**. Search in English or German and filter by provider or collection. **Include online models** adds the optional downloads to the results. Choose **Online only** to see just those models. Bundled assets and online Kenney entries have local thumbnails. Online tevy entries show a cube and the download size. **Load tevy.dev previews** requests only the pictures on the current page. AGC asks before downloading a selected online model.
 
 You can select up to eight models across pages and searches. Click an item in the selection tray to remove it, or choose **Clear**. **Use in prompt** fills an empty prompt. **Add to prompt** keeps your draft and **Replace draft** starts over. Preview the generated list unchanged to keep your exact choices when names repeat.
 
@@ -178,7 +186,7 @@ For a free example, start with a fresh **Pine Island**. In **Edit game** or **Ob
 
 Use one reference object per placement request. When several objects match, choose one or use its number from **Scene objects**. If the area is crowded, try a smaller model or move another object first. The boat stays where it was placed if you later move the lighthouse.
 
-The **826 bundled CC0 models** include the [original 24 from Grab3D](scripts/library-sources.json), [53 from Grab3D’s Cozy kits](docs/cozy-sources.md) and [749 from 12 Kenney packs](docs/kenney-sources.md). See the [import guide](docs/asset-import.md) for sources and verification.
+The **833 bundled CC0 models** include the [original 24 from Grab3D](scripts/library-sources.json), [53 from Grab3D’s Cozy kits](docs/cozy-sources.md), [749 from 12 Kenney packs](docs/kenney-sources.md) and [7 from tevy](docs/tevy.md). See the [import guide](docs/asset-import.md) for sources and verification.
 
 Choose **Try example** and type “Add two trees and a bench” in the chat. Browse 16 free presets under **+ → Objects → All object presets**. If OpenAI is connected, choose **Preview locally** for a free preview. Check the placement and select **Apply changes**.
 
@@ -232,6 +240,8 @@ Start with **Try example → AI Prompt**. Review and apply each change before en
 **Names and order matter.** “Star 2” uses the visible name. “The second star” uses the current list order. These can differ after a deletion. The same applies to “Enemy 2” and “the second enemy”. Use **Gameplay** to resolve ambiguous names.
 
 For groups, give each a count or article, as in “Add a guard and two chasers.” Use **Gameplay** for precise positions such as the middle of a bridge. Separate unrelated requests like adding a coin and changing a patrol’s speed. If any part of a group fails, the current scene stays intact.
+
+**Chasers** look for short detours around obstacles and can cross built bridges and the blue portals on the active island route. Set the chase radius in **Gameplay** to cover the destination. When you leave that radius, the chaser tries to return home. A narrow passage or a long detour can still stop it.
 
 <a id="schatzsuche-ohne-api-schlüssel"></a>
 
@@ -292,14 +302,14 @@ During play, the direction arrow points toward the next waypoint even when the c
 
 Choose **Open Project** and select the `.agc` file. For a GLB, use **Choose original GLB**. For a converted scan, use **Choose model or GLB copy** and select the unchanged source (such as `room.obj`) or its saved copy (`room.obj.glb`). Keep the filenames unchanged. AGC checks the resulting GLB name, byte size and any saved SHA-256 digest. Projects with a digest require HTTPS or localhost. A failed validation leaves your current scene intact.
 
-Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
+Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub or tevy.dev to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
 
-AGC opens [project versions 1–12](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Portal pairs require **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
+AGC opens [project versions 1–13](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
 
 <details>
 <summary>Recover an edit or a download</summary>
 
-- Use **Recover draft → Restore** and select the original model or its GLB copy again. Drafts can contain file names, object names and rule text. AGC keeps scan data, prompt text and credentials out of the draft.
+- Use **Recover draft → Restore** and select the original model or its GLB copy again. Drafts can contain file names, object names and rule text. For scan copies, drafts and projects also store a selection frame and optionally a 96 × 96 binary outline. Drafts exclude the original geometry, textures, prompt text and credentials.
 - When switching scenes with unsaved changes, you can download a copy, discard changes or cancel. Check your Downloads folder after saving. Browsers cannot reliably confirm that a file reached disk.
 - With drafts enabled, **Drafts → Last download → Recover copy** restores a scene’s last downloaded settings. AGC keeps up to eight such copies per browser profile and address, subject to free space. Delete an older copy to make room.
 - If a backup disappears, AGC warns before discarding unconfirmed edits. A second tab can restore its own working copy. If the source changes during file selection, reopen **Drafts** and review that version.
@@ -397,7 +407,7 @@ These screenshots show an earlier prototype. The original scan is private. A [Ge
 | Walk Test | Check connected regions, slopes, step heights, ground contact and spawn |
 | Starter game | Generate a round trip with 1–5 gems and a return goal |
 | AI Prompt | Preview game edits, ask questions in optional AI chat and undo or redo changes |
-| 3D library | Browse 826 bundled models and 1,408 optional downloads and give placed objects a gameplay role |
+| 3D library | Browse 833 bundled models and 3,069 optional downloads and give placed objects a gameplay role |
 | Jump pads | Mark a point on the scan or use a placed model to launch the player upward |
 | Enemies | Add up to eight guards, patrolling enemies or chasers and adjust each one |
 | Game Test | Check win conditions for up to 100 gameplay objects and up to eight rules per object |
@@ -493,7 +503,7 @@ The preview normally runs at [127.0.0.1:4173/agc/](http://127.0.0.1:4173/agc/). 
 | `scripts/local-prompt.js`, `scripts/game-prompt.swift` | Optional on-device model on macOS |
 | `src/openai-settings.js`, `scripts/openai-prompt.mjs` | Optional OpenAI sessions on localhost |
 | `scripts/portable-editor.js`, `scripts/portable-server.mjs` | Packaged local editor |
-| `src/enemies.js`, `src/enemy-model.js` | Enemy placement, movement and visuals |
+| `src/enemies.js`, `src/enemy-navigation.js`, `src/enemy-model.js` | Enemy placement, movement, detours and visuals |
 | `src/project.js`, `src/drafts.js`, `src/playable-export.js` | Project validation, recovery and game exports |
 | `tests/`, `scripts/` | Regression tests, production checks and benchmarks |
 

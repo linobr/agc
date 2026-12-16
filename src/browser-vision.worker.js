@@ -1,10 +1,8 @@
-import { cacheName, complete, files, localPath } from './browser-vision-cache.js';
+import { cacheName, complete, filesFor, localPath } from './browser-vision-cache.js';
 import { normalizeQuery, recognize, validateInput } from '../scripts/vision/recognize.mjs';
 
 const runtime = new URL(import.meta.env.BASE_URL + 'browser-vision/',self.location.origin).href;
 const progress = message => self.postMessage({progress:message});
-const byPath = new Map(files.map(file => [file.path,file]));
-const total = files.reduce((sum,file) => sum + file.size,0);
 const mb = bytes => Math.round(bytes/1e6);
 const corrupt = 'A model is missing or damaged. Run browser setup again.';
 
@@ -33,19 +31,30 @@ async function verified(response,file,onRead) {
     'Content-Type':file.path.endsWith('.onnx') ? 'application/octet-stream' : 'application/json'}});
 }
 
-async function install() {
+async function install(purpose,maxBytes) {
+  const files = filesFor(purpose);
   const cache = await caches.open(cacheName);
-  let received = 0, last = -1;
+  const missing = [];
+  let checked = 0;
   for (const file of files) {
     const previous = await cache.match(file.key);
-    if (previous) {
-      try {
-        progress('Checking saved models · ' + mb(received) + ' / ' + mb(total) + ' MB');
-        await verified(previous,file);
-        received += file.size;
-        continue;
-      } catch { await cache.delete(file.key); }
+    if (!previous) { missing.push(file); continue; }
+    progress('Checking saved models · ' + mb(checked) + ' MB verified');
+    try {
+      await verified(previous,file);
+      checked += file.size;
+    } catch {
+      // The user authorised an estimate excluding cached weights. Don't
+      // quietly add a potentially large replacement file to that download.
+      await cache.delete(file.key);
+      throw Error(corrupt);
     }
+  }
+  const total = missing.reduce((sum,file) => sum + file.size,0);
+  // A separate tab may have cleared the cache after the size was shown.
+  if (maxBytes !== undefined && total > maxBytes) throw Error(corrupt);
+  let received = 0, last = -1;
+  for (const file of missing) {
     const report = bytes => {
       const count = mb(received+bytes);
       if (last !== count) {
@@ -63,14 +72,16 @@ async function install() {
     await cache.put(file.key,await verified(response,file,report));
     received += file.size;
   }
-  if (!await complete()) throw Error('Browser storage was cleared. Allow space and retry setup.');
+  if (!await complete(purpose)) throw Error('Browser storage was cleared. Allow space and retry setup.');
   return true;
 }
 
 async function detect({images,query}) {
   validateInput({images,query});
   const target = normalizeQuery(query);
-  if (!await complete()) throw Error(corrupt);
+  const purpose = target ? 'named' : 'discover';
+  if (!await complete(purpose)) throw Error(corrupt);
+  const byPath = new Map(filesFor(purpose).map(file => [file.path,file]));
   const cache = await caches.open(cacheName);
   progress('Loading browser recognition…');
   const { env, pipeline, RawImage, AutoProcessor, Florence2ForConditionalGeneration } =
@@ -112,9 +123,10 @@ async function detect({images,query}) {
 self.onmessage = async ({data}) => {
   const setup = data.task === 'install';
   try {
-    self.postMessage({result:setup ? await install() : await detect(data)});
+    self.postMessage({result:setup ? await install(data.purpose,data.maxBytes) : await detect(data)});
   } catch (error) {
-    const reason = !setup && !await complete().catch(() => false) ? corrupt
+    const purpose = data.query?.trim() ? 'named' : 'discover';
+    const reason = !setup && !await complete(purpose).catch(() => false) ? corrupt
       : error.name === 'QuotaExceededError' ? 'Allow more browser storage or try AGC Local.'
       : setup ? 'Browser setup failed. Check your connection and available storage, then retry.'
       : 'Browser recognition failed. Close other tabs or try AGC Local.';

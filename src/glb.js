@@ -33,14 +33,21 @@ function byteBudget(total, bytes, label) {
   return total + bytes;
 }
 
-function checkResources(json, binaryLength) {
+function checkResources(json, binaryLength, meshopt) {
+  const compression = 'EXT_meshopt_compression';
+  const fallback = new Set();
   const buffers = list(json.buffers, "buffers");
   let bufferBytes = 0;
   for (const [i, buffer] of buffers.entries()) {
     record(buffer, "buffer");
     bufferBytes = byteBudget(bufferBytes, buffer.byteLength, "buffer");
     if (buffer.uri === undefined) {
-      valid(i === 0 && buffer.byteLength <= binaryLength, "GLB binary buffer is incomplete.");
+      // Only checksum-verified library models may have an implicit second
+      // buffer. Its contents must be supplied entirely by compressed views.
+      if (meshopt && i > 0 && buffer.extensions?.[compression]?.fallback === true &&
+          Array.isArray(json.extensionsRequired) && json.extensionsRequired.includes(compression)) {
+        fallback.add(i);
+      } else valid(i === 0 && buffer.byteLength <= binaryLength, "GLB binary buffer is incomplete.");
     } else {
       valid(typeof buffer.uri === "string" && buffer.uri.startsWith("data:"), EXTERNAL_RESOURCE);
     }
@@ -50,6 +57,17 @@ function checkResources(json, binaryLength) {
   let viewBytes = 0;
   for (const view of views) {
     record(view, "buffer view");
+    if (meshopt) {
+      const ext = view.extensions?.[compression];
+      if (fallback.has(view.buffer) || ext !== undefined) {
+        valid(ext?.buffer === 0 && Number.isSafeInteger(ext.byteOffset ?? 0) && (ext.byteOffset ?? 0) >= 0 &&
+          Number.isSafeInteger(ext.byteLength) && ext.byteLength > 0 &&
+          ext.byteLength <= buffers[0].byteLength - (ext.byteOffset ?? 0) &&
+          Number.isSafeInteger(ext.count) && ext.count > 0 &&
+          Number.isSafeInteger(ext.byteStride) && ext.byteStride > 0 && ext.byteStride <= 256 &&
+          ext.count * ext.byteStride === view.byteLength, 'Invalid compressed library geometry.');
+      }
+    }
     viewBytes = byteBudget(viewBytes, view.byteLength, "buffer view");
     const offset = view.byteOffset ?? 0;
     valid(index(view.buffer, buffers.length) && Number.isSafeInteger(offset) && offset >= 0 &&
@@ -119,6 +137,14 @@ function checkHierarchy(json) {
 }
 
 export function readLocalGlb(bytes) {
+  return inspectGlb(bytes, false);
+}
+
+export function readCompressedLibraryGlb(bytes) {
+  return inspectGlb(bytes, true);
+}
+
+function inspectGlb(bytes, meshopt) {
   const view = new DataView(bytes);
   valid(view.byteLength >= 20 && view.getUint32(0, true) === 0x46546c67 &&
     view.getUint32(4, true) === 2 && view.getUint32(8, true) === view.byteLength &&
@@ -143,7 +169,7 @@ export function readLocalGlb(bytes) {
   }
 
   record(json, "metadata");
-  checkResources(json, binaryLength ?? 0);
+  checkResources(json, binaryLength ?? 0, meshopt);
   checkHierarchy(json);
   return json;
 }

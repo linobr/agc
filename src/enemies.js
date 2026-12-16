@@ -1,5 +1,7 @@
 import { MathUtils, Ray, Vector3 } from 'three';
 import { routeGap, sceneryHitsObject } from './scenery-clearance.js';
+import { advanceDetour, detourTarget, startDetour } from './enemy-navigation.js';
+import { portalRoute } from './portal-guide.js';
 export { routeGap };
 
 export const ENEMY_SIZE = Object.freeze([0.7, 1.2, 0.7]);
@@ -20,7 +22,7 @@ export function enemyState(enemy) {
   return {
     position, target: position.clone(), direction: 1, remaining: 0,
     heading: enemy.behavior === 'patrol' && enemy.axis === 'x' ? Math.PI / 2 : 0,
-    time: 0,
+    time: 0, detour: null,
   };
 }
 
@@ -30,12 +32,15 @@ function onGround(center, walk) {
   const foot = center.clone();
   foot.y -= halfHeight;
   const hit = walk.support(foot, 0.25, 0.4);
-  if (!hit?.triangle.regionId) return false;
+  if (!hit?.triangle.regionId && !hit?.triangle.staticSurface) return false;
   foot.y = hit.height + halfWidth * (1 / hit.triangle.walkNormal.y - 1) + 0.005;
   const triangles = walk.nearby(foot), closest = new Vector3();
-  for (const height of [halfWidth, halfHeight, ENEMY_SIZE[1] - halfWidth]) {
+  // The bottom sphere clears the 32 mm lip of an AGC portal pad. Its
+  // horizontal radius and the headroom check stay unchanged.
+  for (const height of [halfWidth + .03, halfHeight, ENEMY_SIZE[1] - halfWidth]) {
     center.y = foot.y + height;
     for (const t of triangles) {
+      if (t.walkBounds?.distanceToPoint(center) >= halfWidth) continue;
       t.closestPointToPoint(center, closest);
       if (closest.distanceToSquared(center) < halfWidth ** 2) return false;
     }
@@ -44,10 +49,31 @@ function onGround(center, walk) {
   return true;
 }
 
+// Only a verified pair on the active bridge route links the two worlds.
+// Reach the pad on foot, then snap to the exit without interpolating
+// across the gap, which could otherwise catch a player through a wall.
+function chaseGoal(state, goal, walk) {
+  const route = walk?.portals?.length && portalRoute(walk);
+  if (!route) return goal;
+  const { position } = state;
+  const outside = route.isOutside(position);
+  if (outside === route.isOutside(goal)) return goal;
+  const from = outside ? route.outside : route.inside;
+  if (Math.hypot(position.x - from.x, position.z - from.z) > .01 ||
+      Math.abs(position.y - halfHeight - from.y) >= .12) return from;
+  const to = outside ? route.inside : route.outside;
+  const exit = to.clone().setY(to.y + halfHeight);
+  if (!onGround(exit, walk) || Math.abs(exit.y - halfHeight - to.y) >= .12) return null;
+  state.detour = null;
+  position.copy(exit);
+  state.target.copy(exit);
+  return null;
+}
+
 function planStep(enemy, state, player, walk) {
   const { position, target } = state;
   const stride = enemy.speed * interval;
-  let turn = false;
+  let turn = false, goal, chasing;
   target.copy(position);
   if (enemy.behavior === 'patrol') {
     const { axis, radius } = enemy;
@@ -59,9 +85,13 @@ function planStep(enemy, state, player, walk) {
     if (turn) state.remaining = distance / enemy.speed;
   } else {
     const [homeX, , homeZ] = enemy.position;
-    const chasing = Math.hypot(player.x - homeX, player.z - homeZ) <= enemy.radius;
-    const dx = (chasing ? player.x : homeX) - position.x;
-    const dz = (chasing ? player.z : homeZ) - position.z;
+    chasing = Math.hypot(player.x - homeX, player.z - homeZ) <= enemy.radius;
+    goal = chaseGoal(state, chasing ? player : new Vector3(...enemy.position), walk);
+    if (!goal) return;
+    const waypoint = detourTarget(state, goal, chasing, walk);
+    if (!waypoint) return;
+    const dx = waypoint.x - position.x;
+    const dz = waypoint.z - position.z;
     const distance = Math.hypot(dx, dz);
     if (distance < 1e-6) return;
     const scale = Math.min(1, stride / distance);
@@ -72,6 +102,7 @@ function planStep(enemy, state, player, walk) {
   if (walk && !onGround(target, walk)) {
     target.copy(position);
     turn = enemy.behavior === 'patrol';
+    if (!turn) state.detour = startDetour(position, goal, chasing, walk, enemy, onGround);
   }
   if (turn) state.direction *= -1;
 }
@@ -87,6 +118,7 @@ export function advanceEnemy(enemy, state, player, dt, walk) {
       planStep(enemy, state, player, walk);
     }
     const step = Math.min(dt, state.remaining);
+    if (state.detour?.search) advanceDetour(state.detour, step);
     state.position.lerp(state.target, step / state.remaining);
     state.remaining -= step;
     dt -= step;

@@ -1,6 +1,6 @@
 import {
   DoubleSide, Mesh, MeshBasicMaterial, MeshDepthMaterial, OrthographicCamera, RGBDepthPacking,
-  Scene, Vector3, WebGLRenderer, WebGLRenderTarget,
+  Color, Scene, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { cutoutGLB, selectSurface, surfaceGeometry } from './scan-cutout-mesh.js';
 import { localEditor } from './scan-views.js';
@@ -43,13 +43,15 @@ async function segment(canvas, weights, signal) {
   }
 }
 
-function renderSurface(root, point, axis, span) {
+export function renderSurface(root, point, axis, span, { renderer: shared, frame, source, width: resolution = 512 } = {}) {
   const camera = new OrthographicCamera(-span/2, span/2, span/2, -span/2, span * .1, span * 1.1);
   camera.position.copy(axis).multiplyScalar(span * .6);
   if (Math.abs(axis.y) > .9) camera.up.set(0, 0, -1);
   camera.lookAt(0, 0, 0);
   const scene = new Scene(), materials = new Map();
-  const renderer = new WebGLRenderer({ alpha: true });
+  const renderer = shared || new WebGLRenderer({ alpha: true });
+  const oldTarget = renderer.getRenderTarget(), oldColor = renderer.getClearColor(new Color()), oldAlpha = renderer.getClearAlpha();
+  const colorTarget = shared && new WebGLRenderTarget(resolution, resolution, { colorSpace: SRGBColorSpace });
   const target = new WebGLRenderTarget(resolution, resolution);
   function material(original) {
     if (!materials.has(original)) {
@@ -66,27 +68,41 @@ function renderSurface(root, point, axis, span) {
   }
   try {
     root.updateWorldMatrix(true, true);
+    // Gameplay copies always read the original source layers. A later crop
+    // or visual smoothing pass must not replace a saved item on reopen.
+    const records = source && new Map(source.map(r => [r.mesh,r]));
     const proxies = [];
     root.traverseVisible(o => {
       if (!o.isMesh) return;
       if (o.isInstancedMesh || o.isSkinnedMesh || o.morphTargetInfluences?.length)
         throw Error('Choose a static scan to extract an item.');
-      const pass = key => Array.isArray(o.material)
-        ? o.material.map(m => material(m)[key]) : material(o.material)[key];
-      const proxy = new Mesh(o.geometry, pass('color'));
+      const record = records?.get(o);
+      const layer = record?.material || o.material;
+      const pass = key => Array.isArray(layer)
+        ? layer.map(m => material(m)[key]) : material(layer)[key];
+      const proxy = new Mesh(record?.geometry || o.geometry, pass('color'));
       proxy.matrixAutoUpdate = false;
-      proxy.matrix.makeTranslation(-point.x, -point.y, -point.z).multiply(o.matrixWorld);
+      if (record) proxy.matrix.multiplyMatrices(frame, record.matrix);
+      else proxy.matrix.makeTranslation(-point.x, -point.y, -point.z).multiply(o.matrixWorld);
       scene.add(proxy);
       proxies.push({ proxy, depth: pass('depth') });
     });
     if (!proxies.length) throw Error('Choose a visible scan to extract an item.');
-    renderer.setSize(resolution, resolution, false);
+    if (shared) renderer.setRenderTarget(colorTarget);
+    else renderer.setSize(resolution, resolution, false);
     renderer.setClearColor(0xe8edea, 1);
     renderer.render(scene, camera);
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = resolution;
-    const context = canvas.getContext('2d');
-    context.drawImage(renderer.domElement, 0, 0);
+    let canvas, pixels;
+    if (shared) {
+      const raw = new Uint8Array(resolution * resolution * 4), stride = 4 * resolution;
+      renderer.readRenderTargetPixels(colorTarget, 0, 0, resolution, resolution, raw);
+      pixels = new Uint8Array(raw.length);
+      for (let y=0;y<resolution;y++) pixels.set(raw.subarray(y*stride,(y+1)*stride), (resolution-y-1)*stride);
+    } else {
+      canvas = document.createElement('canvas');
+      canvas.width = canvas.height = resolution;
+      canvas.getContext('2d').drawImage(renderer.domElement, 0, 0);
+    }
     for (const { proxy, depth } of proxies) proxy.material = depth;
     renderer.setRenderTarget(target);
     renderer.setClearColor(0xffffff, 1);
@@ -99,12 +115,17 @@ function renderSurface(root, point, axis, span) {
       const j = ((resolution - 1 - Math.floor(i / resolution)) * resolution + i % resolution) * 4;
       depth[i] = (bytes[j] + (bytes[j + 1] + bytes[j + 2] / 255) / 256) / 256;
     }
-    return { canvas, depth, rotation: camera.quaternion };
+    return { canvas, pixels, depth, rotation: camera.quaternion };
   } finally {
     for (const { color, depth } of materials.values()) { color.dispose(); depth.dispose(); }
+    renderer.setRenderTarget(oldTarget);
+    renderer.setClearColor(oldColor, oldAlpha);
+    colorTarget?.dispose();
     target.dispose();
-    renderer.dispose();
-    renderer.forceContextLoss();
+    if (!shared) {
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
   }
 }
 
@@ -138,7 +159,7 @@ export async function extractScanItem({ root, point, diameter, normal, unitsPerM
     if (!preview) throw Error('Could not render this item.');
     const geometry = surfaceGeometry(mask, depth, resolution, span / unitsPerMeter, rotation);
     try {
-      return { preview, triangles: geometry.index.count / 3, blob: cutoutGLB(geometry, preview) };
+      return { preview, mask, triangles: geometry.index.count / 3, blob: cutoutGLB(geometry, preview) };
     } finally {
       geometry.dispose();
     }

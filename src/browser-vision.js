@@ -1,4 +1,4 @@
-import { cacheName, complete } from './browser-vision-cache.js';
+import { cacheName, complete, cacheStatus, filesFor } from './browser-vision-cache.js';
 
 // Installation and inference have separate, short-lived workers. The
 // installer receives no images. Cancelling also releases WASM memory.
@@ -12,8 +12,23 @@ export function browserVisionSupported() {
   } catch { return false; }
 }
 
-export async function browserVisionReady() {
-  try { return browserVisionSupported() && await complete(); }
+export async function browserVisionStatus() {
+  if (browserVisionSupported()) {
+    try {
+      const status = await cacheStatus();
+      let availableBytes = null;
+      try {
+        const { quota, usage } = await navigator.storage.estimate();
+        if (Number.isFinite(quota) && Number.isFinite(usage)) availableBytes = Math.max(0, quota - usage);
+      } catch { /* Quota reporting is optional, including in private windows. */ }
+      return { supported:true, availableBytes, ...status };
+    } catch { /* If storage is blocked, keep the manual and local paths. */ }
+  }
+  return { supported:false, stored:false, availableBytes:null };
+}
+
+export async function browserVisionReady(purpose = 'named') {
+  try { return browserVisionSupported() && await complete(purpose); }
   catch { return false; }
 }
 
@@ -43,8 +58,9 @@ function run(message,signal,onProgress) {
   });
 }
 
-export async function installBrowserVision(signal,onProgress) {
-  return run({task:'install'},signal,onProgress);
+export async function installBrowserVision(signal,onProgress,purpose='named',maxBytes) {
+  filesFor(purpose); // Reject unknown requests before even starting a worker.
+  return run({task:'install',purpose,maxBytes},signal,onProgress);
 }
 
 export async function removeBrowserVision() {

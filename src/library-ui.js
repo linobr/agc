@@ -10,11 +10,12 @@ const $ = id => document.getElementById(id);
 const packs = new Map(), labels = new Map();
 const titleCase = slug => slug.split('-').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
 for (const entry of ALL_MODELS) {
-  const folder = entry.online ? 'kenney' : entry.file.split('/')[0];
+  const folder = entry.online ? entry.provider || 'kenney' : entry.file.split('/')[0];
   const kenney = folder === 'kenney';
-  const key = kenney ? entry.page.split('/').at(-1) : folder;
-  const provider = kenney ? 'Kenney' : 'Grab3D';
-  const name = kenney ? titleCase(key) : folder === 'library' ? 'Original' : titleCase(folder);
+  const key = kenney ? entry.page.split('/').at(-1)
+    : folder === 'tevy' ? 'tevy-' + (entry.category || 'essentials') : folder;
+  const provider = kenney ? 'Kenney' : folder === 'tevy' ? 'tevy' : 'Grab3D';
+  const name = kenney ? titleCase(key) : entry.category ? titleCase(entry.category) : folder === 'tevy' ? 'Essentials' : folder === 'library' ? 'Original' : titleCase(folder);
   if (!packs.has(key)) packs.set(key, { provider, name, online: !!entry.online, models: [] });
   packs.get(key).models.push(entry);
 }
@@ -55,12 +56,50 @@ function collectionOptions(select, includeOnline) {
   return collections;
 }
 
+// Thumbnails are optional. Only the current page can request images and
+// changing a filter cancels the remaining transfers. Do not send the query.
+async function fetchPicture(entry, image, signal) {
+  const url = new URL('preview.webp', entry.source);
+  const response = await fetch(url, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+  });
+  if (!response.ok || !response.body || response.headers.get('content-type')?.split(';')[0] !== 'image/webp')
+    throw Error('Preview unavailable');
+  const parts = [], reader = response.body.getReader();
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > 512 * 1024) throw Error('Preview too large');
+      parts.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  signal.throwIfAborted();
+  const local = URL.createObjectURL(new Blob(parts, { type: 'image/webp' }));
+  try {
+    image.loading = 'eager';
+    image.src = local;
+    await image.decode();
+  } catch (error) {
+    image.src = import.meta.env.BASE_URL + entry.thumb;
+    throw error;
+  } finally {
+    URL.revokeObjectURL(local);
+  }
+}
+
 function modelButton(entry) {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.model = entry.id;
   const pack = labels.get(entry) + (entry.online ? ' · Online download' : '');
   button.title = entry.name + ' · ' + pack + ' · CC0';
+  if (entry.online) button.title += ' · ' + Math.ceil(entry.bytes / 1024) + ' KiB';
   button.setAttribute('aria-label', entry.name + ', ' + pack);
   const image = new Image();
   image.alt = '';
@@ -73,7 +112,7 @@ function modelButton(entry) {
   button.append(image, name);
   if (entry.online) {
     const badge = document.createElement('small');
-    badge.textContent = '↓ Online';
+    badge.textContent = entry.provider === 'tevy' ? '↓ ' + Math.ceil(entry.bytes / 1024) + ' KiB' : '↓ Online';
     button.append(badge);
   }
   return button;
@@ -152,7 +191,7 @@ export function initLibrary({ open, insert, field }) {
       over ? 'Shorten your draft first.' :
       tooMany ? 'This would exceed eight models. Select fewer or replace the draft.' :
       full ? '8 selected · Deselect one to add another.' :
-      needsDownload ? 'Preview asks before downloading from GitHub.' : '';
+      needsDownload ? 'Preview asks before downloading from GitHub or tevy.dev.' : '';
     note.hidden = !note.textContent;
     $('libraryCredit').hidden = !note.hidden;
     showPicks();
@@ -163,10 +202,41 @@ export function initLibrary({ open, insert, field }) {
       card.disabled = full && !active;
     }
   }
+  const pictures = $('libraryPictures');
+  let pictureRequest;
+  function offerPictures(entries) {
+    pictureRequest?.abort();
+    const online = entries.filter(e => e.provider === 'tevy');
+    pictures.hidden = !online.length;
+    $('libraryOnlineHint').hidden = !!online.length;
+    pictures.disabled = false;
+    pictures.textContent = 'Load tevy.dev previews';
+    pictures.onclick = async () => {
+      pictures.disabled = true;
+      pictures.textContent = 'Loading previews…';
+      pictureRequest = new AbortController();
+      const { signal } = pictureRequest;
+      let failed = 0;
+      const queue = [...online];
+      async function load() {
+        while (!signal.aborted && queue.length) {
+          const entry = queue.shift();
+          const image = cards.querySelector('[data-model="' + entry.id + '"] img');
+          try { await fetchPicture(entry, image, signal); }
+          catch { failed++; }
+        }
+      }
+      await Promise.all([load(), load(), load()]);
+      if (signal.aborted) return;
+      pictures.disabled = !failed;
+      pictures.textContent = failed ? 'Retry tevy.dev previews' : 'Previews loaded';
+    };
+  }
   function render() {
     const source = collections.get(filter.value);
     const results = searchLibrary(search.value, source, source.length);
     const entries = results.slice(offset, offset + pageSize);
+    offerPictures(entries);
     $('libraryBack').disabled = offset === 0;
     $('libraryNext').disabled = offset + pageSize >= results.length;
     $('libraryCount').textContent = (results.length ? (offset + 1) + '–' + (offset + entries.length) + ' of ' : '') +
@@ -200,6 +270,7 @@ export function initLibrary({ open, insert, field }) {
   };
   $('closeLibrary').onclick = () => dialog.close();
   dialog.onclose = () => {
+    pictureRequest?.abort();
     if (document.activeElement === document.body) opener?.focus({ preventScroll: true });
   };
   search.oninput = filter.onchange = () => { offset = 0; render(); };
@@ -245,8 +316,9 @@ export function initLibrary({ open, insert, field }) {
     suggest(text) {
       if (text === previous) return;
       previous = text;
-      const name = normalizeRequest(text).match(/^(?:(?:add|build|place|put|make|baue?|platziere?|füge?) )?(?:(?:one|an?|ein(?:en|e)?) )?([\p{L}]{3,})(?: ein| hinzu)?$/u)?.[1];
-      const choices = name && !ASSETS.some(o => o.aliases.includes(name)) ? searchLibrary(name, LIBRARY, 3) : [];
+      const name = normalizeRequest(text).match(/^(?:(?:add|build|place|put|make|baue?|platziere?|füge?) )?(?:(?:one|an?|ein(?:en|e)?) )?([\p{L}]{3,}(?:[ -][\p{L}]{2,}){0,3}?)(?: ein| hinzu)?$/u)?.[1];
+      const simple = name && !/\b(and|und|with|mit|or|oder|then|near|on|beside|next|by|at|to|auf|neben)\b/.test(name);
+      const choices = simple && !ASSETS.some(o => o.aliases.includes(name)) ? searchLibrary(name, LIBRARY, 3) : [];
       suggestions.hidden = !choices.length;
       suggestions.replaceChildren(...choices.map(entry => {
         const button = modelButton(entry);

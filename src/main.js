@@ -34,6 +34,7 @@ import { initDrafts } from './drafts.js';
 import { createSceneryLayer, sceneryName } from './scenery-layer.js';
 import { prepareBuild, buildPreview } from './build-layer.js';
 import { textureEditor } from './scan-texture.js';
+import { makeScanCopy, prepareCopy } from './scan-copy.js';
 import { initScanItems } from './scan-items.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { detectLandmarks } from './landmarks.js';
@@ -42,6 +43,7 @@ import { islandPreview } from './island-preview.js';
 import { GAME_LIMITS, GameSession } from "./gameplay.js";
 import { GameplayEditor } from "./gameplay-editor.js";
 import { inspectGameReadiness } from "./game-readiness.js";
+import { setLibraryRenderer } from './library-codecs.js';
 import { prepareAssets, onlineDownloadsNeeded, assetBytes, releaseUnusedAssets, requirePreparedAssets } from './asset-loader.js';
 import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableGame, readPlayableData } from "./playable-export.js";
 import { DEFAULT_WALK, MAX_PROJECT_BYTES, fileName, checkImportPose, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
@@ -64,6 +66,7 @@ const renderer = new THREE.WebGLRenderer({
   alpha: true,
   powerPreference: "high-performance",
 });
+setLibraryRenderer(renderer);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -181,6 +184,7 @@ const preview = offlineGame ? null : islandPreview(renderer, $('islandPreview'),
 });
 const sceneryLayer = createSceneryLayer(scene, cleanNode);
 const gameplayEditor = new GameplayEditor(scene, {
+  copy: o => makeScanCopy(renderer, objects.find(e => e.kind === 'model'), o),
   busy: () => !!walkPlayer || testMode || !$("loadingOverlay").hidden,
   select: () => select(null, true),
   walk: () => walkData,
@@ -207,6 +211,7 @@ if (!offlineGame) initMobileEditor(showPanel);
 const constructionPreview = buildPreview(scene, camera, orbit, cleanNode);
 const syncTexture = offlineGame ? null : textureEditor(() => objects.find(e => e.kind==='model'),download);
 const scanner = offlineGame ? null : initScanItems({
+  renderer,
   entry: () => objects.find(entry => entry.kind === 'model' && entry.scan), camera,
   scanUnits: model => model.autoScale === model.root.scale.x ? model.autoScale : 1,
   getSpawn: () => walkData?.spawn, isRoom: model => scanScale(model.scan.analysis.bounds.dimensions).room,
@@ -573,7 +578,7 @@ function finishLoading() {
   document.querySelector('.inspector').inert = false;
   prompts?.refresh();
 }
-async function prepareImportedScan(root, cleanup) {
+async function withScanAnalysis(task) {
   const analysis = new AbortController();
   activeScanAnalysis = analysis;
   const cancel = $("cancelScanAnalysis");
@@ -581,9 +586,9 @@ async function prepareImportedScan(root, cleanup) {
   cancel.disabled = false;
   $("loadProgress").textContent = "Preparing scan analysis…";
   try {
-    return await prepareScan(root, cleanup, message => {
+    return await task(analysis.signal, message => {
       if (activeScanAnalysis === analysis && !analysis.signal.aborted) $("loadProgress").textContent = message;
-    }, { signal: analysis.signal });
+    });
   } finally {
     if (activeScanAnalysis === analysis) {
       activeScanAnalysis = null;
@@ -591,6 +596,28 @@ async function prepareImportedScan(root, cleanup) {
     }
   }
 }
+function prepareImportedScan(root, cleanup) {
+  return withScanAnalysis((signal, progress) => prepareScan(root, cleanup, progress, { signal }));
+}
+
+async function restoreScanCopies(model, copies, token) {
+  await withScanAnalysis(async (signal, progress) => {
+    // Give the browser time to paint progress and process a cancel tap before
+    // each GPU readback, and one more turn before replacing the old scene.
+    const pause = async () => {
+      await new Promise(resolve => setTimeout(resolve, 16));
+      signal.throwIfAborted();
+      if (token !== loadToken) throw new DOMException("Opening cancelled", "AbortError");
+    };
+    for (const [i, object] of copies.entries()) {
+      progress(`Restoring scan item ${i + 1} of ${copies.length}…`);
+      await pause();
+      prepareCopy(renderer, model, object.scanCopy);
+    }
+    await pause();
+  });
+}
+
 function cancelScanAnalysis() {
   if (!activeScanAnalysis || activeScanAnalysis.signal.aborted) return;
   $("cancelScanAnalysis").disabled = true;
@@ -618,6 +645,7 @@ function chooseReplacement() {
   if (choosingReplacement) return 'cancel';
   choosingReplacement = true;
   const dialog = $('replaceDialog');
+  $('replaceCopyHint').hidden = !gameplayEditor.definitions.some(o => o.scanCopy);
   clearWalkInput();
   return new Promise(resolve => {
     $('saveBeforeScan').textContent = 'Save current project';
@@ -699,6 +727,8 @@ async function importFile(file) {
       starter = null;
       mapFit = null;
       prompts?.reset(!replacing);
+      if (replacing && gameplayEditor.definitions.some(o => o.scanCopy))
+        gameplayEditor.load(gameplayEditor.definitions.map(({scanCopy, ...object}) => object));
       for (const old of [...objects].filter(o => o.kind === 'model')) removeEntry(old);
     }
     const entry = addEntry(root, source.fileName.replace(/\.glb$/i, ""), 'model', position);
@@ -1040,12 +1070,17 @@ async function applyProject(project, {
       boundsFor(root);
       localBoundsFor(root);
     }
+    // Reconstruct scan copies before discarding the old scene. The new scan
+    // is available here and has already passed the project checksum check.
+    const copies = project.gameplay.filter(o => o.scanCopy);
+    if (copies.length && token === loadToken)
+      await restoreScanCopies(prepared.find(e => e.root === modelRoot), copies, token);
     // Complete library checks before replacing or discarding any current work.
     if (project.scenery?.some(item => item.kind === 'asset')) {
       const count = offlineAssets === undefined ? onlineDownloadsNeeded(project.scenery) : 0;
       if (count) {
         approved = token === loadToken && window.confirm(
-          `Download ${count} online model${count === 1 ? '' : 's'} to open this project? GitHub receives the model file requests. Your scan and project stay here.`
+          `Download ${count} online model${count === 1 ? '' : 's'} to open this project? GitHub or tevy.dev receives the model file requests. Your scan and project stay here.`
         );
       }
       if (approved && token === loadToken) {
@@ -1089,7 +1124,6 @@ async function applyProject(project, {
   sceneryLayer.load(project.scenery || []);
   releaseUnusedAssets(sceneryLayer.items);
   setTimeLimit(project.timeLimit);
-  gameplayEditor.load(project.gameplay);
   collidersVisible = !offlineGame && project.editor.collidersVisible;
   $("colliderToggle").classList.toggle("on", collidersVisible);
   for (const { data, root, scan } of prepared) {
@@ -1112,6 +1146,7 @@ async function applyProject(project, {
     restorePose(root, data.transform);
     refreshCollider(entry);
   }
+  gameplayEditor.load(project.gameplay);
   applyPresentation(project.presentation);
   scanEditor.cropping=false; scanEditor.update();
   setTool(project.editor.tool);

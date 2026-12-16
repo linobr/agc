@@ -1,4 +1,4 @@
-import { scanCommand, scanAction, scanObjectName, scanCollectibles } from './scan-actions.js';
+import { scanSpinRequest, previewScanSpin, scanCommand, scanAction, scanObjectName, scanCollectibles } from './scan-actions.js';
 import { visionReady } from './scan-views.js';
 import { customName, resolveScenery } from './scenery-reference.js';
 import { propCommand, previewPropAction, syncPropActions } from './prop-actions.js';
@@ -14,7 +14,7 @@ import { objectFollowup, changeObject, withLaunch, conversationPreview } from '.
 import { islandRequest } from './island-request.js';
 import { LARGE_ISLAND_SIZE } from './walk-build.js';
 import { matchBuild } from './build-combination.js';
-import { combinedChatPlan } from './chat-combination.js';
+import { combinedChatPlan, combinedScanPlan } from './chat-combination.js';
 import { initPromptChat } from './prompt-chat.js';
 import { initOpenAiSettings } from './openai-settings.js';
 import { matchesBuildIntent, parseBuildRequest, requiresWalkBuild, unambiguousBuild } from './build-intent.mjs';
@@ -194,13 +194,23 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     refresh();
     $('sceneCanvas').scrollIntoView({ block: 'center' });
   };
-  function scanTool(command={}, fromChat=false) {
+  function addScanExtras(change, plan, state) {
+    if (!plan) return change;
+    const scene = { ...state, ...change };
+    // The proposed jump challenge can move the start. Reserve the whole
+    // route before placing decorations, without editing the live walk data.
+    if (change.spawnChange?.spawn)
+      scene.walk = { ...state.walk, spawn:state.walk.spawn.clone().fromArray(change.spawnChange.spawn) };
+    const extra = localCombination(plan, scene);
+    return { ...change, ...extra, summary:change.summary+' '+extra.summary };
+  }
+  function scanTool(command={}, fromChat=false, extras) {
     if (busy() || openingProject() || pending || !scanner.hasScan() || (proposal && !needsSpot())) return;
     if (command.enhance) return enhance();
     const source=snapshot(), previous=proposal;
     scanner.open({
       query: previous?.launch.name ? scanObjectName(previous.launch.name) : command.query || '',
-      all: command.all,
+      all: command.all, copy: command.copy,
       action: previous ? 'launchpad' : command.action,
       lockAction: !!previous, auto: fromChat || !!previous,
       onPreview(pick,action) {
@@ -214,8 +224,9 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
         } else {
           const change=Array.isArray(pick) ? scanCollectibles(state,pick) : scanAction(state,pick,action);
           clearChoices();
-          proposal={...source,...change,viaScan:!fromChat};
-          message(change.summary);
+          const next=addScanExtras(change,extras,state);
+          proposal={...source,...next,viaScan:!fromChat};
+          message(next.summary);
         }
         refresh();
         requestAnimationFrame(()=>apply.parentElement.scrollIntoView({block:'nearest'}));
@@ -535,7 +546,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     const { commands = [], decoration, models } = combined || {};
     let matches = models;
     if (!fromModel && models?.missing.length && mode === 'talk' && libraryFirst.checked && searchOnline.checked) {
-      message('Checking the Kenney catalog on GitHub…');
+      message('Checking the online model libraries…');
       matches = await resolveOnline({ ...models, lookupText: decoration }, signal);
       if (pending !== request) return;
       if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
@@ -558,7 +569,17 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
   // Reuse the existing game tools in the default chat, including their
   // own validation, map picking and local preview. Never discard a clause
   // to fit an unrecognised request into a preset.
+  function copyEdit(text) {
+    if (mode === 'mission' || !text || !read().definitions.some(o=>o.scanCopy)) return;
+    return scanSpinRequest(text);
+  }
   function useGameTools(text) {
+    const spin = copyEdit(text);
+    if (spin) return { spin };
+    if (mode !== 'mission' && text && scanner.hasScan()) {
+      const combined = combinedScanPlan(text);
+      if (combined?.scan || combined?.spin && read().definitions.some(o=>o.scanCopy)) return combined;
+    }
     if (mode !== 'talk' || !text || isQuestion(text) || containsKey(text) ||
         $('includeContext').checked || (!libraryFirst.checked && openAi.active && !openAi.limited)) return false;
     try {
@@ -635,12 +656,14 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     const localTool = !build && !pinned && !preview.hidden && useGameTools(text);
     let cloud = false, custom = false, localLaunch = false, target = mode;
     let unknown = false;
+    let suggestMissing = false;
     let searching = false, missingModels = !!build?.combined?.models.missing.length;
     if (ready && !build && !localTool && !role && !createRole && !followup && !preview.hidden) {
       try {
         const result = findModels(text);
         searching = !!result;
         missingModels = !!result?.lookupText;
+        suggestMissing = missingModels && !result.groups.length && result.missing.length === 1 && !result.hints?.length;
       }
       catch { searching = mode === 'talk' && libraryFirst.checked; }
     }
@@ -675,7 +698,9 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     }
     updateLabel(preview.hidden ? targetMode() : target);
     const review = !!(proposal || pending);
-    library.suggest(!review && ready && !designing && !talking && (custom || unknown || searching) ? text : '');
+    const offerModels = !review && ready && !designing && !pinned &&
+      (talking ? suggestMissing : custom || unknown || searching);
+    library.suggest(offerModels ? text : '');
     $('promptPanel').classList.toggle('editing-object', mode === 'scenery' && !text && !!read().scenery.length && !review);
     $('promptPanel').classList.toggle('reviewing', review);
     $('connectForObjects').hidden = !custom || cloud || review;
@@ -686,18 +711,18 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       (!!text && !missingModels && !searchOnline.checked);
     const online = missingModels && searchOnline.checked;
     const downloads = pinned && onlineDownloadsNeeded(pinned.groups);
-    $('libraryOption').title = 'Search ' + LIBRARY.length + ' local models from Grab3D and Kenney. Uncheck for custom designs.';
+    $('libraryOption').title = 'Search ' + LIBRARY.length + ' local models from Grab3D, Kenney and tevy. Uncheck for custom designs.';
     const islandMode = build?.island?.mode;
     if (islandMode === 'choice') help.textContent = 'Choose a walkable world or a decorative model. Both previews are free.';
     else if (islandMode === 'decoration') help.textContent = 'Free local preview · Add a decorative model from the 3D library.';
-    else if (build?.intent && online) help.textContent = 'Check missing models on GitHub and test the route locally. Your scan stays here.';
+    else if (build?.intent && online) help.textContent = 'Check missing models on GitHub and tevy.dev and test the route locally. Your scan stays here.';
     else if (build?.intent) help.textContent = 'Local preview · Checks the path in both directions before you apply. No API credits.';
     else if (build) help.textContent = cloud ? 'Preview with OpenAI can use API credits. AGC tests the route locally.' :
       'Describe a destination and how to reach it. You can include objects on the new landing.';
     else if (localTool) help.textContent = 'Free local edit · Preview the change before applying it.';
-    else if (downloads) help.textContent = 'Online selection · Confirm the GitHub download when you preview. No API credits.';
+    else if (downloads) help.textContent = 'Online selection · Confirm the model download when you preview. No API credits.';
     else if (mode === 'talk' && searching) help.textContent = online ?
-      'Free search · Check Kenney on GitHub for missing models.' : 'Grab3D + Kenney · Free local search.';
+      'Free search · Check Kenney and tevy for missing models.' : 'Grab3D + Kenney + tevy · Free local search.';
     else updateHelp();
     $('contextOption').hidden = mode !== 'talk' || !chat.hasPrevious || review;
     $('connectForObjects').textContent = talking ? (openAi.limited ? 'Reconnect OpenAI to chat' : 'Set up OpenAI to chat') : openAi.limited ? 'Reconnect for a custom object' : 'Set up OpenAI for a custom object';
@@ -732,7 +757,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     redo.hidden = !future.length || !!pending || !!proposal;
     undo.title = 'Undo prompt (' + past.length + ')';
     redo.title = 'Redo prompt (' + future.length + ')';
-    const command = !preview.hidden && scanCommand(text);
+    const command = !preview.hidden && (localTool?.scan || scanCommand(text));
     if (command) {
       preview.disabled = blocked || !scanner.hasScan() || $('promptPanel').hidden;
       preview.textContent = command.enhance ? 'Enhance scan' : 'Scan items';
@@ -838,11 +863,14 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
     return true;
   }
-  async function stageCombination(plan, request) {
+  function localCombination(plan, state) {
     const objects = { library: true, plan, expected: plan.groups.map(g => ({ scale: g.scale === 1 ? null : g.scale })) };
-    const changes = conversationPreview(plan, read(), controls.selectionId, {
+    return conversationPreview(plan, state, controls.selectionId, {
       lightingPreview, checkCapacity, describeScenery, objects,
     });
+  }
+  async function stageCombination(plan, request) {
+    const changes = localCombination(plan, read());
     if (changes.additions?.some(o => o.kind === 'asset') && !await loadModels(changes.additions, request)) return;
     proposal = { ...snapshot(), ...changes };
     if (proposal.launch) describeLaunch();
@@ -874,6 +902,20 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       const decorate = island?.mode === 'decoration' || (island?.mode === 'choice' && chosenId === 'decoration');
       if (build?.intent && !decorate) return await stageBuild(build.intent, request, build.combined);
       const localTool = !build && !pinned && useGameTools(text);
+      if (localTool?.extras?.groups.length && !await loadModels(localTool.extras.groups,request)) return;
+      if (localTool?.scan) {
+        pending = null;
+        refresh();
+        message();
+        return scanTool(localTool.scan,true,localTool.extras);
+      }
+      if (localTool?.spin) {
+        const state = read();
+        const change = previewScanSpin(localTool.spin, state, chosenId);
+        proposal = { ...snapshot(), ...addScanExtras(change,localTool.extras,state) };
+        message(proposal.summary);
+        return;
+      }
       if (localTool?.commands) return await stageCombination(localTool, request);
       if (build?.fallback && !allowCloud) return await stageBuild(build.fallback, request, build.combined);
       if (build && !allowCloud && !decorate)
@@ -903,11 +945,11 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       if (models) {
         const state = read();
         const online = models.lookupText && searchOnline.checked;
-        message(online ? 'Checking the Kenney catalog on GitHub…' : 'Checking the 3D libraries…');
+        message(online ? 'Checking the online model libraries…' : 'Checking the 3D libraries…');
         const signal = request.controller.signal;
         let matches = online ? await resolveOnline(models, signal) : models;
         if (models.pinned && onlineDownloadsNeeded(models.groups)) {
-          const ok = window.confirm('Download the selected online models from GitHub for this preview? Only model file requests leave AGC. Your text and scan stay here.');
+          const ok = window.confirm('Download the selected online models from GitHub or tevy.dev for this preview? Only model file requests leave AGC. Your text and scan stay here.');
           if (!ok) {
             message('Download cancelled. Your scene is unchanged.');
             return;

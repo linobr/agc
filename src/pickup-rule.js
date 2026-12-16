@@ -2,7 +2,9 @@ import { GAME_LIMITS, validateGameplay } from './gameplay.js';
 import { matchesEnemyNumber, ordinal } from './prompt-intent.js';
 import { normalizeRequest } from './prompt-language.js';
 
+const pickupShape = o => o.scanCopy ? 'scan item' : o.shape ?? 'gem';
 const shapes = new Map([
+  ['scan item', 'scan item'], ['scanned item', 'scan item'], ['scan copy', 'scan item'], ['scanobjekt', 'scan item'],
   ['star', 'star'], ['stern', 'star'], ['sterns', 'star'], ['coin', 'coin'], ['münze', 'coin'],
   ['chest', 'chest'], ['treasure chest', 'chest'], ['schatztruhe', 'chest'],
   ['gem', 'gem'], ['gold gem', 'gem'], ['crystal', 'gem'], ['diamond', 'gem'], ['kristall', 'gem'], ['kristalls', 'gem'],
@@ -31,13 +33,13 @@ function resolve(reference, names, objects, kind) {
       o.name.trim().toLowerCase().replace(/\s+/g, ' ').replace(/ #(?=\d)/, ' ') === literal);
     if (named.length > 1) throw new Error('Several matches. Give each object a unique name in Gameplay.');
     if (named.length === 1) {
-      if (!label || (named[0].shape ?? 'gem') === label) return named[0];
+      if (!label || pickupShape(named[0]) === label) return named[0];
       throw new Error('Several matches. Put the exact name in quotes or say “the first ' + label + '” to choose by shape.');
     }
     if (!label) throw new Error(help);
   }
   const matches = number ? objects.filter(o => matchesEnemyNumber(o, number)) : objects.filter(o => o.type === kind &&
-    (label === 'any' || label === (kind === 'enemy' ? o.behavior : o.shape ?? 'gem')));
+    (label === 'any' || label === (kind === 'enemy' ? o.behavior : pickupShape(o))));
   if (!index && matches.length > 1) {
     if (number) throw new Error('Several matches. Give each enemy a unique number in Gameplay.');
     const noun = label === 'any' ? 'enemy' : label === 'chase' ? 'chaser' : label;

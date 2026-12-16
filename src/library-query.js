@@ -1,3 +1,6 @@
+import MiniSearch from 'minisearch';
+import { LIBRARY } from './asset-catalog.mjs';
+import { ONLINE } from './online-catalog.mjs';
 import { normalizeRequest } from './prompt-language.js';
 import { containsKey } from './prompt-plan.mjs';
 import { foldScenery as fold, presetNames } from './scenery-reference.js';
@@ -58,7 +61,14 @@ function indexLibrary(entries) {
       }
     }
   }
-  const index = { lookup, models };
+  // Match exact catalog titles before interpreting "and", "with" or a comma
+  // as a list boundary. Do not extend this exception to aliases or tags.
+  const compounds = [...lookup].filter(([name, model]) => model.rank <= 1 &&
+    /^[a-z0-9 ,]+$/.test(name) && / (?:and|und|with|mit|plus) |,/.test(name))
+    .map(([name]) => name).sort((a,b) => b.length - a.length);
+  const joinedTitle = compounds.length ? new RegExp('\\b(?:' +
+    compounds.map(name => name.replaceAll(' ', '[ -]')).join('|') + ')\\b', 'g') : null;
+  const index = { lookup, models, joinedTitle };
   if (Object.isFrozen(entries)) indexes.set(entries, index);
   return index;
 }
@@ -76,42 +86,56 @@ function lookupModel(noun, lookup, translate = true) {
   return { ...result, plural: translation.count > 1 };
 }
 
-// Suggest a close spelling only in the manual picker. A single insertion,
-// deletion, replacement or letter swap never authorizes automatic placement.
-function closeSpelling(a, b) {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  if (a.length < b.length) [a, b] = [b, a];
-  let i = 0;
-  while (i < b.length && a[i] === b[i]) i++;
-  if (a.length !== b.length) return a.slice(i + 1) === b.slice(i);
-  return a.slice(i + 1) === b.slice(i + 1) ||
-    (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+// Only suggestions use fuzzy matching. Keep this index lazy so loading a game
+// or sending an exact command never pays for approximate search.
+function suggestions(index, term, limit) {
+  if (term.length < 5 || term.length > 100 || !/^[a-z0-9 ]+$/.test(term)) return [];
+  // MiniSearch counts a transposition as two edits. Keep adjacent swaps
+  // without allowing two unrelated substitutions or broadening commands.
+  const swapped = new Set();
+  for (let i = 1; i < term.length; i++) {
+    if (term[i - 1] === term[i]) continue;
+    const label = term.slice(0, i - 1) + term[i] + term[i - 1] + term.slice(i + 1);
+    const match = index.lookup.get(label);
+    if (match && match.rank < 3) swapped.add(match.entry);
+  }
+  if (swapped.size) return [...swapped].slice(0, limit);
+  if (!index.suggest) {
+    index.suggest = new MiniSearch({ fields: ['name', 'aliases', 'tags'] });
+    index.suggest.addAll(index.models.map(({ labels, tags }, id) => ({
+      id, name: labels[0], aliases: labels.slice(1).join(' '), tags,
+    })));
+  }
+  return index.suggest.search(term, {
+    combineWith: 'AND', boost: { name: 5, aliases: 2 },
+    fuzzy: word => word.length >= 5 ? 1 : 0,
+  }).slice(0, limit).map(hit => index.models[hit.id].entry);
 }
 
-// Full matches outrank related names, then tags. Break ties in catalog order.
+// Search full model titles first. Treat a leading size as a modifier only
+// when it isn't part of a title. A word inside "lighthouse" isn't "house".
 export function searchLibrary(query, entries, limit = 30) {
   if (typeof query !== 'string' || !Array.isArray(entries) || limit <= 0) return [];
-  const term = normalize(query);
-  const { lookup, models } = indexLibrary(entries);
+  const index = indexLibrary(entries);
+  const { lookup, models } = index;
+  let term = normalize(query);
   if (!term) return models.slice(0, limit).map(model => model.entry);
-  const best = lookupModel(term, lookup)?.entry;
   const words = term.split(' ');
-  const partial = (text, word) => word.length >= 4 ? text.includes(word) :
-    text.startsWith(word) || text.includes(' ' + word);
+  if (words.length > 1 && sizes.has(words[0]) && !lookup.has(term)) {
+    words.shift();
+    term = words.join(' ');
+  }
+  const best = lookupModel(term, lookup)?.entry;
+  const prefix = (text, word) => text.startsWith(word) || text.includes(' ' + word);
   const results = [];
   for (const { entry, labels, tags } of models) {
     const score = entry === best ? 0 : labels.includes(term) ? 1
       : labels.some(label => (' ' + label + ' ').includes(' ' + term + ' ')) ? 2
-      : labels.some(label => partial(label, term)) ? 3
-      : words.every(word => partial(tags, word) || labels.some(label => partial(label, word))) ? 4 : null;
+      : labels.some(label => prefix(label, term)) ? 3
+      : words.every(word => prefix(tags, word) || labels.some(label => prefix(label, word))) ? 4 : null;
     if (score !== null) results.push({ entry, score });
   }
-  if (!results.length && term.length >= 5 && /^[a-z ]+$/.test(term)) {
-    for (const { entry, labels } of models) {
-      if (labels.some(label => closeSpelling(term, label))) results.push({ entry, score: 5 });
-      if (results.length >= limit) break;
-    }
-  }
+  if (!results.length) return suggestions(index, term, limit);
   return results.sort((a, b) => a.score - b.score).slice(0, limit).map(result => result.entry);
 }
 
@@ -220,12 +244,21 @@ export function queryLibrary(text, entries, { bare = false, fallback, vocabulary
   // English words can have an unrelated translation, e.g. German "Bank".
   const translate = !/^(?:add|put|place|insert|create|build|make|design|generate|plant|give|spawn|include|a|an)[ :]/.test(request);
   const original = new Map((request.match(/\p{L}+/gu) ?? []).map(word => [fold(word), word]));
-  const { lookup } = indexLibrary(entries);
-  const titles = Array.isArray(vocabulary) ? indexLibrary(vocabulary).lookup : null;
+  const { lookup, joinedTitle } = indexLibrary(entries);
+  const known = Array.isArray(vocabulary) ? indexLibrary(vocabulary) : null;
+  // Even in local-only mode, an unavailable "Plaza Table and Chairs" is
+  // one missing model, never a request for separate chairs. No downloads.
+  const catalog = known ?? (entries === LIBRARY ? indexLibrary(ONLINE) : null);
+  const titles = known?.lookup;
+  const protectedNames = [];
+  let list = normalized;
+  for (const pattern of [joinedTitle, catalog?.joinedTitle]) {
+    if (pattern) list = list.replace(pattern, title => '@' + (protectedNames.push(title) - 1) + '@');
+  }
   const groups = [], missing = [];
   let fallbackLookup;
   let total = 0, lastPlacement, shareLocation = !/[.;]/.test(request);
-  const items = normalized.split(/\s*,\s*(?:(?:and|und|plus) )?|\s*[+&]\s*| (?:and|und|plus) /)
+  const items = list.split(/\s*,\s*(?:(?:and|und|plus) )?|\s*[+&]\s*| (?:and|und|plus) /)
     .flatMap(item => {
       const raw = item.replace(/^(?:also|auch|dazu) /, '');
       if (lookup.get(normalize(raw))?.rank === 0) return raw;
@@ -235,12 +268,15 @@ export function queryLibrary(text, entries, { bare = false, fallback, vocabulary
     });
   for (const item of items) {
     const pieces = item.split(/ (?:with|mit) /);
-    for (const [index, piece] of pieces.entries()) {
-      let parsed = parseItem(piece, lookup, translate, titles);
+    for (const [index, part] of pieces.entries()) {
+      // @ is rejected in user input above, so only our own tokens can resolve.
+      const piece = part.replace(/@(\d+)@/g, (_, n) => protectedNames[n]);
+      const vocabularyForPiece = piece === part ? titles : catalog?.lookup;
+      let parsed = parseItem(piece, lookup, translate, vocabularyForPiece);
       if (!parsed) return null;
       if (!parsed.group && Array.isArray(fallback) && fallback.length) {
         fallbackLookup ??= indexLibrary(fallback).lookup;
-        const alternative = parseItem(piece, fallbackLookup, translate, titles);
+        const alternative = parseItem(piece, fallbackLookup, translate, vocabularyForPiece);
         if (alternative?.group) parsed = alternative;
       }
       const { group, count, label, amount } = parsed;

@@ -29,8 +29,8 @@
 #itemPerspective { margin-bottom:8px; }
 #itemPicture { position:relative; width:100%; aspect-ratio:1; background:#e9efec; border-radius:12px; overflow:hidden; }
 #itemImage { width:100%; height:100%; display:block; touch-action:manipulation; }
-#itemBox { position:absolute; pointer-events:none; border:2px solid #ffe680; box-shadow:0 0 0 1px #152e26, 0 0 0 900px #112a2426; }
-#itemBox::after { content:''; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); border-radius:100%; width:7px; height:7px; background:#ffe680; box-shadow:0 0 0 1px #182727; }
+:is(#itemBox,#itemZoomRing) { border-radius:50%; position:absolute; pointer-events:none; border:2px solid #ffe680; box-shadow:0 0 0 1px #152e26, 0 0 0 900px #112a2426; }
+:is(#itemBox,#itemZoomRing)::after { content:''; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); border-radius:100%; width:7px; height:7px; background:#ffe680; box-shadow:0 0 0 1px #182727; }
 #itemViews,#itemsSearch div,#itemResults,#itemOutput:not([hidden]) { display:flex; gap:5px; align-items:center; margin:8px 0; }
 #itemViews,#itemResults { flex-wrap:wrap; }
 #scanItemsDialog #itemViews button { flex:auto; padding:5px; font-size:13px; }
@@ -48,9 +48,26 @@
   #scanItemsDialog :is(input,select) { font-size:16px; }
   #scanShortcuts button { min-height:44px; }
 }
-#scanItemsDialog :is(#itemAutoLabel,#itemBatchLabel):not([hidden]) { display:flex; align-items:center; gap:8px; margin:0 0 10px; cursor:pointer; }
-#scanItemsDialog :is(#itemAuto,#itemBatch) { min-height:0; width:18px; height:18px; margin:0; accent-color:#096449; }
+#scanItemsDialog :is(#itemAutoLabel,#itemBatchLabel,#itemCopyLabel):not([hidden]) { display:flex; align-items:center; gap:8px; margin:0 0 10px; cursor:pointer; }
+#scanItemsDialog :is(#itemAuto,#itemBatch,#itemCopy) { min-height:0; width:18px; height:18px; margin:0; accent-color:#096449; }
 #scanItemsDialog #itemsSetup details { margin:8px 0; }
+#scanItemsDialog .vision-downloads { display:flex; flex-wrap:wrap; gap:6px; }
+#scanItemsDialog .vision-downloads button { flex:1 1 150px; line-height:1.35; }
 #scanItemsDialog #browserSetup p { font-size:13px; line-height:1.4; }
 #scanItemsDialog #forgetBrowserModels { font-size:13px; margin-top:12px; background:none; border:0; color:#52685e; text-decoration:underline; }
 #itemBrowserExtract { margin-top:5px; }
+
+#itemAdjust:not([hidden]) {
+  display:grid; grid-template-columns:clamp(82px,24vw,100px) minmax(0,1fr);
+  gap:12px; align-items:center; margin-top:10px;
+}
+#scanItemsDialog #itemZoom {
+  position:relative; width:100%; aspect-ratio:1; background:#e9efec;
+  overflow:hidden; padding:0; border:0; touch-action:manipulation; cursor:crosshair;
+}
+#itemZoomImage { position:absolute; left:50%; top:50%; max-width:none; pointer-events:none; }
+#itemZoomRing { top:50%; left:50%; transform:translate(-50%,-50%); aspect-ratio:1; }
+#scanItemsDialog #itemAdjust label { margin:0; }
+#itemSizeValue { float:right; color:#12694b; font-variant-numeric:tabular-nums; }
+#scanItemsDialog #itemSize { display:block; margin:0; padding:0; min-height:44px; accent-color:#12694b; cursor:pointer; }
+#itemAdjustTip { display:block; color:#44645a; font-size:12px; line-height:1.3; }

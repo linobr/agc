@@ -35,9 +35,10 @@ Press V for first person and C to reset the camera. WASD moves relative to
 the new view. Press Space to jump and Esc to leave a test.
 
 Scan items (optional, on this computer)
-Choose Scan items to mark a surface by hand. Enable AI search optionally
-downloads 638 MB of verified models into browser storage. First use needs
-about 28 MB of tools. Scan images and search terms stay on this device.
+Choose Scan items to mark a surface by hand. For optional recognition,
+choose Search by name (about 360 MB) or Discover items (about 434 MB).
+Both use a shared model, about 638 MB in total plus 28 MB of tools.
+Scan images and search terms stay on this device during recognition.
 Choose Remove saved browser models to clear search and cutout models.
 For a separate local installation with Node.js 22+ and npm instead,
 run Set up scan AI.command
@@ -60,14 +61,14 @@ Press Enter for a local preview or Shift+Enter for a new line. Review each
 change before applying or discarding it. You can collapse the chat and
 reopen it with AI Prompt. Recent messages stay in memory for this scene.
 Choose + then AI chat. Search 3D libraries first matches simple object
-lists against local Kenney and Grab3D models. Check the names and any
+lists against bundled Kenney, Grab3D and tevy models. Check the names and any
 missing items, then choose Apply changes. Browse all packs in + > 3D
 library. Uncheck the search option to request a custom design.
 
-Check online for missing models is optional. AGC searches the current
-Kenney catalog for verified matches. GitHub receives catalog and model
+Check online for missing models is optional. AGC checks GitHub for Kenney
+matches. The tevy catalog is built in. GitHub or tevy.dev receives only
 file requests, never your prompt, scan or API key. Browse online models
-using local thumbnails in + > 3D library. Opening a project with online
+locally in + > 3D library. Opening a project with online
 models may require downloading the models again. Export a playable ZIP
 to play without a connection.
 
@@ -99,6 +100,8 @@ for custom shapes like "Build a windmill with red blades". You can move, turn
 or resize these decorations. They do not block players. Save the project and
 keep the model or a GLB copy with it. Decorations require v9 or newer and jump pads
 require v10 or newer. Library models require v11 or newer. Portal pairs use v12.
+Rotating scan copies require v13 and the original scan. Projects and drafts
+store the selection frame, optional binary outline and spin speed.
 Walk onto a blue pad to travel. Step off the other pad to use it again.
 Keep the library folder in place. A playable ZIP includes each model your game uses once.
 
@@ -223,7 +226,7 @@ export function portableEditor() {
         ...new Set([...LIBRARY.map(e => e.file), ...ALL_MODELS.map(e => e.thumb)]),
         ...Object.keys(bundle).filter(name =>
           /^assets\/(?:index|scan-analysis\.worker|model-import\.worker|browser-(?:texture|vision)\.worker)-[\w-]+\.(?:js|css)$/.test(name) ||
-          /^(?:browser-vision|cutout)\/[\w./-]+\.(?:m?js|wasm|txt)$/.test(name)).sort(),
+          /^(?:browser-vision|cutout|basis)\/[\w./-]+\.(?:m?js|wasm|txt)$/.test(name)).sort(),
       ];
       const server = read('scripts/portable-server.mjs').toString()
         .replace('[/* AGC_ASSETS */]', JSON.stringify(assets));
@@ -240,7 +243,7 @@ export function portableEditor() {
           'scripts/segmentation/assets.mjs', 'scripts/segmentation/setup.mjs',
           'LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs',
           'src/asset-catalog.mjs', 'src/cozy-catalog.mjs', 'src/kenney-catalog.mjs',
-          'src/online-catalog.mjs', 'src/online-rows.mjs'].map(name => [name, read(name)]),
+          'src/tevy-catalog.mjs', 'src/tevy-rows.mjs', 'src/online-catalog.mjs', 'src/online-rows.mjs'].map(name => [name, read(name)]),
         ...assets.map(name => ['agc/' + name, readFileSync(join(dir, name))]),
       ];
       writeFileSync(join(dir, 'agc-local.zip'), zip(entries));

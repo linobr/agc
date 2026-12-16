@@ -77,6 +77,11 @@
 }
 #modelLibrary .library-online { flex-wrap: wrap; padding-top: 8px; color: #51675c; }
 #modelLibrary .library-online label { color: #174b35; font-weight: 600; cursor: pointer; }
+#modelLibrary #libraryPictures {
+  color: #086447; font-size: 13px; min-height: 34px; padding: 5px 9px;
+  background: #e7f4ec; border-radius: 8px;
+}
+#modelLibrary #libraryPictures:disabled { opacity: .75; cursor: default; }
 #libraryOnline { margin: 0; width: 16px; height: 16px; accent-color: var(--green); }
 #modelCards button small {
   position: absolute; top: 6px; left: 6px;

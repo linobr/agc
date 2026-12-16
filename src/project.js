@@ -2,6 +2,7 @@ import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresent
 import { validateGameplay } from "./gameplay.js";
 import { containsKey, validSceneryPlan } from './prompt-plan.mjs';
 // Write the earliest version that understands every feature in the project.
+const hasCopy = gameplay => Array.isArray(gameplay) && gameplay.some(o => o?.scanCopy !== undefined);
 const hasEnemy = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === "enemy");
 const hasShape = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.shape !== undefined);
 const hasLaunchpad = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === 'launchpad');
@@ -12,6 +13,7 @@ const hasCheckpoint = gameplay => Array.isArray(gameplay) && gameplay.some(objec
 export const validTimeLimit = seconds => Number.isInteger(seconds) && seconds >= 10 && seconds <= 600;
 export const MAX_SCENERY = 48;
 export function projectVersion(gameplay, route, presentation, timeLimit, scenery, objects) {
+  if (hasCopy(gameplay)) return 13;
   if (hasPortal(objects)) return 12;
   if (hasAsset(scenery)) return 11;
   if (hasLaunchpad(gameplay)) return 10;
@@ -80,17 +82,19 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 12) {
+  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 13) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 12.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 13.`);
   }
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
   // Check the declared version before migration clears gameplay in v1 and v2.
   const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
   const usesV7 = hasShape(p.gameplay) || p.presentation?.lighting === 'moonlight';
   const usesV8 = hasCheckpoint(p.gameplay) || p.timeLimit !== undefined;
+  if (p.version === 13) requireValue(hasCopy(p.gameplay), 'version 13 requires a scan copy');
+  else requireValue(!hasCopy(p.gameplay), 'scan copies require version 13');
   if (p.version === 12) requireValue(hasPortal(p.objects), 'version 12 requires a portal pair');
-  else requireValue(!hasPortal(p.objects), 'portals require version 12');
+  else if (p.version < 12) requireValue(!hasPortal(p.objects), 'portals require version 12 or later');
   if (p.version === 11) requireValue(hasAsset(p.scenery), 'version 11 requires a library asset');
   else if (p.version < 11) requireValue(!hasAsset(p.scenery), 'library assets require version 11 or later');
   if (p.version === 10) requireValue(hasLaunchpad(p.gameplay), 'version 10 requires a jump pad');
@@ -184,6 +188,7 @@ export function parseProject(text) {
         design.kind === 'asset' ? 'unknown library asset or invalid settings' : 'scenery design');
     }
   }
+  if (hasCopy(p.gameplay)) requireValue(hasModel, 'scan copies require a scan');
   validateGameplay(p.gameplay, sceneIds);
   if (p.route !== undefined) {
     requireValue(Array.isArray(p.route) && p.route.length >= 2 && p.route.length <= 128,

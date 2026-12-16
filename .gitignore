@@ -151,6 +151,8 @@ uploads/
 !/public/library/*-v[0-9]*.glb
 !/public/cozy/*-v[0-9]*.glb
 !/public/kenney/*-v[0-9]*.glb
+!/public/tevy/*-v[0-9]*.glb
+!/tests/fixtures/tevy-gold-coin.glb
 test-results/
 playwright-report/
 blob-report/

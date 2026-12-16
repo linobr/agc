@@ -1,3 +1,4 @@
+import { embedBasis } from './basis-runtime.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { makePlayableHTML, PLAYABLE_TEMPLATE_MARKER } from '../src/playable-export.js';
@@ -17,7 +18,7 @@ export function playableTemplate() {
         const entries = Object.values(bundle).filter(asset => index?.includes(`/${asset.fileName}"`));
         const chunks = entries.filter(asset => asset.type === 'chunk');
         const styles = entries.filter(asset => asset.type === 'asset' && asset.fileName.endsWith('.css'));
-        const script = chunks[0]?.code?.replaceAll('\r\n', '\n');
+        const script = embedBasis(chunks[0]?.code?.replaceAll('\r\n', '\n') || '');
         const stylesheet = styles[0]?.source?.toString().replaceAll('\r\n', '\n');
         if (!index || chunks.length !== 1 || styles.length !== 1 || !script || !stylesheet ||
             chunks[0].imports.length || chunks[0].dynamicImports.length || /<\/script\b/i.test(script) || /<\/style\b/i.test(stylesheet)) {
@@ -29,6 +30,7 @@ export function playableTemplate() {
           `style-src ${hash(stylesheet)}`,
           'img-src data: blob:',
           'connect-src data: blob:',
+          'worker-src blob:',
           "object-src 'none'",
           "base-uri 'none'",
           "form-action 'none'",
@@ -38,6 +40,9 @@ export function playableTemplate() {
           ['Three.js', 'node_modules/three/LICENSE'],
           ['cannon-es', 'node_modules/cannon-es/LICENSE'],
           ['meshoptimizer', 'node_modules/meshoptimizer/LICENSE.md'],
+          ['MiniSearch', 'node_modules/minisearch/LICENSE.txt'],
+          ['three-mesh-bvh', 'node_modules/three-mesh-bvh/LICENSE'],
+          ['Basis Universal', 'scripts/basis.LICENSE.txt'],
         ].map(([name, path]) => `<h2>${name}</h2><pre>${escapeHtml(licenseText(path))}</pre>`).join('');
         const html = index
           .replace(/<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>/gi, '')

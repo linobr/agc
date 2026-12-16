@@ -25,14 +25,14 @@
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="Status des GitHub-Pages-Workflows" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Entwicklungsstand MVP" />
-  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v12-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v12" />
+  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v13-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v13" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Lokale Entwicklung mit Node.js ab Version 22" />
 </p>
 
 <table>
   <tr>
     <td width="33%" valign="top"><strong>01 · Original erhalten</strong><br /><br />Bereinige, beschneide oder vereinfache deinen Scan. Die Quelldatei bleibt unverändert.</td>
-    <td width="33%" valign="top"><strong>02 · Szene gestalten</strong><br /><br />Wähle aus 826 mitgelieferten Modellen oder beschreibe deine Idee im Chat. Prüfe jede Änderung vor dem Übernehmen.</td>
+    <td width="33%" valign="top"><strong>02 · Szene gestalten</strong><br /><br />Wähle aus 833 mitgelieferten Modellen oder beschreibe deine Idee im Chat. Prüfe jede Änderung vor dem Übernehmen.</td>
     <td width="33%" valign="top"><strong>03 · Spiel testen</strong><br /><br />Lege ein Ziel fest, setze Sprungfelder und exportiere das fertige Spiel als ZIP für den Offlinebetrieb.</td>
   </tr>
 </table>
@@ -66,7 +66,7 @@ Diese beiden Aufnahmen stammen aus einer früheren Version. Die private GLB-Quel
 | **Walk Test** | Zusammenhängende begehbare Regionen, Steigung, Stufenhöhe und Spawn prüfen. |
 | **Create starter game** | Eine Route mit Kurven und 1–5 Kristallen prüfen, ein Rückkehrziel setzen und direkt spielen. |
 | **AI Prompt** | Lokale Befehle ausprobieren oder mit OpenAI Fragen stellen und mehrere Änderungen kombinieren. Vorschläge vor der Übernahme prüfen, verwerfen oder später rückgängig machen. |
-| **3D library** | 826 mitgelieferte Modelle und bei Bedarf 1’408 weitere zum Herunterladen durchsuchen. Platzierten Modellen eine Rolle im Spiel geben. |
+| **3D library** | 833 mitgelieferte Modelle und bei Bedarf 3’069 weitere zum Herunterladen durchsuchen. Platzierten Modellen eine Rolle im Spiel geben. |
 | **Sprungfelder** | Eine begehbare Stelle im Scan anklicken oder AGC einen freien Platz suchen lassen. |
 | **Gegner** | Bis zu acht Gegner einzeln einstellen. Sie können Wache halten, patrouillieren oder die Spielfigur verfolgen. |
 | **Game Test** | Spawn und Siegbedingungen prüfen. Bis zu 100 Gameplay-Objekte mit jeweils bis zu acht deklarativen Regeln testen. |
@@ -191,7 +191,13 @@ Um eine platzierte Deko-Insel in eine zweite Welt umzuwandeln, schreibe «Die In
 
 Unter **AI Prompt → Scan items** kannst du eine Stelle antippen und ein Sprungfeld, einen Sammelpunkt, einen Checkpoint oder ein Ziel auswählen. Prüfe die Markierung mit **Preview action** und übernimm sie mit **Apply changes**. Die Oberfläche bleibt Teil des Scans. Bei einem leeren Spiel testet **Jump challenge** den Sprung zum Stern und die Rückkehr zum Ziel. **Undo** stellt auch den bisherigen Spielerstart wieder her.
 
-**Im Browser** aktivierst du die freiwillige Suche unter **Scan items → Enable AI search**. Dabei lädt AGC ca. 638 MB geprüfte Modelle von Hugging Face und ca. 28 MB Werkzeuge von AGC. Nutze WLAN und einen aktuellen Browser mit genügend freiem Speicher. Die erste Suche kann einige Minuten dauern. **Cancel** bricht sie ab. **Current view** prüft nur eine Ansicht. **Remove saved browser models** löscht die gespeicherten Modelle für Suche und Freistellung dieser Website. Auch der Browser kann sie löschen. Eine Stelle von Hand zu markieren geht jederzeit.
+Mit **Scan items → Use a rotating 3D copy** erzeugst du eine spielbare Kopie der sichtbaren Oberfläche neben dem Original. Wähle dafür **Original** und schalte die Scan-Verbesserung aus. Markiere eine Stelle und wähle **Jump pad**, **Jump challenge** oder **Collectible**. Die kreisförmige Auswahl funktioniert ohne KI. **Extract 3D item** ermöglicht eine genauere Kontur. Nach dem Übernehmen kannst du die Drehgeschwindigkeit unter **Advanced → Gameplay → Spin speed** ändern. Bis zu sechs Kopien pro Projekt sind möglich. Das Original bleibt im Scan.
+
+Probiere in einem leeren Spiel „Make the fidget spinner on the table spin and launch me up. Put a star above it.“ Korrigiere die Markierung durch Tippen in die Lupe oder mit den Pfeiltasten. Stelle **Surface size** vor dem Ausschneiden ein. Bei Änderungen verwirft AGC den alten Ausschnitt. Prüfe Start und Rückweg und übernimm den Vorschlag. Mit „Lass ihn schneller drehen“ kannst du die Drehgeschwindigkeit lokal ändern. Bei mehreren Treffern wählst du die gewünschte Kopie aus.
+
+Du kannst eine Scan-Aktion mit mitgelieferten Modellen oder Licht kombinieren. Probiere «Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.» Danach kannst du «Lass ihn schneller drehen und mach es Nacht» eingeben. **Undo** nimmt jeweils den ganzen Schritt zurück.
+
+**Im Browser** kannst du unter **Scan items** die Erkennung nach Bedarf einrichten. Wähle **Search by name** für die gezielte Suche (rund 360,5 MB) oder **Discover items** für automatische Vorschläge (rund 433,6 MB). Beide Funktionen teilen sich das CLIP-Modell. Zusammen benötigen sie rund 638 MB geprüfte Modelle von Hugging Face und rund 28 MB Werkzeuge von AGC. Nutze WLAN und einen aktuellen Browser mit genügend freiem Speicher. Die erste Suche kann einige Minuten dauern. **Cancel** bricht sie ab. **Current view** prüft nur eine Ansicht. **Remove saved browser models** löscht die gespeicherten Modelle für Suche und Freistellung dieser Website. Auch der Browser kann sie löschen. Eine Stelle von Hand zu markieren geht jederzeit.
 
 **In AGC Local** kannst du die Erkennung auch über einen lokalen Prozess ausführen. Installiere dafür Node.js 22+ mit npm. Starte im entpackten AGC-Local-Ordner **Set up scan AI.command** auf dem Mac oder **Set up scan AI.cmd** auf Windows. Alternativ verwende `node scripts/vision/setup.mjs`. Plane 3 GB freien Speicher ein. Die Einrichtung lädt die Modelle und Werkzeuge herunter. Öffne danach **Scan items** in AGC Local erneut. Ein API-Schlüssel ist dafür nicht nötig.
 
@@ -235,6 +241,8 @@ Mit «Verwandle die Umgebung in eine Nachtlandschaft» oder **Night** kannst du 
 
 «Star 2» bezeichnet den sichtbaren Namen, «the second star» den zweiten Stern in der aktuellen Liste. Nach einer Löschung können das unterschiedliche Sterne sein. Dasselbe gilt für «Gegner 2» und «der zweite Gegner». Bei mehrdeutigen Namen wähle das Objekt unter **Gameplay**.
 
+**Verfolger** suchen kurze Umwege um Hindernisse und können über gebaute Brücken und durch die blauen Portale der aktiven Inselroute laufen. Stelle den Radius unter **Gameplay** so ein, dass er bis zum Ziel reicht. Verlässt du den Radius, versucht der Verfolger zum Ausgangspunkt zurückzukehren. Enge Passagen und lange Umwege können ihn weiterhin aufhalten.
+
 Auch diese englischen Befehle funktionieren lokal.
 
 | Befehl | Ergebnis |
@@ -268,15 +276,17 @@ Unter **Play mode** wählst du **Classic** oder ein Zeitrennen mit 30, 60 oder 1
 
 ### Die Szene dekorieren
 
-Unter **+ → AI chat** ist **Search 3D libraries first** standardmässig aktiviert. Beschreibe mehrere Objekte in einer Liste, etwa «Could you add a house, two trees and a bridge?» Wähle **Preview library models**. AGC durchsucht 826 mitgelieferte Modelle ohne OpenAI-Schlüssel oder API-Guthaben. Mit AGC Local geht das auch offline.
+Unter **+ → AI chat** ist **Search 3D libraries first** standardmässig aktiviert. Beschreibe mehrere Objekte in einer Liste, etwa «Could you add a house, two trees and a bridge?» Wähle **Preview library models**. AGC durchsucht 833 mitgelieferte Modelle ohne OpenAI-Schlüssel oder API-Guthaben. Mit AGC Local geht das auch offline.
 
 Probiere «Add a bathtub, a dog, an ambulance and a moon puppy». Aktiviere in **AI chat** vor der Vorschau die Option **Check online for missing models**. Sie ist standardmässig ausgeschaltet. Die Badewanne ist mitgeliefert. AGC kann Hund und Krankenwagen unter 1’408 weiteren CC0-Modellen aus 23 [Kenney-Paketen](docs/kenney-sources.md#optional-online-models) finden und meldet den fehlenden «moon puppy».
 
-Erst wenn du eine Bibliotheksanfrage abschickst und lokal Treffer fehlen, prüft AGC bei aktivierter Option den Katalog auf GitHub und lädt bei Bedarf passende Dateien. GitHub sieht deine IP-Adresse und die angeforderten Dateien. Die Suche läuft im Browser. Suchtext, Scan und API-Schlüssel gehen dabei nicht an GitHub.
+AGC sucht die Modelle im Browser. Bei aktivierter Online-Suche prüft AGC mögliche Kenney-Treffer beim Absenden auf GitHub. Für weitere [1’661 Modelle von tevy](docs/tevy.md) sind die Dateilinks fest hinterlegt. GitHub oder tevy.dev sieht deine IP-Adresse und die angeforderten Dateien. Suchtext, Scan und API-Schlüssel bleiben bei der Modellsuche lokal.
+
+Probiere offline «Füge eine Holzbrücke und ein Dorfhaus hinzu». Bei «small house» zeigt die Modellauswahl zuerst House an. Bei «wooden footbrige» schlägt sie Wooden Footbridge vor. Eine Brücke aus der Bibliothek ist Dekoration. Für einen begehbaren Übergang beschreibe eine zweite Insel mit begehbarer Brücke.
 
 Prüfe die Vorschau und wähle **Apply changes**. AGC meldet fehlende Modelle, fehlgeschlagene Downloads und Platzmangel. Passen nur einige Exemplare in die Szene, kannst du diese gemeinsam übernehmen. Passt keines, bleibt die Szene unverändert. Für einen eigenen Entwurf mit OpenAI deaktiviere **Search 3D libraries first**.
 
-Öffne **+ → 3D library**, um ein bestimmtes Modell zu wählen. Suche auf Deutsch oder Englisch und filtere nach Anbieter oder Sammlung. **Include online models** zeigt zusätzlich die Modelle zum Herunterladen an. Unter **Online only** siehst du nur diese Modelle. Die Vorschaubilder sind mitgeliefert. Bei Modellen mit **↓ Online** fragt AGC in der Vorschau vor dem Download nach deiner Zustimmung.
+Öffne **+ → 3D library**, um ein bestimmtes Modell zu wählen. Suche auf Deutsch oder Englisch und filtere nach Anbieter oder Sammlung. **Include online models** zeigt zusätzlich die Modelle zum Herunterladen an. Unter **Online only** siehst du nur diese Modelle. Die mitgelieferten Modelle und die Kenney-Einträge haben lokale Vorschaubilder. Bei Online-Modellen von tevy siehst du einen Würfel und die Downloadgrösse. **Load tevy.dev previews** lädt nur die Bilder der aktuellen Seite. AGC fragt vor dem Download der ausgewählten Modelle nach deiner Zustimmung.
 
 Wähle über mehrere Seiten und Suchen hinweg bis zu acht Modelle. Klicke unten auf ein Modell, um es aus der Auswahl zu entfernen. **Clear** leert die Auswahl. **Use in prompt** füllt das leere Eingabefeld. **Add to prompt** ergänzt einen Entwurf und **Replace draft** ersetzt ihn. Lass die erzeugte Liste für die Vorschau unverändert, damit bei gleichen Namen genau die gewählten Varianten erhalten bleiben.
 
@@ -286,7 +296,7 @@ Unter **Edit game** kannst du unterstützte Befehle für Dekorationen ebenfalls 
 
 Fluss und Brücke sind getrennte Dekorationen auf dem Boden. Die Brücke überspannt den Fluss nicht automatisch. Beide lassen das Gelände unverändert. Sie fügen keine begehbare Fläche, Strömung oder Schwimmfunktion hinzu. Zum Verschieben wählst du das jeweilige Objekt in der Szene aus. «Make the bridge red» färbt eine platzierte Brücke um. «Near the bridge» bezeichnet eine erkannte Stelle im Scan. «Near Bridge 6» bezieht sich auf ein nummeriertes Objekt.
 
-Die **826 mitgelieferten CC0-Modelle** umfassen die [ursprünglichen 24 von Grab3D](scripts/library-sources.json), [53 aus den Cozy-Paketen von Grab3D](docs/cozy-sources.md) und [749 aus 12 Paketen von Kenney](docs/kenney-sources.md). Die [Importanleitung](docs/asset-import.md) beschreibt die Quellen und Prüfungen.
+Die **833 mitgelieferten CC0-Modelle** umfassen die [ursprünglichen 24 von Grab3D](scripts/library-sources.json), [53 aus den Cozy-Paketen von Grab3D](docs/cozy-sources.md), [749 aus 12 Paketen von Kenney](docs/kenney-sources.md) und [7 von tevy](docs/tevy.md). Die [Importanleitung](docs/asset-import.md) beschreibt die Quellen und Prüfungen.
 
 Probiere auf **Pine Island** diese Befehle in der angegebenen Reihenfolge. Drücke in **Edit game** oder **Objects** jeweils **Enter** für die lokale Vorschau und bestätige sie mit **Apply changes**.
 
@@ -405,10 +415,10 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 **Open Project** prüft zuerst die Einstellungen. Bei einer GLB wählst du **Choose original GLB**. Bei einem konvertierten Scan wählst du über **Choose model or GLB copy** die unveränderte Quelldatei (etwa `raum.obj`) oder die gespeicherte Kopie (`raum.obj.glb`). Behalte beide Dateinamen bei. Name, Grösse und ein gespeicherter SHA-256-Wert müssen zur resultierenden GLB passen. Für den Prüfsummenvergleich braucht AGC HTTPS oder localhost.
 
-Die Projektdatei speichert Modellkennungen samt Version. Muss AGC beim Öffnen Online-Modelle nachladen, bestätige den Download von GitHub. **Export playable ZIP** bettet jedes verwendete Modell einmal ein, einschliesslich der Online-Modelle. So läuft das Spiel auch offline.
+Die Projektdatei speichert Modellkennungen samt Version. Muss AGC beim Öffnen Online-Modelle nachladen, bestätige den Download von GitHub oder tevy.dev. **Export playable ZIP** bettet jedes verwendete Modell einmal ein, einschliesslich der Online-Modelle. So läuft das Spiel auch offline.
 
-- AGC öffnet [Projektversionen 1–12](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Portalpaare erfordern **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
-- **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Scan, Prompt und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und dem Originalmodell oder seiner GLB-Kopie kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
+- AGC öffnet [Projektversionen 1–13](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Drehende Scan-Kopien erfordern **v13**, Portalpaare **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
+- **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Bei Scan-Kopien speichern Entwürfe und Projekte auch den Auswahlrahmen und gegebenenfalls eine binäre Kontur von 96 × 96 Pixeln. Die ursprüngliche Geometrie, Texturen, Prompts und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und dem Originalmodell oder seiner GLB-Kopie kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
 - Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
 - Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.
 - Ein anderer Tab kann einen Entwurf als eigene Kopie wiederherstellen. Ändert sich die Vorlage während der Dateiauswahl, bricht AGC die Wiederherstellung ab. Öffne **Drafts** erneut und wähle die aktuelle Version.
@@ -498,7 +508,7 @@ AGC ist ein **MVP für spielbare 3D-Scans**. Die folgenden Grenzen gelten für d
 | Cleanup bis 600’000 Dreiecke | Für unterstützte statische Meshes. Dichtere Scans können die Bearbeitung einschränken. |
 | Walk-Eingabe bis 100’000 Dreiecke | Weitere Dichte-, Regions- und Spawn-Grenzen gelten zusätzlich |
 | Chat | 400 Zeichen einschliesslich optionalem Kontext, bis zu vier unterstützte Aktionen plus Dekorationen pro KI-Vorschlag |
-| Dekorationen | 826 mitgelieferte Modelle, 1’408 optionale Online-Modelle und 16 Vorlagen. Bis zu 8 Objekte pro Anfrage und 48 pro Szene. |
+| Dekorationen | 833 mitgelieferte Modelle, 3’069 optionale Online-Modelle und 16 Vorlagen. Bis zu 8 Objekte pro Anfrage und 48 pro Szene. |
 | Eigene 3D-Entwürfe | 1–16 einfache Formen je Entwurf, maximal 32 Formen pro Vorschlag vor der Vervielfältigung |
 | Spielobjekte | Bis zu 100 pro Spiel, davon maximal 8 Gegner. Eine zugewiesene Spielaktion zählt als eigenes Spielobjekt. |
 | `.agc` bis 2 MiB | Einstellungen und Rezepte, kein eingebetteter Scan |

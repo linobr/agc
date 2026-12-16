@@ -279,3 +279,40 @@ test('opening a running import follows its progress and can cancel it without st
     expect(started).toBe(1);
   } finally { release(); }
 });
+
+test('partial browser setup offers only the missing files and never silently discovers',async({page,context})=>{
+  const attempts=[];
+  await context.route('https://huggingface.co/**',route=>{ attempts.push(route.request().url());return route.abort(); });
+  const sent=await open(page,false);
+  await page.evaluate(async ()=>{
+    const {filesFor,cacheName}=await import('/agc/src/browser-vision-cache.js');
+    const cache=await caches.open(cacheName);
+    for(const file of filesFor('named')) await cache.put(file.key,new Response('stub'));
+  });
+  await page.click('#openScanItems');
+  await expect(page.locator('#enableBrowserDiscovery')).toContainText('277.7 MB');
+  await expect(page.locator('#enableBrowserVision')).toBeHidden();
+  await expect(page.locator('#itemAutoLabel')).toBeHidden();
+  await expect(page.locator('#itemFind')).toBeDisabled();
+  await page.fill('#itemQuery','toy train');
+  await expect(page.locator('#itemFind')).toBeEnabled();
+  await page.fill('#itemQuery','');
+  await expect(page.locator('#itemFind')).toBeDisabled();
+  await page.click('#forgetBrowserModels');
+  await expect(page.locator('#enableBrowserVision')).toContainText('360.5 MB');
+  await expect(page.locator('#enableBrowserDiscovery')).toContainText('433.6 MB');
+  expect(attempts).toEqual([]);
+  expect(sent).toEqual([]);
+});
+
+test('insufficient browser quota keeps manual actions available',async({page})=>{
+  const sent=await open(page,false);
+  await page.evaluate(()=>{ navigator.storage.estimate=async()=>({quota:300000000,usage:100}); });
+  await page.click('#openScanItems');
+  await expect(page.locator('#visionStorage')).toContainText('Free up space');
+  await expect(page.locator('#enableBrowserVision')).toBeDisabled();
+  await expect(page.locator('#enableBrowserDiscovery')).toBeDisabled();
+  await page.locator('#itemImage').click({position:{x:90,y:75}});
+  await expect(page.locator('#itemPreview')).toBeEnabled();
+  expect(sent).toEqual([]);
+});

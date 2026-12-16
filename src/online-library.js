@@ -1,8 +1,9 @@
 import { LIBRARY } from './asset-catalog.mjs';
-import { ONLINE, catalogBase } from './online-catalog.mjs';
+import { ONLINE, KENNEY_ONLINE, TEVY_ONLINE, catalogBase } from './online-catalog.mjs';
 import { queryLibrary } from './library-query.js';
 
 const catalogLimit = 3 * 1024 * 1024;
+const kenney = new Set(KENNEY_ONLINE.map(model => model.id));
 let cached;
 
 // Treat the current upstream catalog as an availability list only. Never
@@ -19,7 +20,7 @@ export function availableModels(data) {
           item.file === 'packs/' + item.id + '.glb') available.set(item.id, item.size);
     }
   }
-  const entries = ONLINE.filter(entry => available.get(entry.key) === entry.bytes);
+  const entries = KENNEY_ONLINE.filter(entry => available.get(entry.key) === entry.bytes);
   if (!entries.length) throw new Error('No verified models in catalog.');
   return Object.freeze(entries);
 }
@@ -54,13 +55,21 @@ async function catalog(signal) {
 
 export async function resolveOnline(local, signal) {
   if (!local.lookupText || !local.missing.length || local.pinned) return local;
-  let fallback;
+  signal.throwIfAborted();
+  const search = fallback => queryLibrary(local.lookupText, LIBRARY, { bare: true, fallback, vocabulary: ONLINE });
+  // All tevy URLs are pinned. Consult GitHub only for possible Kenney hits.
+  const indexed = search(ONLINE);
+  if (!indexed) return local;
+  if (!indexed.groups.some(group => kenney.has(group.assetId)))
+    return { ...indexed, allowOnline: true };
+  let available;
   try {
-    fallback = await catalog(signal);
+    available = await catalog(signal);
   } catch {
     signal.throwIfAborted();
-    return { ...local, onlineUnavailable: true };
+    const matches = search(TEVY_ONLINE);
+    return { ...(matches || local), allowOnline: true, onlineUnavailable: true };
   }
-  const result = queryLibrary(local.lookupText, LIBRARY, { bare: true, fallback, vocabulary: ONLINE });
+  const result = search([...available, ...TEVY_ONLINE]);
   return result ? { ...result, allowOnline: true } : local;
 }

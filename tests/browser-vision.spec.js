@@ -143,3 +143,39 @@ if (process.env.AGC_TEST_BROWSER_VISION === '1') test('offline browser workers d
   expect(await page.evaluate(() => window.vision.browserVisionReady())).toBe(false);
   expect(external).toEqual([]);
 });
+
+test('named search and discovery share CLIP, resume separately and respect the confirmed budget',async ({page,context})=>{
+  const external=await start(page,context);
+  const state=await page.evaluate(async ({files,cacheName})=>{
+    const v=window.vision;
+    const empty=await v.browserVisionStatus();
+    const cache=await caches.open(cacheName);
+    // Test only presence checks. Real inference must reverify all bytes.
+    for(const file of files) if(file.name!=='florence') await cache.put(file.key,new Response('stub'));
+    const named=await v.browserVisionStatus();
+    for(const file of files) if(file.name==='florence') await cache.put(file.key,new Response('stub'));
+    const full=await v.browserVisionStatus();
+    for(const file of files) if(file.name==='dino') await cache.delete(file.key);
+    const discovery=await v.browserVisionStatus();
+    await v.removeBrowserVision();
+    const limit=await v.installBrowserVision(undefined,undefined,'named',discovery.named.missingBytes).catch(e=>e.name);
+    const invalid=await v.installBrowserVision(undefined,undefined,'fake').catch(e=>e.name);
+    return {empty,named,full,discovery,limit,invalid};
+  },{files,cacheName});
+  expect(state.empty).toMatchObject({named:{missingBytes:360466220},discover:{missingBytes:433565328}});
+  expect(state.named).toMatchObject({named:{ready:true},discover:{ready:false,missingBytes:277639216}});
+  expect(state.full).toMatchObject({named:{ready:true},discover:{ready:true}});
+  expect(state.discovery).toMatchObject({named:{ready:false,missingBytes:204540108},discover:{ready:true}});
+  expect(state.limit).toBe('Error');
+  expect(state.invalid).toBe('Error');
+  expect(external).toEqual([]);
+});
+
+test('only the requested package may be downloaded and retries use that same package',async ({page,context})=>{
+  const external=await start(page,context,r=>r.abort());
+  for(const purpose of ['discover','named']) {
+    const failure=await page.evaluate(key=>window.vision.installBrowserVision(undefined,undefined,key).catch(e=>e.message),purpose);
+    expect(failure).toContain('setup failed');
+  }
+  expect(external.map(req=>req.url)).toEqual(['clip','dino'].map(name=>files.find(file=>file.name===name).url));
+});

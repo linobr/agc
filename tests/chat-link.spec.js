@@ -52,7 +52,7 @@ async function setup(context, response = { json: { plan } }) {
       if (body.disconnect) return route.fulfill({ json: {} });
       return route.fulfill(response);
     }
-    if (!/^\/agc\/src\/(openai-settings\.js|local-preview\.js|local-preview\.css|prompt-plan\.mjs|(?:asset|cozy|kenney|online)-catalog\.mjs|online-rows\.mjs)$/.test(pathname))
+    if (!/^\/agc\/src\/(openai-settings\.js|local-preview\.js|local-preview\.css|prompt-plan\.mjs|(?:asset|cozy|kenney|online|tevy)-catalog\.mjs|(?:online|tevy)-rows\.mjs)$/.test(pathname))
       return route.abort();
     const body = pathname.endsWith('.css') ? '' : "import.meta.env = { BASE_URL: '/agc/' };\n" + read(pathname.slice(5));
     return route.fulfill({ contentType: 'text/javascript', body });
