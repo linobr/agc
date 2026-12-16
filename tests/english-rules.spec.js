@@ -97,8 +97,24 @@ test('English lighting and pickup requests stay local with a model available and
   await expect(page.locator('#lightingMode')).toHaveValue('studio');
   await preview('Can you change the lighting to moonlight?');
   await expect(page.locator('#lightingMode')).toHaveValue('moonlight');
-  for (const text of ["Don't switch to day mode", 'Make it daytime and add two gems'])
-    await preview(text, false);
+  await preview("Don't switch to day mode", false);
+  await expect(page.locator('#lightingMode')).toHaveValue('moonlight');
+  // Pine Island's hand-placed crystal is not on a generated gem route.
+  // The local preview must identify the skipped action before applying daylight.
+  const definitions = () => page.evaluate(() => window.agcDebug.gameplay.editor.definitions);
+  const before = await definitions();
+  await page.fill('#gamePrompt', 'Make it daytime and add two gems');
+  await expect(page.locator('#previewPrompt')).toHaveText('Preview locally');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('Skipped Add 2 gems. Cannot extend this route safely.');
+  await expect(page.locator('#applyPrompt')).toHaveText('Apply available changes');
+  await expect(page.locator('#lightingMode')).toHaveValue('moonlight');
+  expect(await definitions()).toEqual(before);
+  await page.click('#applyPrompt');
+  await expect(page.locator('#lightingMode')).toHaveValue('studio');
+  expect(await definitions()).toEqual(before);
+  await page.click('#undoPrompt');
+  expect(await definitions()).toEqual(before);
   await expect(page.locator('#lightingMode')).toHaveValue('moonlight');
   await preview('Create a game with a coin and a guard');
   await preview('Make the guard disappear when I collect the coin.');
