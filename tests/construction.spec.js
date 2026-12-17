@@ -333,6 +333,12 @@ test('a closed room offers a pair of portals and verifies the outside deck in bo
   });
   const indoors = await renderState();
   expect(indoors).toMatchObject({ room:true, deck:true, rings:4 });
+  const resolution = () => page.evaluate(() => {
+    const { renderer, THREE } = window.agcDebug;
+    const { width, height } = renderer.domElement;
+    return { pixels:width*height, basic:renderer.shadowMap.type===THREE.BasicShadowMap };
+  });
+  const beforeCrossing = await resolution();
   const guide = page.locator('#followPath');
   await expect(guide).toHaveText('Follow path');
   await expect(page.locator('#portalCue')).toContainText('Blue portal');
@@ -347,6 +353,9 @@ test('a closed room offers a pair of portals and verifies the outside deck in bo
     });
     expect(await renderState()).toEqual(uses === 1 ?
       { room:false, deck:false, shadows:true, fov:54, rings:2 } : indoors);
+    const view = await resolution();
+    if (uses === 1 && view.basic) expect(view.pixels).toBeLessThanOrEqual(512*288);
+    if (uses === 2) expect(view).toEqual(beforeCrossing);
     expect(player.slice(0, 3)).toEqual([uses, 1, true]);
     expect(Math.hypot(player[3] - tx, player[4] - tz)).toBeLessThan(.3);
   }

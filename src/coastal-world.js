@@ -109,9 +109,18 @@ function playerShadow() {
   return new T.Mesh(circle,material);
 }
 
+// WebGL can run entirely on the CPU, including on desktops with no touch
+// input. Never record or send the renderer string. If the optional extension
+// is unavailable, keep the device's usual quality.
+export function softwareGraphics(gl) {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return !!info && /SwiftShader|llvmpipe|softpipe|lavapipe|Microsoft Basic Render Driver|software rasterizer/i
+    .test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+}
+
 // A transient render layer. Mesh picking, collision generation, project saves
 // and exports keep using the same authored geometry and verified route.
-export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,lights,helpers,mobile,lighting}) {
+export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,lights,helpers,mobile,lighting,resize}) {
   if (lighting==='original' || lighting==='neutral') return;
   const layout = coastalLayout(objects,walk,portal,scenery.items);
   if (!layout) return;
@@ -127,7 +136,8 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
     level = Math.min(level,bounds.min.y-origin.y-.18);
     if (level < -4 || bounds.getSize(new T.Vector3()).length()>64) return;
   }
-  const options = {...layout,level,night,sun,mobile};
+  const software = softwareGraphics(renderer.getContext());
+  const options = {...layout,level,night,sun,mobile:mobile || software,software};
   const group = new T.Group();
   group.name = 'Coastal island';
   group.position.copy(origin);
@@ -138,7 +148,8 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
   const land = coastalGround(options);
   land.add(coastalBridge(options),coastalFlora(options));
   land.traverse(o=>{ if(o.isMesh) o.castShadow=o.receiveShadow=true; });
-  const {lights:coastLights,key} = sunlight(night,mobile,sun,size,landing);
+  const {lights:coastLights,key} = sunlight(night,options.mobile,sun,size,landing);
+  if (software) key.shadow.mapSize.setScalar(512);
   const shade = playerShadow();
   group.add(land,air.group,archipelago,shade,...coastLights);
   if (night) group.add(harbourLights(options));
@@ -179,16 +190,20 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
       o.receiveShadow = active || receive;
     }
     renderer.shadowMap.enabled = active || original.shadow;
-    renderer.shadowMap.type = active ? T.PCFShadowMap : original.type;
+    renderer.shadowMap.type = active ? (software ? T.BasicShadowMap : T.PCFShadowMap) : original.type;
     key.shadow.needsUpdate = active;
     scene.fog = active ? fog : original.fog;
     camera.far = active ? Math.max(360,original.far) : original.far;
     camera.fov = fov;
     camera.updateProjectionMatrix();
+    if (software) resize();
   }
   let elapsed=0;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   return {
+    // Only scale the 3D canvas, never the HUD or editor. The portal returns
+    // to the original resolution as soon as the indoor scene is visible.
+    get pixelBudget() { return group.visible && software ? 512*288 : Infinity; },
     update(player,dt) {
       const p=player.position;
       show(!portal || portal.isOutside(p));

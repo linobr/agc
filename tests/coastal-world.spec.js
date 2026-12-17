@@ -1,7 +1,18 @@
 import { test, expect } from '@playwright/test';
 import { Group, Vector3 } from 'three';
 import { design, frame } from '../src/walk-build.js';
-import { coastalLayout, createCoast } from '../src/coastal-world.js';
+import { coastalLayout, createCoast, softwareGraphics } from '../src/coastal-world.js';
+
+test('software rendering uses the lighter coast without downgrading unknown graphics drivers', () => {
+  const detect = name => softwareGraphics({
+    getExtension: () => name ? { UNMASKED_RENDERER_WEBGL:1 } : null,
+    getParameter: () => name,
+  });
+  expect(detect('ANGLE (Google, Vulkan SwiftShader Device (Subzero))')).toBe(true);
+  expect(detect('Mesa llvmpipe (LLVM)')).toBe(true);
+  expect(detect('ANGLE Metal Renderer')).toBe(false);
+  expect(detect(null)).toBe(false);
+});
 
 function build(direction, large) {
   const start = new Vector3(-4,2,7);

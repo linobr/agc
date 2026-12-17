@@ -68,8 +68,8 @@ function meadowMaterial(size, mobile, props) {
   return new T.MeshStandardMaterial({map,roughness:.93, bumpMap:map, bumpScale:.017});
 }
 
-function skirting(size, height, dock, stone) {
-  const rock = new T.IcosahedronGeometry(1,1);
+function skirting(size, height, dock, stone, software) {
+  const rock = new T.IcosahedronGeometry(1,software ? 0 : 1);
   const rand = randomSequence(), half=size/2;
   const positions=[], colors=[], indices=[], uv=[];
   const color = new T.Color();
@@ -163,12 +163,12 @@ function quay() {
   return new T.Mesh(geometry,new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.024,roughness:.79}));
 }
 
-export function coastalGround({size,level,mobile,landing,props}) {
+export function coastalGround({size,level,mobile,landing,props,software}) {
   const group=new T.Group(), stone=weathering();
   const lawn=new T.Mesh(new T.PlaneGeometry(size,size).rotateX(-Math.PI/2),meadowMaterial(size,mobile,props));
-  group.add(lawn,skirting(size,level,false,stone));
+  group.add(lawn,skirting(size,level,false,stone,software));
   if (landing) {
-    const apron=skirting(3.2,level,true,stone);
+    const apron=skirting(3.2,level,true,stone,software);
     apron.position.z=landing;
     const pad=quay();
     pad.position.set(0,0,landing);

@@ -375,7 +375,8 @@ const resize = () => {
   // Limit the backing buffer on high-density tablets and large phones.
   // Text and touch controls stay at native resolution.
   const maxScale = touchInput.matches ? Math.sqrt(800000 / (r.width * r.height)) : 1.6;
-  const scale = Math.min(devicePixelRatio || 1, 1.6, Math.max(1, maxScale));
+  const budget = walkView?.coast?.pixelBudget ?? Infinity;
+  const scale = Math.min(devicePixelRatio || 1, 1.6, Math.max(1, maxScale), Math.sqrt(budget / (r.width * r.height)));
   renderer.setDrawingBufferSize(r.width, r.height, scale);
   redraw = true;
   preview?.invalidate();
@@ -2177,7 +2178,7 @@ function startWalk(withGame = false) {
   camera.near = 0.03; camera.updateProjectionMatrix();
   walkView.coast = createCoast({
     objects, walk:walkData, portal:walkView.portal, scenery:sceneryLayer, scene, renderer, camera,
-    helpers:walkHelpers.children,
+    helpers:walkHelpers.children, resize,
     lights:[hemisphere,key,fill], mobile:touchInput.matches, lighting:presentation.lighting,
   });
   $("walkLabel").textContent = 'Back to Editor'; $("walkRespawn").hidden = false;
