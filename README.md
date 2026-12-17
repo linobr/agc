@@ -103,6 +103,8 @@ You can also use several sentences, for example “Build a large island with a b
 
 In a closed room, AGC can offer an alternative when it finds clear space. Choose **Use portal and bridge** to link two blue pads. Walk onto the indoor pad to reach the outside landing, then cross the bridge. Step off the pad before returning to it. AGC checks both directions and keeps the original walls intact.
 
+**Coastal view.** In **Walk Test**, **Game Test** and a newly exported game, a supported island with its original guided bridge gets a sandy trail, plants, surf and a timber deck. Under **Advanced → Viewport → Lighting**, choose **Studio** for daylight or **Moonlight** for lanterns. **Neutral** and **Original** keep the simpler editor view. Touch devices use lighter detail and skip the extra reflection pass. The distant islands are scenery. Your source scan, collision surfaces and project format stay unchanged.
+
 **If the automatic start is blocked**, AGC first tries to keep it, then checks nearby positions within 6 m on the same walkable surface. The preview shows the distance and a blue marker if it finds a working round trip. Applying the preview saves the new position as a fixed start. **Discard** keeps your original start. **Undo** restores it along with the previous scene. Manual starts and existing guided routes are protected. If no candidate works, choose a clear spot under **Advanced → Walk**.
 
 For new portal connections, **Save Project** keeps the waypoints. Select **Walk Test → Follow path** to cross, then **Walk back** to return. The arrows follow your view. Move or jump to take control at any point.

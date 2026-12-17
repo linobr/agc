@@ -1,0 +1,217 @@
+import * as T from 'three';
+import { scenerySize } from './scenery-clearance.js';
+import { coastalAir } from './coastal-air.js';
+import { coastalBridge } from './coastal-bridge.js';
+import { coastalFlora } from './coastal-flora.js';
+import { coastalGround } from './coastal-ground.js';
+import { harbourLights } from './coastal-lights.js';
+import { coastalHorizon } from './coastal-horizon.js';
+
+const up = new T.Vector3(0,1,0);
+const close = (a,b) => Math.abs(a-b) < .001;
+const box = (e, name) => e?.kind === 'primitive' && e.name === name && e.bodyType === 'static' &&
+  !e.portal && e.root.quaternion.toArray().slice(0,3).every(a=>close(a,0)) && e.root.scale.toArray().every(v=>v>0);
+
+// Use the actual landing, not the prompt, to recognise the builder's geometry.
+// Authored scenes from earlier versions have no style metadata. A renamed,
+// rescaled or detached landing must remain usable as an ordinary primitive.
+export function coastalLayout(objects, walk, portal, scenery) {
+  const end = walk?.bridgePath?.at(-1);
+  if (!end || (walk.portals?.length && !portal)) return;
+  const center = new T.Vector3(...end);
+  const meadow = objects.find(e=>box(e,'Island meadow') &&
+    Math.hypot(e.root.position.x-center.x,e.root.position.z-center.z)<.04 &&
+    Math.abs(e.root.position.y+.09-center.y)<.06);
+  if (!meadow) return;
+  const {x:size,y,z} = meadow.root.scale;
+  if (![5,12].includes(size) || !close(size,z) || !close(y,.18)) return;
+  const origin = meadow.root.position.clone();
+  origin.y += y/2;
+  const deck = objects.find(e=>{
+    if(!box(e,'Bridge deck')) return false;
+    const d = e.root.position.clone().sub(origin), s=e.root.scale;
+    const alongX = s.x > s.z, width = alongX ? s.z : s.x, depth = alongX ? s.x : s.z;
+    return close(d.y,-.1) && close(s.y,.2) && (close(width,2)||close(width,1.18)) &&
+      depth > 2 && depth < 14 && close(alongX?d.z:d.x,0) &&
+      close(Math.abs(alongX?d.x:d.z),(size+depth)/2);
+  });
+  if (!deck) return;
+  const delta = deck.root.position.clone().sub(origin);
+  const angle = Math.atan2(delta.x,delta.z);
+  const local = p => p.clone().sub(origin).applyAxisAngle(up,-angle);
+  const piece = entry => {
+    const [w,h,d]=entry.root.scale.toArray();
+    return { name:entry.name, position:local(entry.root.position).toArray(), scale:Math.abs(delta.x)>.1?[d,h,w]:[w,h,d] };
+  };
+  const hidden = [meadow,deck], pieces = [piece(deck)];
+  const [width,,length] = pieces[0].scale;
+  for (const entry of objects) {
+    if (!box(entry,'Rail') && !box(entry,'Post')) continue;
+    const part = piece(entry), [x,y,z] = part.position, [w,h,d] = part.scale;
+    if(!close(Math.abs(x),width/2-.08) || z < size/2 || z > size/2+length) continue;
+    const post=part.name==='Post';
+    if (post ? !(close(w,.14)&&close(h,.88)&&close(d,.14)&&close(y,.391)) :
+      !(close(w,.09)&&close(h,.105)&&(close(y,.301)||close(y,.721))&&d<=length&&d>1)) continue;
+    if(pieces.length>=17) return;
+    pieces.push(part);
+    hidden.push(entry);
+  }
+  const props = [];
+  for (const item of scenery) {
+    const p = local(new T.Vector3(...item.position));
+    if (Math.abs(p.y)<.2 && Math.max(Math.abs(p.x),Math.abs(p.z))<=size/2+.1)
+      props.push({x:p.x,z:p.z,radius:scenerySize(item).radius,id:item.id,
+        lamp:item.assetId==='lighthouse-small-v1' ? 2.52*item.scale : 0});
+  }
+  let landing=0;
+  if(portal) {
+    const pad=local(portal.outside);
+    if (!close(pad.x,0) || !close(pad.z,size/2+length+1.5)) return;
+    const platform=objects.find(e=>box(e,'Outside landing') &&
+      local(e.root.position).distanceTo(new T.Vector3(0,-.1,pad.z))<.002 &&
+      e.root.scale.distanceTo(new T.Vector3(3.2,.2,3.2))<.002);
+    if (!platform) return;
+    hidden.push(platform);
+    landing=pad.z;
+  }
+  return {size,angle,origin,hidden,pieces,props,landing};
+}
+
+function sunlight(night, mobile, sun, size, landing) {
+  const sky = new T.HemisphereLight(night?0x879afa:0xc2e5ff,night?0x705b9c:0xcbb99a,night ? .98 : 1.49);
+  const key = new T.DirectionalLight(night?0x9ecbff:0xffedce,night?1.25:3.16);
+  const fill = new T.DirectionalLight(night?0xaa84f5:0xdceeff,night ? .61 : .68);
+  fill.position.set(-.8,.46,.92);
+  const radius = Math.max(10,(landing || size/2+10)/2+size/4+3);
+  key.target.position.z = radius - size/2 - 2;
+  key.position.copy(key.target.position).addScaledVector(sun,42);
+  key.castShadow=true;
+  const shadow = key.shadow;
+  shadow.mapSize.setScalar(mobile?1024:2048);
+  Object.assign(shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:1,far:86});
+  shadow.camera.updateProjectionMatrix();
+  shadow.bias=-.00019;
+  shadow.normalBias=.022;
+  // Only static architecture and plants cast into this map. A walking player
+  // should not require a second render of the whole island on every frame.
+  shadow.autoUpdate=false;
+  shadow.needsUpdate=true;
+  return {key,lights:[sky,key,key.target,fill]};
+}
+
+function playerShadow() {
+  const circle = new T.CircleGeometry(.46,24).rotateX(-Math.PI/2);
+  const material = new T.ShaderMaterial({
+    transparent:true, depthWrite:false,
+    vertexShader:`varying vec2 v; void main(){v=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 v; void main(){gl_FragColor=vec4(.055,.04,.018,.49*(1.-smoothstep(.05,.5,length(v))));}`,
+  });
+  return new T.Mesh(circle,material);
+}
+
+// A transient render layer. Mesh picking, collision generation, project saves
+// and exports keep using the same authored geometry and verified route.
+export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,lights,helpers,mobile,lighting}) {
+  if (lighting==='original' || lighting==='neutral') return;
+  const layout = coastalLayout(objects,walk,portal,scenery.items);
+  if (!layout) return;
+  const {angle,origin,props,hidden,size,landing}=layout;
+  const night = lighting==='moonlight';
+  const sun = (night ? new T.Vector3(.081,.208,-1) : new T.Vector3(.77,.84,-.52)).normalize();
+  let level = -1.42;
+  if (!portal) {
+    // Keep the source map above water, even with sloping banks. Leave very
+    // deep or large landscapes alone instead of placing cliffs through them.
+    const bounds = new T.Box3();
+    for (const e of objects) if (e.kind==='model') bounds.expandByObject(e.root);
+    level = Math.min(level,bounds.min.y-origin.y-.18);
+    if (level < -4 || bounds.getSize(new T.Vector3()).length()>64) return;
+  }
+  const options = {...layout,level,night,sun,mobile};
+  const group = new T.Group();
+  group.name = 'Coastal island';
+  group.position.copy(origin);
+  group.rotation.y=angle;
+  const air = coastalAir(options);
+  const archipelago = coastalHorizon(options);
+  archipelago.position.y = level;
+  const land = coastalGround(options);
+  land.add(coastalBridge(options),coastalFlora(options));
+  land.traverse(o=>{ if(o.isMesh) o.castShadow=o.receiveShadow=true; });
+  const {lights:coastLights,key} = sunlight(night,mobile,sun,size,landing);
+  const shade = playerShadow();
+  group.add(land,air.group,archipelago,shade,...coastLights);
+  if (night) group.add(harbourLights(options));
+  group.visible = false;
+  scene.add(group);
+  const fog = new T.FogExp2(air.mist,.007);
+  const original = { fog:scene.fog, shadow:renderer.shadowMap.enabled, type:renderer.shadowMap.type,
+    fov:camera.fov, far:camera.far };
+  const mute = [...lights,...hidden.map(o=>o.root)];
+  // The interior scene must never be flooded by the seascape. Switch at the
+  // actual outside pad and restore the original visibility on the return trip.
+  if (portal) {
+    for (const o of objects) {
+      if(o.kind==='model' || !portal.isOutside(o.root.position)) mute.push(o.root);
+    }
+    // The portal rings are separate from the solid pads. Leaving the indoor
+    // pair visible would draw a second return marker out over the water.
+    for (const helper of helpers) {
+      if (helper.name==='portal' && !portal.isOutside(helper.position)) mute.push(helper);
+    }
+    for (const prop of scenery.items) {
+      const root = scenery.rootFor(prop.id);
+      if (root && !portal.isOutside(root.position)) mute.push(root);
+    }
+  }
+  const visible = mute.map(o=>o.visible);
+  const casters=[];
+  for (const prop of props) scenery.rootFor(prop.id)?.traverse(o=>{
+    if (o.isMesh) casters.push([o,o.castShadow,o.receiveShadow]);
+  });
+  function show(active) {
+    const fov = active ? (camera.aspect<.85 ? 69 : 54) : original.fov;
+    if (group.visible === active && camera.fov === fov) return;
+    group.visible = active;
+    mute.forEach((o,i)=>{o.visible = active ? false : visible[i];});
+    for(const [o,cast,receive] of casters) {
+      o.castShadow = active || cast;
+      o.receiveShadow = active || receive;
+    }
+    renderer.shadowMap.enabled = active || original.shadow;
+    renderer.shadowMap.type = active ? T.PCFShadowMap : original.type;
+    key.shadow.needsUpdate = active;
+    scene.fog = active ? fog : original.fog;
+    camera.far = active ? Math.max(360,original.far) : original.far;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+  let elapsed=0;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  return {
+    update(player,dt) {
+      const p=player.position;
+      show(!portal || portal.isOutside(p));
+      if(!group.visible) return false;
+      if (!reduced.matches) elapsed+=dt;
+      air.update(elapsed);
+      shade.position.copy(p).sub(origin).applyAxisAngle(up,-angle);
+      shade.visible=player.grounded && Math.abs(shade.position.y)<.13;
+      shade.position.y+=.012;
+      return true;
+    },
+    reflect() {
+      if (group.visible) air.reflect?.(renderer,scene,camera);
+    },
+    refresh() {
+      key.shadow.needsUpdate = group.visible;
+    },
+    dispose(clean) {
+      show(false);
+      scene.remove(group);
+      key.shadow.dispose();
+      air.dispose();
+      clean(group);
+    },
+  };
+}

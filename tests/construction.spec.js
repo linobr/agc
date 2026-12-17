@@ -322,6 +322,17 @@ test('a closed room offers a pair of portals and verifies the outside deck in bo
   await expect(page.locator('#projectStatus')).toContainText('Project opened');
   await page.click('#walkBtn');
   expect(project.editor.bridgePath).toHaveLength(4);
+  const renderState = () => page.evaluate(() => {
+    const { objects, renderer, camera } = window.agcDebug;
+    return {
+      rings:objects[0].root.parent.getObjectsByProperty('name','portal').filter(o=>o.visible).length,
+      room:objects.find(o=>o.kind==='model').root.visible,
+      deck:objects.find(o=>o.name==='Bridge deck').root.visible,
+      shadows:renderer.shadowMap.enabled, fov:camera.fov,
+    };
+  });
+  const indoors = await renderState();
+  expect(indoors).toMatchObject({ room:true, deck:true, rings:4 });
   const guide = page.locator('#followPath');
   await expect(guide).toHaveText('Follow path');
   await expect(page.locator('#portalCue')).toContainText('Blue portal');
@@ -334,10 +345,16 @@ test('a closed room offers a pair of portals and verifies the outside deck in bo
       const p = window.agcDebug.walk.player;
       return [p.portalVersion, p.respawnVersion, p.grounded, p.position.x, p.position.z];
     });
+    expect(await renderState()).toEqual(uses === 1 ?
+      { room:false, deck:false, shadows:true, fov:54, rings:2 } : indoors);
     expect(player.slice(0, 3)).toEqual([uses, 1, true]);
     expect(Math.hypot(player[3] - tx, player[4] - tz)).toBeLessThan(.3);
   }
   await page.keyboard.press('Escape');
+  expect(await renderState()).toEqual(indoors);
+  const afterWalk = await save(page);
+  expect(afterWalk.objects).toEqual(project.objects);
+  expect(afterWalk.scenery).toEqual(project.scenery);
   await page.click('#portalGameBtn');
   await expect(page.locator('#gameMessage')).toContainText('Press W ↑ to reach the blue portal');
   await expect(page.locator('#portalCue')).toBeHidden();

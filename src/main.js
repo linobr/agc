@@ -1,4 +1,5 @@
 import { bridgeGuide } from './bridge-guide.js';
+import { createCoast } from './coastal-world.js';
 import { attachedTo } from './prop-actions.js';
 import { FrameMeter } from './scan-intelligence.js';
 import { proxyForEntry } from './scan-optimize.js';
@@ -364,7 +365,7 @@ scene.add(walkHelpers);
 const raycaster = new THREE.Raycaster(),
   pointer = new THREE.Vector2(),
   planeHit = new THREE.Vector3();
-canvas.addEventListener('webglcontextrestored', () => { redraw = true; preview?.invalidate(); });
+canvas.addEventListener('webglcontextrestored', () => { redraw = true; preview?.invalidate(); walkView?.coast?.refresh(); });
 document.addEventListener('visibilitychange', requestDraw);
 const resize = () => {
   const r = viewport.getBoundingClientRect();
@@ -2174,6 +2175,11 @@ function startWalk(withGame = false) {
   transform.detach(); transform.enabled = false; orbit.enabled = false;
   ground.visible = false; grid.visible = false;
   camera.near = 0.03; camera.updateProjectionMatrix();
+  walkView.coast = createCoast({
+    objects, walk:walkData, portal:walkView.portal, scenery:sceneryLayer, scene, renderer, camera,
+    helpers:walkHelpers.children,
+    lights:[hemisphere,key,fill], mobile:touchInput.matches, lighting:presentation.lighting,
+  });
   $("walkLabel").textContent = 'Back to Editor'; $("walkRespawn").hidden = false;
   $("sceneStatus").textContent = withGame ? 'GAME TEST' : 'WALK TEST';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = true;
@@ -2190,6 +2196,7 @@ function stopWalk() {
   $('gameBtn').disabled = false; $('gameHud').hidden = true; $('gameWin').hidden = true;
   $('routeCue').hidden = true;
   const visual = walkHelpers.getObjectByName('player'); walkHelpers.remove(visual); cleanNode(visual);
+  walkView.coast?.dispose(cleanNode);
   camera.position.copy(walkView.position); orbit.target.copy(walkView.target);
   camera.near = walkView.near; camera.far = walkView.far; camera.updateProjectionMatrix();
   walkView = null; orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
@@ -2288,9 +2295,22 @@ function updateWalk(dt) {
   const visual = walkHelpers.getObjectByName('player');
   visual.position.copy(p).y += 0.9;
   visual.userData.move(dt, x, z, walkPlayer.grounded);
-  const avatarInView = walkView.follow(camera, p, dt, look);
+  const onCoast = walkView.coast?.update(walkPlayer,dt);
+  const view = onCoast && !look.firstPerson
+    ? {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.385)} : look;
+  const avatarInView = walkView.follow(camera, p, dt, view);
   visual.visible = avatarInView && $('walkMarkers').checked;
-  if (gameSession) { gameplayEditor.sync(gameSession); updateGameHud(avatarInView); }
+  // Keep indoor objectives from floating over the ocean when looking back.
+  if (gameSession || (walkView.portal && onCoast !== walkView.onCoast)) {
+    walkView.onCoast = onCoast;
+    gameplayEditor.sync(gameSession);
+    if (onCoast && walkView.portal) {
+      for (const root of gameplayEditor.nodes.values()) {
+        if (!walkView.portal.isOutside(root.position)) root.visible = false;
+      }
+    }
+  }
+  if (gameSession) updateGameHud(avatarInView);
   else if (walkView.portal) {
     const [point, label] = walkDestination(walkView.portal, walkPlayer);
     const dx = point.x - p.x, dz = point.z - p.z;
@@ -2479,7 +2499,10 @@ function loop() {
   scanEditor.tick();
   if ($("loadingOverlay").hidden) {
     if (preview && !$("emptyState").hidden) preview.draw();
-    else renderer.render(scene, camera);
+    else {
+      walkView?.coast?.reflect();
+      renderer.render(scene, camera);
+    }
     redraw = false;
   }
 }
