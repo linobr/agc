@@ -8,6 +8,11 @@ import { buildRegions } from './walk-regions.js';
 export const LIMITS = { triangles: 100000, references: 500000, perCell: 4000, cell: 2 };
 const radius = 0.3;
 const jumpSpeed = 4.2;
+// Keep initial and alternative starts at the same capsule clearance on slopes.
+export function spawnPoint(triangle, point = triangle.getMidpoint(new THREE.Vector3())) {
+  point.y += radius * (1 / triangle.walkNormal.y - 1) + .04;
+  return point;
+}
 const gravity = 9.82;
 const launchSpeed = Math.sqrt(2 * gravity * 3); // Three metres of rise at full headroom.
 const offsets = [0.3, 0.6, 0.9, 1.2, 1.5];
@@ -193,12 +198,8 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
   // Bounded, distributed attempts within the largest regions rather than the first tiny triangles.
   let attempts = 0;
   const largest = regions.slice(0,16);
-  const spawnPoint = t => {
-    const p = t.getMidpoint(new THREE.Vector3());
-    p.y += radius * (1 / t.walkNormal.y - 1) + .04;
-    return p;
-  };
-  for (const region of room ? roomFloorRegions(largest) : largest) {
+  const ranked = room ? roomFloorRegions(largest) : largest;
+  for (const region of ranked) {
     const middle = room && roomSpawnTriangle(region);
     if (middle) {
       attempts++;
@@ -212,6 +213,27 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
       if (validateSpawn(p).valid) { spawn=p; activeRegion=region; break; }
     }
     if (spawn || attempts>=512) break;
+  }
+  // On sparse floors furniture can cover every triangle centre. Try
+  // points inside the larger faces without moving an already valid start.
+  if (!spawn) {
+    let remaining = 96;
+    outer: for (const region of ranked) {
+      const stride = Math.max(1, Math.ceil(region.triangles.length / 128));
+      for (let i = 0; i < region.triangles.length; i += stride) {
+        const t = region.triangles[i];
+        if (t.getArea() < .5) continue;
+        for (const corner of [t.a, t.b, t.c]) {
+          const p = spawnPoint(t, t.getMidpoint(new THREE.Vector3()).lerp(corner, .5));
+          if (validateSpawn(p).regionId === region.id) {
+            spawn = p;
+            activeRegion = region;
+            break outer;
+          }
+          if (--remaining === 0) break outer;
+        }
+      }
+    }
   }
   return { inputTriangles: count, triangles, candidates, regions, activeRegion, portals: portalPairs(entries, support, clear), area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
     nearby, trianglesIn: query, clear, support, validateSpawn, wallBetween, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,

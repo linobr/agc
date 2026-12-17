@@ -14,7 +14,7 @@ import { objectFollowup, changeObject, withLaunch, conversationPreview } from '.
 import { islandRequest } from './island-request.js';
 import { LARGE_ISLAND_SIZE } from './walk-build.js';
 import { matchBuild } from './build-combination.js';
-import { combinedChatPlan, combinedScanPlan } from './chat-combination.js';
+import { combinedChatPlan, combinedScanPlan, lightingCommand } from './chat-combination.js';
 import { verifiedJumpPickup } from './jump-verification.js';
 import { initPromptChat } from './prompt-chat.js';
 import { gameSummary } from './game-summary.js';
@@ -48,12 +48,11 @@ function isQuestion(text) {
 
 // Only explicit lighting requests bypass the game planner.
 function lightingPreview(text, settings) {
-  const command = normalizeRequest(text)
-    .replace(/^(?:(?:set|switch|change) (?:the )?(?:lighting|time of day|scene|map) to|(?:switch|change|go)(?: back)? to|make it|turn on|use) /, '');
-  if (/^(?:moonlight|night(?:time| time| mode)?|nacht(?:modus)?|mach(?:e)? (?:es )?nacht|verwandle die umgebung in eine nachtlandschaft)$/.test(command)) {
+  const command = lightingCommand(normalizeRequest(text));
+  if (command === 'Night') {
     return { presentation: { ...settings, lighting: 'moonlight', background: 'dark' }, summary: 'Preview moonlight and a deep blue sky.' };
   }
-  if (/^(?:daylight|day(?:time| time| mode)?|tag(?:eslicht)?|mach(?:e)? (?:es )?tag)$/.test(command)) {
+  if (command === 'Daylight') {
     return { presentation: { ...settings, lighting: 'studio', background: 'light' }, summary: 'Preview daylight and a light background.' };
   }
 }
@@ -382,8 +381,8 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     input.focus();
   };
   const snapshot = () => {
-    const { walk, scenery, definitions, route, presentation, timeLimit } = read();
-    return { walk, sceneryRef: scenery, key: JSON.stringify([walk?.spawn, definitions, route, presentation, timeLimit]) };
+    const { walk, scenery, definitions, route, presentation, timeLimit, spawnChange } = read();
+    return { walk, sceneryRef: scenery, key: JSON.stringify([walk?.spawn, spawnChange?.spawnMode, definitions, route, presentation, timeLimit]) };
   };
   const current = saved => {
     const now = snapshot();
@@ -510,7 +509,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     const brief = confirmed || text;
     if (isQuestion(brief)) return;
     const { sceneName, scenery } = read();
-    const island = mode !== 'mission' && islandRequest(brief);
+    const island = mode !== 'mission' && islandRequest(brief, sceneName);
     if (island) {
       // "Make it bigger" must still resize a selected house, tree, etc.
       // A named island is resolved at submission so multiple matches can be shown.
@@ -550,7 +549,9 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     checkCapacity({ groups }, state);
     const extra = commands.length > 0 && conversationPreview({ reply: 'Preview', commands, groups: [] },
       state, controls.selectionId, { lightingPreview, checkCapacity, describeScenery });
-    const change = planBuild(intent, groups, extra);
+    const change = await planBuild(intent, groups, extra, { signal, progress:message });
+    if (pending !== request) return;
+    if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
     if (change.additions?.some(o => o.kind === 'asset') && !await loadModels(change.additions, request, allowOnline)) return;
     const notes = [change.summary];
     if (groups.length) notes.push(describeScenery(groups, true).slice(0, -1) + ' on the new ' + intent.kind + '.');
@@ -559,7 +560,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       (allowOnline ? 'Not found in the 3D libraries: ' : 'Not found locally: ') + missing.join(', ') + '.');
     proposal = { ...snapshot(), ...extra, ...change, summary: notes.join(' '), partial: !!missing.length };
     if (proposal.launch) describeLaunch();
-    else message(proposal.summary, proposal.partial || !!change.construction.portal);
+    else message(proposal.summary, proposal.partial || !!change.construction.portal || !!change.spawnChange);
   }
   // Reuse the existing game tools in the default chat, including their
   // own validation, map picking and local preview. Never discard a clause
@@ -753,7 +754,9 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     syncPicker();
     apply.disabled = blocked || needsSpot();
     undo.disabled = redo.disabled = blocked;
-    apply.textContent = proposal?.replaceId ? (proposal.construction.portal ? 'Replace island with portal access' : 'Replace island') :
+    apply.textContent = proposal?.construction && proposal.spawnChange ?
+      (proposal.replaceId ? 'Move start and replace island' : proposal.construction.portal ? 'Move start and use portal' : 'Move start and build') :
+      proposal?.replaceId ? (proposal.construction.portal ? 'Replace island with portal access' : 'Replace island') :
       proposal?.construction?.portal ? 'Use portal and bridge' :
       proposal?.partial ? 'Apply available changes' : proposal?.replace ? 'Replace gameplay' : 'Apply changes';
     cancel.hidden = !proposal && !pending;

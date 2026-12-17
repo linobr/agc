@@ -32,7 +32,7 @@ export function initScanItems({ entry, camera, renderer, getSpawn, isRoom, scanU
   // rendering, network requests or changes to the detector's cached picks.
   function drawMark(s) {
     const [l,t,r,b] = s.pick.box;
-    const x=(l+r)/2, y=(t+b)/2;
+    const [x,y]=s.pick.anchor ?? [(l+r)/2,(t+b)/2];
     const span=Math.max(r-l,b-t), width=span*size.valueAsNumber/100;
     const windowWidth=Math.min(.21,Math.max(.025,span*1.5,width*1.15));
     s.detail={x,y,windowWidth};

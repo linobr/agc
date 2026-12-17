@@ -75,7 +75,9 @@ export function makeLaunchpadModel(surface = false) {
     add(root, new THREE.CylinderGeometry(.128, .131, .82, 32), .03, ink);
     add(root, circleBand(.106, .119), .45, violet, true);
     root.userData.spin = dt => {
-      if (spinning && !reducedMotion?.matches) rotor.rotation.y = (rotor.rotation.y + 1.7 * dt) % turn;
+      if (!spinning || reducedMotion?.matches) return false;
+      rotor.rotation.y = (rotor.rotation.y + 1.7 * dt) % turn;
+      return true;
     };
   }
   const arrows = [-.043, .025].map(y => new THREE.Shape([

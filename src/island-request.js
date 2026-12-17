@@ -12,7 +12,7 @@ const sides = {
 // in the prompt so the whole request fails to match.
 const home = /\b(next to|beside|(?:to the )?(?:left|right) of|in front of|behind|neben|(?:links|rechts) von|vor|hinter) (?:(?:(?:the|my|our|this) )?(?:current |existing |original |main |first )?(?:object|scan|map|scene|world|island|one)|(?:(?:de[mnr]|die|das|meine[mnr]?|diese[mnr]?) )?(?:(?:aktuell|jetzig|bestehend|vorhanden|erst)e[mnr]? )?(?:objekt|scan|karte|map|welt|insel|szene)|(?:die|der) (?:jetzig|aktuell|erst)e[nr]?)\b/g;
 
-export function islandRequest(text) {
+export function islandRequest(text, sceneName) {
   if (typeof text !== 'string' || text.length > 400 || /[\p{Cc}\p{Cf}]/u.test(text)) return null;
   const input = text.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss')
     .replace(/^(?:bitte,? )?koe?nntest du /, 'kannst du ');
@@ -26,9 +26,9 @@ export function islandRequest(text) {
   if (/\b(?:bridge|footbridge|walkway|brue?cke)\b/.test(s)) {
     // Size must describe the destination, never the bridge or the origin.
     const size = s.match(big);
-    if (!size || !/^ (?:(?:walkable|floating|new|begehbare|schwebende|neue) )?(?:island|isle|insel)\b/.test(s.slice(size.index + size[0].length)) ||
+    if (!size || !/^ (?:(?:walkable|playable|floating|new|second|additional|begehbare|bespielbare|schwebende|neue|zweite|weitere) )*(?:island|isle|insel)\b/.test(s.slice(size.index + size[0].length)) ||
         /\b(?:my|our|this|current|existing|original|main|meiner?|dieser?|jetzigen?|aktuellen?) $/.test(s.slice(0, size.index))) return null;
-    const route = parseBuildRequest(s.replace(big, ''));
+    const route = parseBuildRequest(s.replace(big, ''), sceneName);
     if (route?.kind === 'island') return { mode: 'world', large: true, direction: route.direction };
     return null;
   }

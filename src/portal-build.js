@@ -55,13 +55,13 @@ function indoorSite(walk, path, d, route, reserved) {
 const distances = new Set([1.65, 1.2, 2.25]);
 for (let cm = 100; cm <= 350; cm += 10) distances.add(cm / 100);
 
-export function portalBuild({ kind, direction = 'auto', large = false }, state) {
+export function portalBuild({ kind, direction = 'auto', large = false }, state, retry) {
   const { walk, entries, walkSettings, definitions = [], scenery = [], route, groups = [] } = state;
   if (!walk?.spawn || !['island', 'platform'].includes(kind)) return;
   const capacity = buildCapacity(entries, walk);
   if (capacity < 5) return;
-  const bounds = mapBounds(entries, walk);
-  const reserved = reservedVolumes(scenery, definitions);
+  const bounds = retry?.bounds ?? mapBounds(entries, walk);
+  const reserved = retry?.reserved ?? reservedVolumes(scenery, definitions);
   const sides = ['front', 'right', 'left', 'back'];
   if (direction !== 'auto' && !sides.includes(direction)) return;
   const directions = direction === 'auto' ? sides : [direction];
@@ -89,7 +89,8 @@ export function portalBuild({ kind, direction = 'auto', large = false }, state) 
       position: path.point(outside, floor - .1).toArray(), scale: [3.2, .2, 3.2] },
       pad('Portal · Room', distance), pad('Portal · Outside', outside));
     if (plan.parts.some(p => p.position.some(n => Math.abs(n) > 1e6))) continue;
-    if (remaining === 0) return;
+    if (remaining === 0 || retry?.analyses <= 0) return;
+    if (retry) retry.analyses -= retry.analysisCost;
     remaining--;
     const check = trialWalk(entries, walk, plan.parts, walkSettings);
     const pair = check && roundTrip(check, definitions, path, plan.target, distance, outside, floor, padTop);

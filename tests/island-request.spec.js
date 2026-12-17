@@ -62,6 +62,9 @@ test('size on the bridge or home island never changes the destination', () => {
     'Add a small island with a big bridge', 'Add a large island connected by a bridge and a tree'])
     expect(islandRequest(text), text).toBeNull();
   expect(islandRequest('Build a bridge to a big island')).toEqual(world);
+  const named = 'Create a large second island, then connect it to Pine Island via a bridge.';
+  expect(islandRequest(named, 'Pine Island')).toEqual(world);
+  expect(islandRequest(named, 'Other map')).toBeNull();
 });
 
 test('leave bridge builds, object lists, constraints and other actions for their own handlers', () => {

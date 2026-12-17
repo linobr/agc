@@ -52,6 +52,19 @@ function hasDetail(image) {
   return false;
 }
 
+function tileRegion(box, label, tile, x, y) {
+  if (!Array.isArray(box) || !box.every(Number.isFinite)) return;
+  const hit = region(box.map((v,j) => j % 2
+    ? y + Math.max(0, Math.min(v, tile.height-1))
+    : x + Math.max(0, Math.min(v, tile.width-1))), label);
+  if (!hit || area(hit.box) >= tile.width*tile.height*.91) return;
+  const [l,t,r,b] = hit.box;
+  if ((x > 0 && l <= x+1) || (y > 0 && t <= y+1) ||
+      (x+tile.width < size && r >= x+tile.width-2) || (y+tile.height < size && b >= y+tile.height-2))
+    hit.clipped = true;
+  return hit;
+}
+
 async function propose(model, processor, tile, x, y, maxTokens = 128) {
   if (!hasDetail(tile)) return [];
   const task = '<OD>';
@@ -61,16 +74,8 @@ async function propose(model, processor, tile, x, y, maxTokens = 128) {
   const output = processor.post_process_generation(text, task, tile.size)[task];
   const regions = [];
   for (const [i, box] of (output?.bboxes ?? []).entries()) {
-    if (!Array.isArray(box) || !box.every(Number.isFinite)) continue;
-    const hit = region(box.map((v,j) => j % 2
-      ? y + Math.max(0, Math.min(v, tile.height-1))
-      : x + Math.max(0, Math.min(v, tile.width-1))), output.labels?.[i]);
-    if (!hit || area(hit.box) >= tile.width*tile.height*.91) continue;
-    const [l,t,r,b] = hit.box;
-    if ((x > 0 && l <= x+1) || (y > 0 && t <= y+1) ||
-        (x+tile.width < size && r >= x+tile.width-2) || (y+tile.height < size && b >= y+tile.height-2))
-      hit.clipped = true;
-    regions.push(hit);
+    const hit = tileRegion(box, output.labels?.[i], tile, x, y);
+    if (hit) regions.push(hit);
   }
   return regions;
 }
@@ -87,9 +92,10 @@ export async function discover(model, processor, image) {
   return regions.slice(0, 16);
 }
 
-export async function search(detector, image, query) {
+export async function search(detector, image, query, x=0, y=0) {
   const boxes = await detector(image, [query + '.'], { threshold:.08, top_k:12 });
-  return boxes.map(({ box }) => region([box.xmin,box.ymin,box.xmax,box.ymax], query)).filter(Boolean);
+  return boxes.map(({ box }) => tileRegion([box.xmin,box.ymin,box.xmax,box.ymax],query,image,x,y))
+    .filter(hit => hit && !hit.clipped);
 }
 
 // The fallback descriptions are competing answers for CLIP, never a list
@@ -182,6 +188,34 @@ async function retryDiscovery(views, detector, processor, classify) {
   return views.flatMap(state => state.hits);
 }
 
+// Small items can disappear in a full room view. After a completely empty
+// named search, inspect at most four crops. For one view, scan overlapping
+// quadrants. For several views, check the centre of each. Always recheck
+// against the original image, without promoting a previously rejected box.
+async function retrySearch(views, detector, query, classify) {
+  const deadline = performance.now() + 8000;
+  const tiles = views.length === 1 ? [[0,0],[320,0],[0,320],[320,320]] : [[160,160]];
+  const results = [];
+  for (const { image, view, candidates } of views) {
+    for (const [x,y] of tiles) {
+      if (performance.now() >= deadline) return results;
+      const tile = await image.clone().crop([x,y,x+479,y+479]);
+      if (!hasDetail(tile) || performance.now() >= deadline) continue;
+      const fresh = [];
+      for (const hit of await search(detector, tile, query, x, y)) {
+        // An incorrect box covering an entire table must not suppress a
+        // much smaller item found inside it.
+        if (candidates.some(c => area(c.box) < 4*area(hit.box) && overlaps(hit,c))) continue;
+        candidates.push(hit);
+        fresh.push(hit);
+        if (fresh.length === 2) break;
+      }
+      results.push(...await review(image,fresh,classify,view,{square:true,deadline}));
+    }
+  }
+  return results;
+}
+
 export function normalizeQuery(query) {
   const target = query.trim().toLowerCase().replace(/[.]+$/u, '').trim();
   if (!target && query.trim()) throw Error('Enter a name or leave it empty.');
@@ -201,7 +235,9 @@ export async function recognize({ images, query, detector, processor, classify, 
     const candidates = target ? await search(detector, image, target) : await discover(detector, processor, image);
     const retry = [];
     results.push(...await review(image, candidates, classify, view, { retry }));
-    if (!target) views.push({ view, image, candidates, retry });
+    if (!results.length) views.push({ view, image, candidates, retry });
+    else views.length = 0;
   }
-  return results.length || !views.length ? results : retryDiscovery(views, detector, processor, classify);
+  if (!views.length) return results;
+  return target ? retrySearch(views, detector, target, classify) : retryDiscovery(views, detector, processor, classify);
 }

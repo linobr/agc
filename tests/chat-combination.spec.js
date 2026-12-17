@@ -10,6 +10,9 @@ test('simple chat edits use the same game, challenge and library actions togethe
     ['Make it night, add a guard and build a lighthouse', ['Night', 'Add a guard'], 1],
     ['Add a car and a guard', ['Add a guard'], 1],
     ['Make it night and add two stars', ['Night', 'Add 2 stars'], 0],
+    ['Add a lighthouse, then switch the lighting to moonlight.', ['Night'], 1],
+    ['Add a guard and set the time of day to daytime', ['Add a guard', 'Daylight'], 0],
+    ['Setze einen Baum. Dann stelle die Beleuchtung auf Nacht.', ['Night'], 1],
     ['Mach es Nacht und füge eine Wache hinzu', ['Night', 'Add a guard'], 0],
     ['Build a lighthouse and add a jump pad', ['Add a jump pad'], 1],
     ['Night, two fast chasers, a checkpoint, and a car', ['Night', 'Add 2 fast chasers', 'Add a checkpoint'], 1],
@@ -51,6 +54,8 @@ test('single-purpose lists and incomplete or contradictory combinations keep the
     'Add a guard or a tree', 'Do not add a car and a guard', 'Mach es Nacht und füge keine Wache hinzu',
     'Add a car and remove all enemies', 'Make it night and reset my score', 'What are a guard and a car?',
     'Night and daylight', 'Night and add 6 stars', 'Make it night and add 3 guards and 2 patrols',
+    'Add a tree, then do not turn on night mode', 'Add a guard and change the lighting to day or night',
+    'Add a tree, then set the scene to night and switch the lighting to daylight',
     'Add a car, a tree, a guard, a star and a house', 'Add a car and a guard and', 'Night and add 1,5 stars',
     'Add a car and a guard ' + 'sk-' + 'sample'.repeat(4), 'Night and add a guard\u200b',
   ]) expect(combinedChatPlan(text), text).toBeNull();

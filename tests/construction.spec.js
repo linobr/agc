@@ -154,6 +154,20 @@ test('AI cannot substitute one prop, drop the landing or turn an unrelated reque
   expect(log).toHaveLength(6);
 });
 
+test('an unsized island grows to fit all requested models while keeping its path', async ({ page }) => {
+  const log = await setup(page);
+  await example(page);
+  await talk(page);
+  await ask(page, 'Create a second island with a lighthouse and two palm trees, then connect it back to my map with a bridge. Use moonlight.');
+  await expect(page.locator('#promptStatus')).toContainText('12 × 12 m');
+  await page.click('#applyPrompt');
+  const built = await save(page);
+  expect(built.scenery).toHaveLength(3);
+  expect(built.editor.bridgePath.length).toBeGreaterThan(1);
+  expect(built.objects.find(o => o.name === 'Island meadow').transform.scale[0]).toBe(12);
+  expect(log).toEqual([]);
+});
+
 test('no gap means no false crossing and the next local chat action still works', async ({ page }) => {
   const log = await setup(page);
   await page.setInputFiles('#fileInput', scanFile([-9,0,-9, -9,0,9, 9,0,9, 9,0,-9], [0,1,2,0,2,3]));

@@ -103,6 +103,7 @@ export class ScanEditor {
     const scan=this.entry()?.scan;
     if(!scan?.cleanup.enhance || (before && (this.hooks.busy() || this.preview))) return;
     this.comparing=before;
+    this.hooks.requestDraw();
     activateScan(scan.analysis,scan.derived,scan.cleanup.mode,scan.optimized,before ? null : scan.visual);
     this.enhanceStatus(scan);
   }
@@ -126,6 +127,7 @@ export class ScanEditor {
     }
   }
   update() {
+    this.hooks.requestDraw();
     const entry=this.entry(),scan=entry?.scan;
     if(!scan) {this.helper.visible=false;this.proxyView.visible=false;return;}
     const a=scan.analysis,d=scan.derived,o=scan.optimized,proxy=scan.proxies[scan.cleanup.mode==='original' ? 'original' : 'cleaned'];
@@ -204,6 +206,7 @@ export class ScanEditor {
     config.mode='cleaned';return config;
   }
   updateBox() {
+    this.hooks.requestDraw();
     try {const c=this.crop();this.helper.box.set(new THREE.Vector3().fromArray(c.min),new THREE.Vector3().fromArray(c.max));this.tick();}
     catch {this.helper.visible=false;}
   }
@@ -211,6 +214,7 @@ export class ScanEditor {
     if(this.comparing) this.compare(false);
     this.comparing=false;
     if(this.preview) {
+      this.hooks.requestDraw();
       this.preview.entry.root.visible=true;this.scene.remove(this.preview.root);
       this.preview.derived.geometries.forEach(g=>g.dispose());this.preview.material.dispose();this.preview=null;
       $('cleanupStatus').textContent='Preview cancelled. Applied recipe unchanged.';
@@ -236,9 +240,13 @@ export class ScanEditor {
     const entry=this.entry();
     if(this.comparing && ($('scanPanel').hidden || $('inspector').hidden)) this.compare(false);
     this.proxyView.visible=!!(entry?.scan && $('showProxy').checked && !this.hooks.busy() && !this.preview);
-    if(entry) {entry.root.updateMatrixWorld(true);this.proxyView.matrix.copy(entry.root.matrixWorld);}
-    if(this.preview) this.preview.root.matrix.copy(this.preview.entry.root.matrixWorld);
     this.helper.visible=!!(this.cropping && !$('scanPanel').hidden && entry?.scan && !this.hooks.busy());
+    // The renderer updates the mesh hierarchy once. Only overlays need a
+    // transform here, and they depend on the root rather than its children.
+    if(!entry || !(this.proxyView.visible || this.preview || this.helper.visible)) return;
+    entry.root.updateWorldMatrix(true,false);
+    if(this.proxyView.visible) this.proxyView.matrix.copy(entry.root.matrixWorld);
+    if(this.preview) this.preview.root.matrix.copy(entry.root.matrixWorld);
     if(!this.helper.visible) return;
     const offset=entry.scan.cleanup.mode!=='original' || this.preview ? entry.scan.cleanup.offset : [0,0,0];
     this.helper.matrixWorldAutoUpdate=true;this.helper.updateMatrixWorld(true);

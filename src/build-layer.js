@@ -4,10 +4,26 @@ import { propAction } from './prop-actions.js';
 import { resolveScenery, sceneryName } from './scenery-reference.js';
 import { placeOnLanding } from './landing-scenery.js';
 import { planWalkBuild } from './walk-build.js';
+import { findBuildStart } from './build-start.js';
+
+async function routePlan(intent, state, options) {
+  let failure;
+  function tryPlan(request, current, retry) {
+    try { return planWalkBuild(request, current, retry); }
+    catch (error) {
+      if (error.code !== 'NO_OPEN_EDGE') throw error;
+      if (['island', 'platform'].includes(request.kind)) return portalBuild(request, current, retry);
+      failure ??= error;
+    }
+  }
+  const plan = tryPlan(intent, state) ?? await findBuildStart(intent, state, tryPlan, options);
+  if (!plan) throw failure ?? new Error('No safe round trip found. Choose an open, level player start in Walk or try another direction.');
+  return plan;
+}
 
 // Keep only ordinary static scene objects in projects and undo records.
 // No mesh data, runtime walk analysis or provider-supplied coordinates.
-export function prepareBuild(intent, state) {
+export async function prepareBuild(intent, state, options) {
   // Resolve a replacement against the current scene. Keep it in the editor,
   // undo snapshot and saved project until the whole route is accepted.
   let replacement;
@@ -18,12 +34,18 @@ export function prepareBuild(intent, state) {
       throw new Error(replacement + ' has a gameplay action. Set In game to Decoration first or build a separate island.');
     state = { ...state, scenery: state.scenery.filter(o => o !== item) };
   }
-  let plan;
-  try { plan = planWalkBuild(intent, state); }
-  catch (error) {
-    if (error.code !== 'NO_OPEN_EDGE' || !['island', 'platform'].includes(intent.kind)) throw error;
-    plan = portalBuild(intent, state);
-    if (!plan) throw new Error('No verified exit or clear space for a portal. Move the start to an open area with level ground.');
+  let plan = await routePlan(intent, state, options);
+  let additions;
+  if (state.groups?.length) {
+    try { additions = placeOnLanding(state.groups, plan); }
+    catch (error) {
+      // Only resize an unspecified island. Recheck the full route and all
+      // models on the larger surface before offering a single proposal.
+      if (error.code !== 'LANDING_FULL' || intent.kind !== 'island' || intent.large != null) throw error;
+      options?.signal?.throwIfAborted();
+      plan = await routePlan({ ...intent, large:true }, state, options);
+      additions = placeOnLanding(state.groups, plan);
+    }
   }
   const { parts, summary, hint, waypoints, portal } = plan;
   if (!parts.length || parts.length + state.entries.length > 500)
@@ -36,14 +58,15 @@ export function prepareBuild(intent, state) {
     };
   });
   const change = { construction: { objects, present: true, waypoints, portal }, summary, hint };
+  if (plan.spawnChange) change.spawnChange = plan.spawnChange;
   if (replacement) {
     change.replaceId = intent.replaceId;
     change.scenery = state.scenery;
     change.summary = 'Replace ' + replacement + ' with a walkable island. ' + summary;
   }
-  if (state.groups?.length) {
-    change.additions = placeOnLanding(state.groups, plan);
-    change.scenery = [...(state.scenery || []), ...change.additions];
+  if (additions) {
+    change.additions = additions;
+    change.scenery = [...(state.scenery || []), ...additions];
   }
   return change;
 }
@@ -69,7 +92,7 @@ export function buildPreview(scene, camera, controls, dispose) {
     restore({ position: target.clone().add(offset), target });
   }
   return {
-    show(construction, spawn) {
+    show(construction, spawn, newStart) {
       if (preview) {
         scene.remove(preview);
         dispose(preview);
@@ -78,6 +101,15 @@ export function buildPreview(scene, camera, controls, dispose) {
       }
       if (!construction) return;
       preview = new THREE.Group();
+      if (newStart) {
+        const marker = new THREE.Mesh(new THREE.ConeGeometry(.28, .85, 16),
+          new THREE.MeshBasicMaterial({ color:0x236bff, depthTest:false, transparent:true }));
+        marker.position.fromArray(newStart);
+        marker.position.y += .5;
+        marker.rotation.z = Math.PI;
+        marker.renderOrder = 10;
+        preview.add(marker);
+      }
       const geometry = new THREE.BoxGeometry();
       const materials = new Map();
       for (const { transform, color } of construction.objects) {

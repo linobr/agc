@@ -116,7 +116,9 @@ export function makeScanCopy(renderer, model, object) {
       setPad(enabled,selected);
     };
     group.userData.spin = dt => {
-      if (active && !reducedMotion?.matches) body.rotation.y = (body.rotation.y + 2.7 * dt * speed) % (Math.PI*2);
+      if (!active || !speed || reducedMotion?.matches) return false;
+      body.rotation.y = (body.rotation.y + 2.7 * dt * speed) % (Math.PI*2);
+      return true;
     };
   } else {
     const outline = new LineSegments(new EdgesGeometry(new BoxGeometry()), new LineBasicMaterial({color:0xff5200}));

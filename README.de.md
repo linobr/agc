@@ -172,7 +172,11 @@ Schreibe im Chat **AI Prompt** einen Wunsch mit bis zu 400 Zeichen. Du kannst sc
 
 Probiere «Füge eine Insel mit einer Brücke und einen Baum hinzu» oder «Make it night, add an island connected with a bridge and also a tree». Du kannst eine Verbindung mit Dekorationen und weiteren Spieländerungen kombinieren. Bibliotheksmodelle stehen auf der neuen Insel oder Plattform. Spielaktionen beziehen sich auf die bisherige Karte. Bei fehlenden Modellen zeigt AGC vor der Übernahme, welche Teile verfügbar sind.
 
+Du kannst den Wunsch auf mehrere Sätze verteilen, etwa «Build a large island with a bridge. On it, add a small lighthouse and a palm tree. Set the scene to night.» Falls du die Inselgrösse offenlässt und die Modelle den Weg versperren würden, prüft AGC eine grössere Insel mit 12 × 12 m.
+
 Wenn AGC in einem geschlossenen Raum Platz für einen alternativen Zugang findet, bietet die Vorschau **Use portal and bridge** an. Betritt die blaue Bodenplatte, um zur Aussenplattform mit Brücke zu gelangen. Verlasse die Platte, bevor du sie für den Rückweg erneut betrittst. AGC prüft beide Richtungen und lässt die Wände des Scans intakt.
+
+**Falls vom automatischen Start aus keine sichere Verbindung gelingt**, prüft AGC weitere Positionen im Umkreis von 6 m auf derselben begehbaren Fläche. Bei erfolgreichem Hin- und Rückweg zeigt die Vorschau die Entfernung und eine blaue Markierung. Erst mit der Übernahme wird der neue Start fest gespeichert. **Discard** verwirft den Vorschlag. **Undo** stellt den ursprünglichen Start und die Szene wieder her. Manuell gesetzte Starts und bestehende Routen bleiben geschützt. Falls die Suche erfolglos bleibt, wähle unter **Advanced → Walk** einen freien Platz.
 
 Bei neuen Portalverbindungen speichert **Save Project** auch die Wegpunkte. Wähle **Walk Test → Follow path** für den Hinweg und **Walk back** für den Rückweg. Die Richtungspfeile folgen der Kamera. Mit eigener Bewegung oder einem Sprung übernimmst du die Steuerung.
 
@@ -203,7 +207,7 @@ Du kannst eine Scan-Aktion mit Modellen, Licht oder Spielaktionen kombinieren. P
 
 - **Suggest items after each import in this tab** sucht nach jedem neuen Modellimport automatisch nach Gegenständen. Über **Scan items** prüfst du die Vorschläge. Beim Neuladen endet die Automatik. Jede Änderung braucht deine Bestätigung.
 - Probiere «Turn all items in my scan into collectibles» oder wähle **Collectible → Use all … matches**. Die Vorschau nennt ausgelassene Stellen. **Undo** nimmt die gesamte Gruppe zurück.
-- Lasse die Suche für eine automatische Erkennung mit Florence-2 leer oder gib einen englischen Objektnamen für Grounding DINO ein. CLIP prüft die vorgeschlagenen Bildausschnitte. Die Analyse von bis zu vier Ansichten bleibt auf dem Rechner.
+- Lasse die Suche für eine automatische Erkennung mit Florence-2 leer oder gib einen englischen Objektnamen für Grounding DINO ein. Bleibt die Namenssuche in den Gesamtansichten ohne Treffer, prüft AGC bis zu vier vergrösserte Ausschnitte. CLIP prüft die Vorschläge. Die Analyse bleibt auf dem Rechner.
 - Wähle bei Innenräumen **Around player start**. Für kleine Gegenstände zoome im Editor heran und wähle **Current view**. Prüfe die Position und korrigiere sie bei Bedarf per Fingertipp.
 - Die Erkennung braucht keinen API-Schlüssel. Die Modellanbieter erhalten nur Downloadanfragen. Scanansichten und Suchbegriffe bleiben bei der Erkennung auf deinem Gerät. Der OpenAI-Chat ist eine separate Funktion.
 - Probiere «Find objects in my scan» oder «Turn the fidget spinner in my scan into a jump challenge». **Extract 3D item** speichert die von MediaPipe freigestellte sichtbare Oberfläche als eigene GLB. Das funktioniert auch mit einer von Hand markierten Stelle, ohne die Suche einzurichten. Beim ersten Mal lädt der Browser rund 18 MB, darunter das Magic-Touch-Modell von Google und Werkzeuge von AGC. Verdeckte Rückseiten fehlen. Prüfe die Kanten in der Vorschau.

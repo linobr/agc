@@ -178,6 +178,52 @@ test('blank frames, successful discovery and literal named searches never schedu
   expect(()=>normalizeQuery(' ... ')).toThrow('Enter a name');
 });
 
+test('an empty named search finds a small item inside a rejected table and preserves full-view coordinates',async()=>{
+  const {run,crops}=visionFixture(()=>empty,()=>{throw Error('Unexpected discovery')});
+  const widths=[], scores=[rank('background',.91),rank('fidget spinner',.84)];
+  const hits=await run({query:'fidget spinner',detector:(tile,labels)=>{
+    expect(labels).toEqual(['fidget spinner.']);
+    widths.push(tile.width);
+    if(tile.width===800)return [{box:{xmin:200,ymin:180,xmax:680,ymax:620}}];
+    if(widths.length===2)return [{box:{xmin:430,ymin:167,xmax:479,ymax:210}}]; // cut edge
+    if(widths.length===5)return [{box:{xmin:126,ymin:112,xmax:165,ymax:147}}];
+    return [];
+  },classify:()=>scores.shift()});
+  expect(widths).toEqual([800,480,480,480,480]);
+  expect(scores).toHaveLength(0);
+  expect(hits).toEqual([{view:0,label:'fidget spinner',score:.84,box:[446/800,432/800,485/800,467/800]}]);
+  const [l,t,r,b]=crops.at(-1);
+  expect(l).toBeLessThan(446); expect(t).toBeLessThan(432);
+  expect(r).toBeGreaterThan(485); expect(b).toBeGreaterThan(467);
+  expect(r-l).toBe(b-t);
+});
+
+test('named close-ups never promote a previously rejected crop or run after a successful search',async()=>{
+  const {run}=visionFixture(()=>empty,()=>{throw Error('Unexpected discovery')});
+  const item={box:{xmin:100,ymin:100,xmax:152,ymax:152}};
+  let detections=0, reviews=0;
+  const detector=()=> ++detections<=2 ? [item] : [];
+  const hits=await run({query:'badge',detector,classify:()=> ++reviews===1?rank('background',.9):rank('badge',.9)});
+  expect(hits).toEqual([]);
+  expect(reviews).toBe(1);
+  detections=0;
+  expect(await run({query:'badge',detector,classify:()=>rank('badge',.9)})).toHaveLength(1);
+  expect(detections).toBe(1);
+});
+
+test('four room views get at most four extra detection passes with strict review and distinct view IDs',async()=>{
+  const {run}=visionFixture(()=>empty,()=>{throw Error('Unexpected discovery')});
+  const widths=[];
+  let reviews=0;
+  const hits=await run({query:'badge',images:Array.from({length:4},pngHeader),detector:tile=>{
+    widths.push(tile.width);
+    return tile.width===800?[]:[60,180,300].map(x=>({box:{xmin:x,ymin:80,xmax:x+40,ymax:120}}));
+  },classify:()=>rank('badge',++reviews===6?.9:.59)});
+  expect(widths).toEqual([800,800,800,800,480,480,480,480]);
+  expect(reviews).toBe(8);
+  expect(hits).toEqual([{view:2,label:'badge',score:.9,box:[340/800,240/800,380/800,280/800]}]);
+});
+
 test('square crops cannot smuggle a borderline, malformed or competing score through review', async () => {
   const proposal = { bboxes:[[290,100,370,330]], labels:['Thermometer'] };
   for (const result of [rank('thermometer',.59),rank('thermometer',NaN),rank('thermometer',.74,-.1),

@@ -99,7 +99,11 @@ Check the objects and dashed route in the scene. Collapse the chat for more spac
 
 Try “Add an island connected with a bridge and plant a tree on it” or “Make it night, add a connected island with a bridge and a tree”. The chat combines one physical connection with decorations and other supported changes. Library models go on the new island or platform. Gameplay additions use the current map. Missing models are listed before you choose whether to apply the available changes.
 
+You can also use several sentences, for example “Build a large island with a bridge. On it, add a small lighthouse and a palm tree. Set the scene to night.” If you leave the island size open and the models would block the path, AGC retries on a 12 × 12 m island.
+
 In a closed room, AGC can offer an alternative when it finds clear space. Choose **Use portal and bridge** to link two blue pads. Walk onto the indoor pad to reach the outside landing, then cross the bridge. Step off the pad before returning to it. AGC checks both directions and keeps the original walls intact.
+
+**If the automatic start is blocked**, AGC first tries to keep it, then checks nearby positions within 6 m on the same walkable surface. The preview shows the distance and a blue marker if it finds a working round trip. Applying the preview saves the new position as a fixed start. **Discard** keeps your original start. **Undo** restores it along with the previous scene. Manual starts and existing guided routes are protected. If no candidate works, choose a clear spot under **Advanced → Walk**.
 
 For new portal connections, **Save Project** keeps the waypoints. Select **Walk Test → Follow path** to cross, then **Walk back** to return. The arrows follow your view. Move or jump to take control at any point.
 
@@ -130,7 +134,7 @@ You can combine a scan action with models, lighting or a gameplay change in one 
 
 - **Suggest items after each import in this tab** optionally looks for objects after you import a new model. Click **Scan items** to review the results. Reloading clears the preference. There are no automatic edits.
 - Try “Turn all items in my scan into collectibles” or select **Collectible → Use all … matches**. The preview lists skipped placements. You can undo the batch in one step.
-- Leave **Find an object** blank to discover items with Florence-2, or enter an English object name for Grounding DINO. CLIP checks candidate crops. AGC maps the marked point back onto the scan. Review each suggestion, especially when only one view matches.
+- Leave **Find an object** blank to discover items with Florence-2, or enter an English object name for Grounding DINO. If a named search finds nothing in the full views, AGC checks up to four close-ups. CLIP checks candidate crops. AGC maps the marked point back onto the scan. Review each suggestion, especially when only one view matches.
 - Choose **Around player start** to look inside rooms or **Current view** after zooming in. Search uses up to four rendered views on the same computer. A small, hidden or blurry item may be missed. Tap to correct the point.
 - Scan analysis needs no API key. Model hosts receive download requests only. Scan views and object names stay on your device during recognition. OpenAI chat is a separate feature.
 - Try “Find objects in my scan” or “Turn the fidget spinner in my scan into a jump challenge”. For a separate model choose **Extract 3D item** and check the MediaPipe cutout before saving. This also works from a hand-marked point without setting up search. First use in the browser downloads about 18 MB including the Magic Touch model from Google and tools from AGC. This captures a visible surface. It cannot reconstruct a hidden underside.

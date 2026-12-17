@@ -27,7 +27,11 @@ export function placeOnLanding(groups, { parts, checkedWalk, forward }) {
       spots.push(item);
     }
     const item = spots.find(o => scenerySupported(o, checkedWalk));
-    if (!item) throw new Error('These models do not all fit on the new landing with a clear path. Try smaller or fewer models. Nothing was added.');
+    if (!item) {
+      const error = new Error('These models do not all fit on the new landing with a clear path. Try smaller or fewer models. Nothing was added.');
+      error.code = 'LANDING_FULL';
+      throw error;
+    }
     placed[index] = { ...item, id: MathUtils.generateUUID() };
   }
   return placed;

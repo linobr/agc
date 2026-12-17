@@ -88,9 +88,11 @@ export class GameplayEditor {
     this.definitions.push(o); this.createNode(o); this.select(o.id); this.onChange();
   }
   tickLaunchpads(dt) {
+    let animated = false;
     for (const node of this.launchpads) {
-      if (node.visible && node.parent.visible) node.userData.spin(dt);
+      if (node.visible && node.parent.visible && node.userData.spin(dt)) animated = true;
     }
+    return animated;
   }
   makeNode(o) {
     if (o.scanCopy) {

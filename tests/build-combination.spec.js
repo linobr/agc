@@ -49,6 +49,52 @@ test('directions, catalogs, counts and modifiers survive composition', () => {
   expect(matchBuild(crossing + ' and an ambulance').models).toEqual({ groups: [], missing: ['ambulance'] });
 });
 
+test('scenery can sit between the new destination and its connection to the scan', () => {
+  const models = queryLibrary('Add a lighthouse and two palm trees', LIBRARY);
+  for (const text of [
+    'Create a second island with a lighthouse and two palm trees, then connect it back to my map with a bridge.',
+    'Add an island. Put a lighthouse and two palm trees on it, then link it to my scan with a footbridge.',
+    'Build a bridge from my current scan to another island. On the new island, place a lighthouse and two palm trees.',
+    'Bau eine Brücke von meiner Karte zu einer neuen Insel. Platziere dort einen Leuchtturm und zwei Palmen.',
+    'Könntest du eine zweite Insel mit einem Leuchtturm und zwei Palmen hinzufügen und sie mit einer Brücke verbinden?',
+  ]) expect(matchBuild(text), text).toMatchObject({ intent: island, commands: [], models });
+
+  expect(matchBuild('Create a large island on the left with two trees, then link it back to my scan using a footbridge and turn on night mode.'))
+    .toMatchObject({ intent: { kind: 'island', direction: 'left', large: true },
+      commands: ['Night'], models: queryLibrary('Add two trees', LIBRARY) });
+  const named = 'Create a large second island with a lighthouse and two palm trees, then connect it to Pine Island via a bridge. Use moonlight.';
+  expect(matchBuild(named, 'Pine Island')).toMatchObject({ intent: { ...island, large: true }, commands: ['Night'], models });
+  expect(matchBuild(named, 'Other map')).toBeNull();
+  expect(matchBuild('Build a platform on the right with a bench and two red chairs, link it to my scan using a bridge. Change the time of day to night.'))
+    .toMatchObject({ intent: { kind: 'platform', direction: 'right' },
+      commands: ['Night'], models: queryLibrary('Add a bench and two red chairs', LIBRARY) });
+  expect(matchBuild('Add a new island with two trees and a moon puppy, connect it to my scan with a bridge.').models)
+    .toEqual(queryLibrary('Add two trees and a moon puppy', LIBRARY));
+});
+
+test('location and lighting survive without relocating gameplay or losing constraints', () => {
+  for (const text of [
+    'Add a big island with a bridge and put a small lighthouse and a palm tree on it at night.',
+    'Build a large island with a bridge. On it, add a small lighthouse and a palm tree. Set the scene to night.',
+    'Baue eine grosse Insel mit einer Brücke. Auf die neue Insel setze einen kleinen Leuchtturm und eine Palme. Stelle die Beleuchtung auf Nacht.',
+  ]) expect(matchBuild(text), text).toMatchObject({
+    intent: { ...island, large: true }, commands: ['Night'],
+    models: queryLibrary('Add a small lighthouse and a palm tree', LIBRARY),
+  });
+  for (const text of [
+    'Add a second island with a lighthouse, do not connect it to my scan with a bridge.',
+    'Add an island with two trees and connect it to my red tower by a bridge.',
+    'Add an island with a guard and connect it to my scan by a bridge.',
+    'Add an island with a bench by the house and connect it to my scan by a bridge.',
+    'Build an island with a bridge. On the new island place a guard and a tree.',
+    'Build an island with a bridge. On the platform place a tree.',
+    'Add a new island with a bridge and add a guard at night.',
+    'Set the scene to daylight. Add a new island with a bridge at night.',
+    'Create a platform with eight trees and a car, then connect it to my map.',
+    'Baue eine Insel mit einer Brücke. Auf die neue Insel setze keine Bäume.',
+  ]) expect(matchBuild(text), text).toBeNull();
+});
+
 test('ordinary game tools remain explicit and separate from the new surface and its models', () => {
   const combined = matchBuild('Make it night, add an island connected with a bridge and also a tree');
   expect(combined.intent).toEqual(island);

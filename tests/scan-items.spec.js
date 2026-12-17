@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { Mesh, MeshBasicMaterial, DoubleSide, PlaneGeometry, OrthographicCamera } from 'three';
+import { Group, Mesh, MeshBasicMaterial, DoubleSide, PlaneGeometry, OrthographicCamera, RingGeometry, SphereGeometry } from 'three';
 import { scanFile } from './fixture.js';
 import { scanCommand } from '../src/scan-actions.js';
-import { matchViews } from '../src/scan-views.js';
+import { locate, matchViews } from '../src/scan-views.js';
 import { decodeViews, visionPath } from '../scripts/scan-vision.mjs';
 
 const flat = () => scanFile([-12,0,-12, -12,0,12, 12,0,12, 12,0,-12],[0,1,2,0,2,3]);
@@ -31,6 +31,51 @@ test('one vote per view and per location, invalid geometry and names rejected',(
   expect(results.map(r=>r.count)).toEqual([2,1]);
   expect(results[0].point.z).toBeCloseTo(0);
   mesh.geometry.dispose();mesh.material.dispose();
+});
+
+test('a hollow item stays on its rim above the tabletop, even across opposite views',()=>{
+  const root = new Group(), material = new MeshBasicMaterial();
+  const table = new Mesh(new PlaneGeometry(2,2), material);
+  const ring = new Mesh(new RingGeometry(.13,.4,48),material);
+  ring.position.z=.08;
+  root.add(table,ring);
+  root.updateMatrixWorld(true);
+  const views = [0,Math.PI].map(angle=>{
+    const camera = new OrthographicCamera(-1,1,1,-1,.01,10);
+    camera.position.z=2; camera.rotation.z=angle; camera.updateMatrixWorld();
+    return {camera};
+  });
+  const item={...hit,box:[.3,.3,.7,.7]};
+  expect(locate(root,views[0],item.box).point.z).toBeCloseTo(0);
+  const picks=matchViews(root,views,[item,{...item,view:1}]);
+  expect(picks).toHaveLength(1);
+  const pick=picks[0];
+  expect(pick.count).toBe(2);
+  expect(pick.point.z).toBeCloseTo(.08);
+  const pixel=pick.point.clone().project(views[pick.view].camera);
+  expect(pick.anchor[0]).toBeCloseTo((pixel.x+1)/2);
+  expect(pick.anchor[1]).toBeCloseTo((1-pixel.y)/2);
+  table.visible=false;
+  expect(locate(root,views[0],item.box)).toBeUndefined();
+  expect(matchViews(root,views,[item])[0].point.z).toBeCloseTo(.08);
+  table.geometry.dispose(); ring.geometry.dispose(); material.dispose();
+});
+
+test('a single neighbouring surface cannot steal a mark or create a hit in empty space',()=>{
+  const root=new Group(), material=new MeshBasicMaterial();
+  const patch=new Mesh(new PlaneGeometry(.06,.06),material);
+  patch.position.set(.19,0,.6);
+  const camera = new OrthographicCamera(-1,1,1,-1,.01,10);
+  camera.position.z=2; camera.updateMatrixWorld();
+  const run=()=>{root.updateMatrixWorld(true);return matchViews(root,[{camera}],[{...hit,box:[.3,.3,.7,.7]}]);};
+  root.add(patch);
+  expect(run()).toEqual([]);
+  const sphere=new Mesh(new SphereGeometry(.4,32,16),material);
+  root.add(sphere);
+  const [pick]=run();
+  expect(pick.anchor).toBeUndefined();
+  expect(pick.point.z).toBeCloseTo(.4);
+  patch.geometry.dispose(); sphere.geometry.dispose(); material.dispose();
 });
 
 test('vision API requires same origin and strictly bounded views',async({page,request,baseURL})=>{

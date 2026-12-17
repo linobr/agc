@@ -71,12 +71,18 @@ setLibraryRenderer(renderer);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
+// A stationary editor can keep its last frame. Controls can also move the
+// camera between RAF callbacks (wheel, touch, programmatic focus).
+let redraw = true;
+function requestDraw() { redraw = true; }
 const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.addEventListener('change', requestDraw);
 orbit.enableDamping = true;
 orbit.dampingFactor = 0.07;
 orbit.target.set(0, 1, 0);
 orbit.maxDistance = 120;
 const transform = new TransformControls(camera, renderer.domElement);
+transform.addEventListener('change', requestDraw);
 transform.setSize(0.75);
 scene.add(transform.getHelper());
 transform.addEventListener("dragging-changed", (e) => {
@@ -124,6 +130,7 @@ function applyPresentation(value = presentation) {
 }
 // Preview the lights without changing the authored settings used for saving.
 function renderLighting(value) {
+  requestDraw();
   const original = value.lighting === "original", neutral = value.lighting === "neutral";
   hemisphere.color.set(original ? 0xf5f8ff : 0xffffff);
   hemisphere.groundColor.set(original ? 0x879083 : 0xb3bcc4);
@@ -200,6 +207,7 @@ const showPanel = initInspector({
   endTest: resetTest,
   openExample,
   onNavigate(id) {
+    requestDraw();
     prompts?.navigate(id === 'promptPanel');
     if (id !== 'walkPanel' && spawnMode) setSpawnMode(false);
     if (id !== 'scanPanel' && scanEditor.preview) {
@@ -230,6 +238,7 @@ const prompts = offlineGame ? null : initPromptEditor({
   notify,
   showTool,
   highlight(id) {
+    requestDraw();
     if (id) {
       if (selected || gameplayEditor.selected) select(null);
       if (tool !== 'select') setTool('select');
@@ -247,12 +256,14 @@ const prompts = offlineGame ? null : initPromptEditor({
     renderLighting(proposal?.presentation || presentation);
     gameplayEditor.showPreview(proposal?.definitions ? proposal : null);
     sceneryLayer.preview(proposal?.additions, proposal?.replaceId);
-    constructionPreview.show(proposal?.construction, walkData?.spawn);
+    constructionPreview.show(proposal?.construction, walkData?.spawn, proposal?.spawnChange?.spawn);
   },
-  planBuild(intent, groups, extra) {
-    const change = prepareBuild(intent, { walk: walkData, walkSettings, entries: objects, route: gameRoute,
-      definitions: extra?.definitions || gameplayEditor.definitions, scenery: sceneryLayer.items, groups });
+  async planBuild(intent, groups, extra, options) {
+    const change = await prepareBuild(intent, { walk: walkData, walkSettings, entries: objects, route: extra?.route || gameRoute,
+      definitions: extra?.definitions || gameplayEditor.definitions, scenery: sceneryLayer.items, groups }, options);
+    options.signal.throwIfAborted();
     const project = projectData();
+    if (change.spawnChange) Object.assign(project.walk, change.spawnChange);
     project.objects.push(...change.construction.objects);
     project.editor.bridgePath = change.construction.waypoints;
     if (change.scenery?.length) project.scenery = change.scenery;
@@ -273,7 +284,7 @@ const prompts = offlineGame ? null : initPromptEditor({
     timeLimit: Number($('gameMode').value) }),
   write: state => {
     if (state.construction && state.scenery) requirePreparedAssets(state.scenery);
-    if (state.construction) applyConstruction(state.construction);
+    if (state.construction) applyConstruction(state.construction, state.spawnChange);
     if (state.scenery) {
       sceneryLayer.load(state.scenery);
       updateStats();
@@ -284,7 +295,7 @@ const prompts = offlineGame ? null : initPromptEditor({
     }
     if (!state.definitions) return;
     setSpawnMode(false);
-    if (state.spawnChange) {
+    if (state.spawnChange && !state.construction) {
       Object.assign(walkSettings, structuredClone(state.spawnChange));
       updateSpawn();
     }
@@ -296,6 +307,7 @@ const prompts = offlineGame ? null : initPromptEditor({
   },
 });
 const scanEditor = new ScanEditor(scene, {
+  requestDraw,
   entry: () => objects.find(e=>e.kind==='model'),
   walkState: () => ({ready:!!walkData, spawn:!!walkData?.spawn, reason:$('walkStatus').textContent}),
   entries: () => objects,
@@ -352,8 +364,8 @@ scene.add(walkHelpers);
 const raycaster = new THREE.Raycaster(),
   pointer = new THREE.Vector2(),
   planeHit = new THREE.Vector3();
-let redraw = true;
 canvas.addEventListener('webglcontextrestored', () => { redraw = true; preview?.invalidate(); });
+document.addEventListener('visibilitychange', requestDraw);
 const resize = () => {
   const r = viewport.getBoundingClientRect();
   if (!r.width || !r.height) return;
@@ -409,6 +421,7 @@ function cleanNode(node) {
   });
 }
 function updateStats() {
+  requestDraw();
   $("objectCount").textContent = objects.length + sceneryLayer.items.length;
   const meshes = objects.reduce((n, o) => n + o.meshes, sceneryLayer.meshCount);
   $("meshStats").textContent = meshes + (meshes === 1 ? ' mesh' : ' meshes');
@@ -575,6 +588,7 @@ function showLoading(message) {
   $("progressBar").style.width = "50%";
 }
 function finishLoading() {
+  requestDraw();
   $("loadingOverlay").hidden = true;
   document.querySelector('.inspector').inert = false;
   prompts?.refresh();
@@ -629,7 +643,13 @@ async function decodeGLB(bytes) {
   const json = readLocalGlb(bytes);
   const manager = new THREE.LoadingManager().setURLModifier(localGlbResourceURL);
   const gltf = await new GLTFLoader(manager).parseAsync(bytes, "");
+  // Floor textures viewed at a grazing angle lose detail with isotropic
+  // filtering. Respect nearest-neighbour art and cap mobile sampler cost.
+  const maxAnisotropy = Math.min(touchInput.matches ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
   gltf.scene.traverse(mesh => {
+    const map = mesh.material?.map;
+    if (map?.magFilter === THREE.LinearFilter && map.minFilter === THREE.LinearMipmapLinearFilter &&
+        map.anisotropy < maxAnisotropy) map.anisotropy = maxAnisotropy;
     const association = gltf.parser.associations.get(mesh);
     if (association?.meshes != null) mesh.userData.agcMeshName = json.meshes?.[association.meshes]?.name;
     const primitive = json.meshes?.[association?.meshes]?.primitives?.[association?.primitives];
@@ -1179,6 +1199,7 @@ async function applyProject(project, {
   return true;
 }
 function select(entry, keepGameplay = false) {
+  requestDraw();
   if (entry || keepGameplay) prompts?.controls.clear();
   if (!keepGameplay) gameplayEditor.select(null, false);
   selected = entry;
@@ -1251,6 +1272,7 @@ function focus(entry = selected) {
 }
 function refreshCollider(entry) {
   if (!entry) return;
+  requestDraw();
   const checkScale = entry.kind === 'model' && !walkData && !testMode && !walkPlayer;
   const couldFit = checkScale && canFitMap(entry);
   const b = localBoundsFor(entry.root),
@@ -1460,6 +1482,7 @@ function resetTest() {
   setSpawnMode(false);
   if (walkPlayer) stopWalk();
   if (!testMode) return;
+  requestDraw();
   for (const e of objects) {
     if (e.body) world.removeBody(e.body);
     e.body = null;
@@ -1891,6 +1914,7 @@ function updateGameReadiness() {
   list.hidden = !items.length;
 }
 function disposeWalk() {
+  requestDraw();
   for (const node of [...walkHelpers.children]) { walkHelpers.remove(node); cleanNode(node); }
   walkData = null; walkSignature = '';
   $('walkRegions').textContent = 'Regions: not calculated';
@@ -1910,7 +1934,7 @@ function invalidateWalk() {
 }
 // Validate the complete collision set before adding or removing any parts.
 // Rebuild once per operation, even for bridges with many rails and supports.
-function applyConstruction({ objects: parts, present, waypoints }) {
+function applyConstruction({ objects: parts, present, waypoints }, spawnChange) {
   const ids = new Set(parts.map(o => o.id));
   const existing = objects.filter(o => ids.has(o.id));
   if ((present && (existing.length || objects.length + parts.length > 500)) ||
@@ -1928,8 +1952,11 @@ function applyConstruction({ objects: parts, present, waypoints }) {
       additions.push(entry);
     }
     checked = analyzeWalk(objects.filter(o => !ids.has(o.id)).concat(additions), walkSettings);
-    const spawn = walkSettings.spawnMode === 'manual' ? walkData.spawn : checked.autoSpawn;
-    if (!spawn?.equals(walkData.spawn) || !checked.validateSpawn(spawn).valid)
+    // Validate the exact start from the preview or undo snapshot before
+    // detaching any objects. An automatic start must also survive reload.
+    const expected = spawnChange ? new THREE.Vector3(...spawnChange.spawn) : walkData.spawn;
+    const spawn = (spawnChange || walkSettings).spawnMode === 'manual' ? expected : checked.autoSpawn;
+    if (!spawn?.equals(expected) || !checked.validateSpawn(spawn).valid)
       throw new Error('This connection would move or block your start. Choose another side.');
   } catch (error) {
     for (const entry of additions) { cleanNode(entry.root); cleanNode(entry.overlay); }
@@ -1945,6 +1972,7 @@ function applyConstruction({ objects: parts, present, waypoints }) {
     objects.push(entry);
     refreshCollider(entry);
   }
+  if (spawnChange) Object.assign(walkSettings, structuredClone(spawnChange));
   installWalk(checked);
   if (waypoints) checked.bridgePath = waypoints;
   setGameRoute(route);
@@ -2044,6 +2072,7 @@ for (const id of ['spawnX','spawnY','spawnZ']) $(id).onchange = () => {
   setManualSpawn(values);
 };
 function showWalkHelpers() {
+  requestDraw();
   for (const o of walkHelpers.children) {
     const toggle = o.name === 'surfaces' ? 'walkSurfaces' : o.name === 'colliders' ? 'walkColliders' : 'walkMarkers';
     o.visible = o.name === 'portal' || ($(toggle).checked && (o.name !== 'spawn' || (!!walkSettings.spawn && !walkPlayer)));
@@ -2402,7 +2431,11 @@ function loop() {
   const hudActive=$('performanceToggle').checked && !!walkPlayer && !document.hidden;
   setHudHidden($('performanceHud'), !hudActive);
   frameDelta = Math.min(clock.getDelta(), 0.05);
-  if (document.hidden || (!walkPlayer && !testMode && ($('aiDialog').open || $('scanItemsDialog').open))) return;
+  if (document.hidden) return;
+  if (!walkPlayer && !testMode && ($('aiDialog').open || $('scanItemsDialog').open)) {
+    requestDraw();
+    return;
+  }
   // A paused or completed game is a still image. A rotation or a restored
   // WebGL context clears the canvas, so draw once at its new resolution.
   if (gameSession?.paused || gameSession?.won || trialLost) {
@@ -2420,8 +2453,10 @@ function loop() {
   } else frameMeter.reset();
   if (!walkPlayer) orbit.update();
   updateWalk(frameDelta);
-  if (!gameSession?.paused && !gameSession?.won && !trialLost && !document.hidden)
-    gameplayEditor.tickLaunchpads(frameDelta);
+  const spinning = !gameSession?.paused && !gameSession?.won && !trialLost && gameplayEditor.tickLaunchpads(frameDelta);
+  // Keep damping, physics, play and animated previews live. The empty
+  // island preview has its own invalidation for asynchronous model loading.
+  if (!walkPlayer && !testMode && !spinning && !redraw && $('emptyState').hidden) return;
   if (testMode) {
     world.step(1 / 60, frameDelta, 3);
     for (const e of objects) {

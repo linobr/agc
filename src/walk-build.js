@@ -276,22 +276,24 @@ function verify(entries, walk, path, design, definitions, budget, walkSettings) 
   return valid && check;
 }
 
-export function planWalkBuild({ kind, direction = 'auto', existing = false, large = false }, { walk, entries, scenery = [], definitions = [], walkSettings, groups = [] }) {
+export function planWalkBuild({ kind, direction = 'auto', existing = false, large = false }, { walk, entries, scenery = [], definitions = [], walkSettings, groups = [] }, retry) {
   if (!walk?.spawn) throw new Error('Choose a valid player start in Walk before building a crossing.');
   if (!['bridge', 'island', 'pier', 'platform'].includes(kind) || (existing && kind !== 'bridge') ||
       (direction !== 'auto' && !Object.hasOwn(directions, direction)))
     throw new Error('Choose a walkable bridge, island, platform or pier and a map direction.');
   const capacity = buildCapacity(entries, walk);
   if (capacity < (kind === 'island' || kind === 'platform' ? 2 : 1)) throw new Error('No room for a crossing. Remove a box or simplify the collision mesh first.');
-  const reserved = reservedVolumes(scenery, definitions);
+  const reserved = retry?.reserved ?? reservedVolumes(scenery, definitions);
   const choices = direction === 'auto' ? Object.keys(directions) : [direction];
-  const bounds = kind === 'island' && large && mapBounds(entries, walk, true);
-  const budget = { contacts: 650000, analyses: 150000 };
+  const bounds = kind === 'island' && large && (retry?.scanBounds ?? mapBounds(entries, walk, true));
+  const budget = retry ?? { contacts: 650000, analyses: 150000 };
   function* search() {
     // Only spend the extra probes on side passages after all straight and
     // one-turn routes failed. Keep densely sampled scans on a fixed budget.
-    for (const leads of [[0], [-1, 1, -2, 2, -3, 3]]) {
-      const offsets = leads[0] ? [-1.25, 1.25, -2.5, 2.5, -3.75, 3.75, -5, 5] : [0, -1.25, 1.25, -2.5, 2.5];
+    // The original start gets all the turns. Nearby starts already vary
+    // both axes, so only try the straight approaches on each retry.
+    for (const leads of retry ? [[0]] : [[0], [-1, 1, -2, 2, -3, 3]]) {
+      const offsets = retry ? [0] : leads[0] ? [-1.25, 1.25, -2.5, 2.5, -3.75, 3.75, -5, 5] : [0, -1.25, 1.25, -2.5, 2.5];
       const candidates = [];
       for (const lead of leads) for (const offset of offsets) for (const dir of choices) {
         const path = frame(walk.spawn, dir, offset, lead);
@@ -322,7 +324,7 @@ export function planWalkBuild({ kind, direction = 'auto', existing = false, larg
     if (plan.parts.length > capacity || plan.parts.some(p => p.position.some(v => Math.abs(v) > 1e6))) continue;
     if (!clearSite(walk, path, bank, plan, reserved)) continue;
     if (budget.contacts < 0 || budget.analyses <= 0) break;
-    budget.analyses -= walk.triangles.length;
+    budget.analyses -= retry ? retry.analysisCost : walk.triangles.length;
     const check = verify(entries, walk, path, plan, definitions, budget, walkSettings);
     if (!check) continue;
     const startKey = path.lead ? path.first : path.offset ? path.side : path.key;

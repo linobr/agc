@@ -94,7 +94,7 @@ export function makeViews(root, current, single = false, spawn = null) {
 // Build once for repeated probes, not for a single tap. Indirect storage
 // leaves the index order used for scan cleanup and collision proxies intact.
 const probeTrees = new WeakMap();
-function probe(ray, root) {
+function probe(ray, root, work) {
   const hits = [];
   let budget = 600000;
   root.traverseVisible(o => {
@@ -115,19 +115,17 @@ function probe(ray, root) {
       }
       if (record.tree) return record.tree.raycastObject3D(o,ray,hits);
     }
+    if (work) work.remaining -= n;
     o.raycast(ray,hits);
   });
   return hits.sort((a,b) => a.distance-b.distance);
 }
 
-export function locate(root, view, box) {
-  if (!view || !Array.isArray(box) || box.length !== 4 || !box.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return;
-  const [l,t,r,b] = box;
-  if (l>=r || t>=b) return;
-  const ray = new T.Raycaster(), camera = view.camera;
-  const x = l+r-1, y = 1-t-b;
+function surface(root, camera, box, u, v, work) {
+  const [l,t,r,b] = box, ray = new T.Raycaster();
+  const x = 2*u-1, y = 1-2*v;
   ray.setFromCamera(new T.Vector2(x,y),camera);
-  const hit = probe(ray,root).find(i => {
+  const hit = probe(ray,root,work).find(i => {
     if (!i.face) return false;
     const m=i.object.material;
     if (!(Array.isArray(m)?m[i.face.materialIndex]:m)?.visible) return false;
@@ -142,21 +140,61 @@ export function locate(root, view, box) {
   return { point:hit.point, normal, diameter, box };
 }
 
+export function locate(root, view, box, work) {
+  if (!view || !Array.isArray(box) || box.length !== 4 || !box.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return;
+  const [l,t,r,b] = box;
+  if (l>=r || t>=b) return;
+  const u = (l+r)/2, v = (t+b)/2;
+  const center = surface(root,view.camera,box,u,v,work);
+  // Manual taps are exact. A detector's box, however, can centre on a
+  // hole or the tabletop behind a hollow object. Look for a consistent
+  // foreground surface on at least three sides before adjusting its mark.
+  if (!work || work.remaining <= 0) return center;
+  const samples = [];
+  const forward = view.camera.getWorldDirection(new T.Vector3());
+  let misses = 0;
+  for (const [dx,dy] of [[.24,0],[-.24,0],[0,.24],[0,-.24]]) {
+    const anchor = [u+dx*(r-l),v+dy*(b-t)];
+    const hit = surface(root,view.camera,box,...anchor,work);
+    const delta = hit && center && hit.point.clone().sub(center.point);
+    if (hit && (!center || delta.dot(forward)<0 && hit.normal.dot(delta) > .025*hit.diameter))
+      samples.push({...hit,anchor});
+    else if (++misses === 2) return center;
+    if (work.remaining <= 0) return center;
+  }
+  for (const hit of samples) {
+    const support = samples.filter(other =>
+      hit.normal.dot(other.normal) > .65 &&
+      Math.abs(hit.normal.dot(other.point.clone().sub(hit.point))) < .06*hit.diameter);
+    if (support.length >= 3) {
+      // A different view may land on the opposite rim. Group by the box
+      // centre at this depth, while the actual pick stays on the mesh.
+      const z = hit.point.clone().project(view.camera).z;
+      hit.cluster = new T.Vector3(2*u-1,1-2*v,z).unproject(view.camera);
+      return hit;
+    }
+  }
+  return center;
+}
+
 // Cluster in 3D, not by name alone. A second view of a different chair
 // must never count as corroboration for the first one.
 export function matchViews(root, views, results) {
   const groups = [];
+  const distance = (a,b) => (a.cluster ?? a.point).distanceTo(b.cluster ?? b.point);
+  // Bound optional probes on meshes where the spatial index cannot be used.
+  const work = { remaining: 1000000 };
   for (const r of results.slice(0,60)) {
     if (!Number.isInteger(r?.view) || typeof r.label !== 'string' ||
         !Number.isFinite(r.score) || r.score <= 0 || r.score > 1) continue;
     const label = r.label.replace(/[\u0000-\u001f<>]/g,' ').trim().slice(0,80);
     if (!label || containsKey(label)) continue;
-    const hit = locate(root, views[r.view], r.box);
+    const hit = locate(root, views[r.view], r.box, work);
     if (!hit) continue;
     const pick = { ...hit, view:r.view, label, score:r.score };
     const group = groups.find(g=>g.every(other =>
       other.label.toLowerCase() === label.toLowerCase() &&
-      other.point.distanceTo(pick.point) < .32*Math.min(other.diameter,pick.diameter) &&
+      distance(other,pick) < .32*Math.min(other.diameter,pick.diameter) &&
       Math.max(other.diameter,pick.diameter) < 2*Math.min(other.diameter,pick.diameter)));
     if (!group) groups.push([pick]);
     else {
@@ -166,7 +204,7 @@ export function matchViews(root, views, results) {
     }
   }
   return groups.map(group=>{
-    const cost = p => group.reduce((sum,o)=>sum+o.point.distanceTo(p.point),0);
+    const cost = p => group.reduce((sum,o)=>sum+distance(o,p),0);
     const best = group.sort((a,b)=>cost(a)-cost(b) || b.score-a.score)[0];
     return {...best, count:group.length};
   }).sort((a,b)=>b.count-a.count || b.score-a.score).slice(0,16);

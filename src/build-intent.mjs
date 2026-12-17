@@ -45,14 +45,14 @@ function phrase(text, sceneName) {
   // Only reduce complete phrases. Unrecognised constraints, extra changes
   // and named locations remain in the sentence so anchored matches fail.
   const input = words(text, sceneName)
-    .replace(/[.;] ((?:connect|link|join) it|verbinde sie)\b/g, ' and $1')
+    .replace(/(?:[.;] | (?:and )?(?:then|dann) )((?:connect|link|join) it|verbinde sie)\b/g, ' and $1')
     .replace(/\b(to|from) mine\b/g, '$1 home')
-    .replace(/\bback to (?=(?:the )?(?:main|first|starting|original) (?:island|platform|map))/g, 'to ')
     .replace(/\bto the other one\b/g, 'to bank')
     .replace(/^(?:(?:make|turn|change) the|mache? (?:die|den|das)) /, 'edit ')
     .replace(/\b(?:to the (?:other )?island|zur (?:anderen )?insel)\b/g, 'to bank')
-    .replace(/\b(?:this|my|our|(?:the )?(?:current|original|first|starting|main|existing)) (?:one|island|map|platform|land|shore|side)\b|\b(?:the )?(?:mainland|map)\b/g, 'home')
-    .replace(/\b(?:(?:die|der|dem|den) (?:jetzig|aktuell|bestehend|erst|ursprunglich|vorhanden)e[nmr]?(?: (?:insel|plattform|karte|map))?|(?:dies|mein)e[nmr]? (?:insel|plattform|karte|map)|(?:die|der) (?:hauptinsel|karte|map)|festland)\b/g, 'home')
+    .replace(/\b(?:(?:die|der|dem|den|meine[mnr]?) (?:jetzig|aktuell|bestehend|erst|ursprunglich|vorhanden)e[nmr]?(?: (?:insel|plattform|karte|map|scan|szene|objekt))?|(?:dies|mein)e[nmr]? (?:insel|plattform|karte|map|scan|szene)|(?:die|der|dem|den) (?:hauptinsel|karte|map|scan|szene)|festland)\b/g, 'home')
+    .replace(/\b(?:(?:(?:the|my|our|this) )?(?:current|original|first|starting|main|existing)|this|my|our) (?:one|island|map|platform|land|shore|side|scan|scene)\b|\b(?:the )?(?:mainland|map|scan|scene|current object)\b/g, 'home')
+    .replace(/\bback to home\b/g, 'to home')
     .replace(/\b(?:the |these |those )?(?:two |2 |both |existing )*(?:islands|platforms|banks|sides|shores)\b|\b(?:die |den |beide[n]? |zwei |2 |bestehenden )+(?:inseln|plattformen|ufer[n]?|seiten)\b/g, 'banks')
     .replace(/\b(?:(?:the |der |die |eine[r]? )?(?:wooden |holzern[e]? |hoelzerne )?(?:foot[ -]?bridge|pedestrian bridge|bridge|walkway|causeway|(?:holz|fussganger)?brue?cke|laufsteg))\b/g, 'bridge')
     .replace(/\b(?:pier|jetty|dock|steg|anlegesteg)\b/g, 'pier')
@@ -70,6 +70,7 @@ function phrase(text, sceneName) {
     .replace(/\b(?:banks of (?:the |this )?river|banks (?:des flusses|vom fluss))\b/g, 'banks')
     .replace(/\b(?:by|via|using|through|mit|ue?ber|durch|per)\b/g, 'with')
     .replace(/\b(?:zu|zur|zum) (?=home|ein|der|die|dem|island|platform)/g, 'to ')
+    .replace(/\b(?:von home|from here)\b/g, 'from home')
     .replace(/\b(?:next to|beside|neben) home\b/g, 'beside')
     .replace(/\b(?:a|an|one|ein(?:e[nmr]?)?|the|die|der|den) (?=(?:new|second|additional|floating|neue|weitere|zweite|schwebend|walk|bridge|island|pier|platform))/g, '')
     .replace(/\b(?:another|new|second|floating|additional|(?:neu|weiter|zweit|schwebend)e[nmr]?) (?=(?:walk|floating|schwebend|island|platform|pier|bridge))/g, '')
@@ -94,7 +95,7 @@ function interpret({ rest, direction }) {
   const s = target.replace(/\bwalk (?=bridge|land)/g, '').replace(/ walk$/, '');
   if (/^(?:walk land|land walk|linked land)$/.test(target) ||
       /^(?:extend )?land (?:linked(?: (?:to|with) home)? )?with bridge(?: (?:to home|with home|linked(?: with home)?|between banks|zwischen banks|connecting (?:it to home|banks)))?$/.test(s) ||
-      /^land (?:linked to home|(?:and )?connect (?:it|sie)(?: to home| with home)?(?: with bridge)?(?: with home)?|and place bridge (?:between banks|zwischen banks|(?:so )?(?:on|auf) banks|to it|to home))$/.test(s) ||
+      /^land (?:linked to home|(?:and )?connect (?:it|sie)(?:(?: to| with) home(?: with bridge)?| with bridge(?: (?:to|with) home)?)?|and place bridge (?:between banks|zwischen banks|(?:so )?(?:on|auf) banks|(?:from home )?to it|to home))$/.test(s) ||
       /^land die with bridge(?: with home)? (?:linked|walk) ist$/.test(s) ||
       /^bridge (?:from home )?(?:to|leading to|connecting home to) land$/.test(s) ||
       /^connect (?:home (?:to|with) land|land (?:to|with) home|land) with bridge$/.test(s))

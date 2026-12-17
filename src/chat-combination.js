@@ -28,11 +28,19 @@ function addition(clause, counts) {
   return 'Add ' + (count === 1 ? 'a ' : count + ' ') + speed + type + (count === 1 ? '' : 's');
 }
 
+// Match a complete lighting instruction, including when it is one clause
+// of a larger request. "A night guard" must remain a request for a guard.
+export function lightingCommand(clause) {
+  const setting = clause.replace(/^(?:(?:set|switch|change) (?:the )?(?:lighting|time of day|scene|map|it) to|(?:switch|change|go)(?: back)? to|make (?:it|the scene|the map)|turn on|use|stelle? (?:die )?(?:beleuchtung|tageszeit|szene) auf|wechs(?:le|el) zu|mache?(?: es)?) /, '');
+  if (/^(?:moonlight|night(?:time| time| mode)?|nacht(?:modus)?|verwandle die umgebung in eine nachtlandschaft)$/.test(setting))
+    return 'Night';
+  if (/^(?:daylight|day(?:time| time| mode)?|tag(?:eslicht)?)$/.test(setting))
+    return 'Daylight';
+}
+
 function command(clause, counts) {
-  if (/^(?:(?:make it|switch to|set lighting to|mach(?:e)? es) )?(?:night|nighttime|moonlight|nacht)$/.test(clause))
-    return ['light', 'Night'];
-  if (/^(?:(?:make it|switch to|set lighting to|mach(?:e)? es) )?(?:day|daylight|daytime|tag)$/.test(clause))
-    return ['light', 'Daylight'];
+  const lighting = lightingCommand(clause);
+  if (lighting) return ['light', lighting];
   if (/^(?:(?:add|place|build) )?(?:a |one )?(?:jump|launch|bounce)[ -]?pad$/.test(clause))
     return ['pad', 'Add a jump pad'];
   if (/^make all enemies (?:faster|slower|chase me|patrol|stand still)$/.test(clause))
@@ -73,10 +81,12 @@ export function splitChatCommands(clauses) {
 export function combinedChatPlan(text) {
   if (typeof text !== 'string' || text.length > 400 || !text.isWellFormed() ||
       /[\p{Cc}\p{Cf}]|\d[.,]\d/u.test(text) || containsKey(text) || requiresWalkBuild(text)) return null;
-  const input = normalizeRequest(text).replace(/ and then | und dann /g, ' and ');
+  const input = normalizeRequest(text)
+    .replace(/ and then | und dann /g, ' and ')
+    .replace(/([,.;!]) *(?:then|dann) /g, '$1 ');
   if (invalid.test(foldScenery(input))) return null;
   if (text.includes('?') && !/^(?:(?:please|bitte) )?(?:(?:can|could|would|will) you|kannst du) /i.test(text.trim())) return null;
-  const cuts = commandCuts(input, /, ?(?:(?:and|und) )?|[.;] | (?:and|und|plus|&|\+) /g);
+  const cuts = commandCuts(input, /, ?(?:(?:and|und) )?|[.;!] | (?:and|und|plus|&|\+) /g);
   const clauses = piecesOf(input, cuts);
   if (clauses.length < 2 || clauses.length > 4 || clauses.includes('')) return null;
   return planClauses(clauses);

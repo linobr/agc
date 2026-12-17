@@ -119,21 +119,23 @@ test("repeated GLB import replaces the prior scan and malformed file reports a c
   page,
 }) => {
   await page.goto("/");
-  await page.locator("#fileInput").setInputFiles(palm);
-  await expect(page.locator("#toast")).toContainText("Imported generated-scan.glb");
-  // Three.js accounts for new buffers on render, after the old scene has been
-  // disposed. Compare equivalent rendered frames even on slow software WebGL.
-  async function renderedMemory() {
+  // Capture the counter before import. Once Three.js has uploaded the new
+  // buffers the editor can idle without ever drawing a second frame.
+  const frame = () => page.evaluate(() => window.agcDebug.renderer.info.render.frame);
+  async function renderedMemory(previous) {
     await expect(page.locator("#loadingOverlay")).toBeHidden();
-    const frame = await page.evaluate(() => window.agcDebug.renderer.info.render.frame);
-    await page.waitForFunction(previous => window.agcDebug.renderer.info.render.frame > previous, frame);
+    await page.waitForFunction(before => window.agcDebug.renderer.info.render.frame > before, previous);
     return page.evaluate(() => ({ ...window.agcDebug.renderer.info.memory }));
   }
+  const firstFrame = await frame();
+  await page.locator("#fileInput").setInputFiles(palm);
+  await expect(page.locator("#toast")).toContainText("Imported generated-scan.glb");
   const firstId = await page.evaluate(() => window.agcDebug.objects[0].id);
-  const first = await renderedMemory();
+  const first = await renderedMemory(firstFrame);
+  const secondFrame = await frame();
   await page.locator("#fileInput").setInputFiles(palm);
   await expect.poll(() => page.evaluate(() => window.agcDebug.objects[0].id)).not.toBe(firstId);
-  const second = await renderedMemory();
+  const second = await renderedMemory(secondFrame);
   await expect(page.locator("#objectCount")).toHaveText("1");
   expect(second.geometries).toBe(first.geometries);
   expect(second.textures).toBe(first.textures);
