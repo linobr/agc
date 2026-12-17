@@ -106,6 +106,85 @@ test('bounded smoothing adjusts internal bumps, pins borders, and never accumula
   expect(again.layers[0].geometry.attributes.position.array).toEqual(root.geometry.attributes.position.array);
 });
 
+test('smoothing protects a shallow ridge and keeps the lighting on opposite sides of a fold distinct', async () => {
+  const ridge = new THREE.PlaneGeometry(1,1,8,8);
+  const p = ridge.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, -Math.abs(p.getX(i)) * Math.tan(Math.PI / 18));
+  p.setZ(0, .025); // Keep the ridge inside the bounding box.
+  const mesh = new THREE.Mesh(ridge);
+  await enhanced(mesh, { smooth:true });
+  const middle = ridge.index.array.indexOf(40);
+  expect(mesh.geometry.attributes.position.getZ(mesh.geometry.index.getX(middle))).toBeCloseTo(0, 7);
+
+  const fold = new THREE.BufferGeometry();
+  fold.setAttribute('position', new THREE.Float32BufferAttribute([
+    0,0,0, 1,0,0, 0,1,0, 0,0,0, 0,-1,1, 1,0,0
+  ], 3));
+  const folded = new THREE.Mesh(fold);
+  await enhanced(folded);
+  const normals = folded.geometry.attributes.normal;
+  expect(normals.getY(0)).toBeLessThan(.12);
+  expect(normals.getY(3)).toBeGreaterThan(.6);
+});
+
+test('texture detail softens grain, boosts coherent detail and rejects mip bleed at atlas boundaries', async ({page}) => {
+  await page.goto('/');
+  const pixels = await page.evaluate(async () => {
+    const { THREE, renderer } = window.agcDebug;
+    const { createVisual } = await import('/agc/src/scan-enhance.js');
+    const { analyzeScan } = await import('/agc/src/scan-cleanup.js');
+    const map = new THREE.DataTexture(new Uint8Array(64), 4, 4);
+    map.minFilter = THREE.NearestMipmapNearestFilter;
+    const material = new THREE.MeshBasicMaterial({ map, toneMapped:false, transparent:true, blending:THREE.NoBlending });
+    const plane = new THREE.PlaneGeometry(2, 2);
+    const analysis = await analyzeScan(new THREE.Mesh(plane, material));
+    const visual = await createVisual({ analysis, cleanup: { mode:'original', enhance:{ detail:true } } });
+    const { geometry, material: enhanced } = visual.layers[0];
+    const scene = new THREE.Scene().add(new THREE.Mesh(geometry, enhanced));
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 2);
+    camera.position.z = 1;
+    const previous = renderer.getRenderTarget();
+    const target = new THREE.WebGLRenderTarget(4, 4);
+    // One screen pixel per texel. Supply each mip explicitly for reproducible contrast.
+    const gray = (value, alpha = 177) => [value, value, value, alpha];
+    function draw(mid, coarse) {
+      map.mipmaps = [gray(128), mid, coarse].map((rgba, i) => {
+        const width = 4 >> i, data = new Uint8Array(width * width * 4);
+        for (let j = 0; j < data.length; j += 4) data.set(rgba, j);
+        return { width, height:width, data };
+      });
+      map.needsUpdate = true;
+      renderer.render(scene, camera);
+      const pixel = new Uint8Array(4);
+      renderer.readRenderTargetPixels(target, 1, 1, 1, 1, pixel);
+      return [...pixel];
+    }
+    try {
+      renderer.setRenderTarget(target);
+      return {
+        flat: draw(gray(128), gray(128)),
+        grain: draw(gray(120), gray(120)),
+        detail: draw(gray(120), gray(112)),
+        colourEdge: draw(gray(120), [24,140,121,177]),
+        alphaEdge: draw(gray(120), gray(112,0))
+      };
+    } finally {
+      renderer.setRenderTarget(previous);
+      visual.dispose();
+      target.dispose();
+      plane.dispose();
+      material.dispose();
+      map.dispose();
+    }
+  });
+  expect(pixels.flat[0]).toBeGreaterThan(128);
+  expect(pixels.flat[3]).toBe(177);
+  expect(pixels.grain[0]).toBeLessThan(pixels.flat[0]);
+  expect(pixels.detail[0]).toBeGreaterThan(pixels.flat[0]);
+  expect(pixels.colourEdge).toEqual(pixels.flat);
+  expect(pixels.alphaEdge).toEqual(pixels.flat);
+});
+
 test('bad normals repaired by Auto Clean are used by the material without changing the original', async () => {
   const root = new THREE.Mesh(new THREE.PlaneGeometry().deleteAttribute('normal'), new THREE.MeshStandardMaterial({ flatShading:true }));
   const analysis = await analyzeScan(root);

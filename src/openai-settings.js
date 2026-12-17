@@ -1,4 +1,4 @@
-import { missionHelp, sceneryHelp, unsupported, validKey, validSceneryPlan, validChatPlan, chatHelp } from './prompt-plan.mjs';
+import { missionHelp, sceneryHelp, unsupported, keyIdleMs, validKey, validSceneryPlan, validChatPlan, chatHelp } from './prompt-plan.mjs';
 import { canLink, inPopup, quickPreviewsLeft, requestLocalPreview, confirmLocalPreview, disconnectLocalPreview, sceneryUpdate, chatUpdate } from './local-preview.js';
 
 const $ = id => document.getElementById(id);
@@ -25,7 +25,7 @@ export function initOpenAiSettings(onChange) {
   const dialog = $('aiDialog'), key = $('aiKey'), file = $('aiFile'), enable = $('aiEnable');
   const settings = $('aiSettings'), welcome = $('aiWelcome'), error = $('aiError');
   const limit = $('aiSingle');
-  let returnToPrompt = false, singleInFlight = false;
+  let returnToPrompt = false, singleInFlight = false, idleDeadline = 0;
   let token = null, generation = 0, verified = false, expiry, single = false, attempts = 0, linked = false;
   const limited = () => single && attempts > 0;
   // A failed request still counts. Never suggest a second attempt in a
@@ -35,17 +35,18 @@ export function initOpenAiSettings(onChange) {
     : retry('OpenAI timed out.', 'Try a shorter prompt.');
   function usage() {
     if (linked && quickPreviewsLeft()) return 'Chat previews left in this tab: ' + quickPreviewsLeft() + ' · Uses API credits. Other previews need local confirmation.';
-    if (linked) return 'Confirm in AGC Local. For fewer prompts, enable up to 5 chat previews there.';
+    if (linked) return 'Confirm in AGC Local. For up to 5 more chats, open Advanced options there.';
     if (limited()) return 'One-request limit reached. Use local previews or reconnect in AI settings.';
     if (single) return 'One OpenAI request available in this session.';
     return 'OpenAI requests in this session · ' + attempts;
   }
   function renewExpiry() {
     clearTimeout(expiry);
+    idleDeadline = Date.now() + keyIdleMs;
     expiry = setTimeout(() => {
       if (!token) return;
       disconnect('OpenAI session expired. Reconnect in AI settings.');
-    }, 30 * 60 * 1000);
+    }, keyIdleMs);
   }
   try { welcome.hidden = localStorage.getItem(dismissed) === '1'; } catch { welcome.hidden = false; }
   function skip() {
@@ -250,6 +251,10 @@ export function initOpenAiSettings(onChange) {
   async function plan(prompt, signal, mode = false, event) {
     if (![false, true, 'scenery', 'chat'].includes(mode)) throw new Error(unsupported);
     if (linked) return requestLocalPreview(prompt, signal, mode, event);
+    if (token && Date.now() >= idleDeadline) {
+      disconnect('OpenAI session expired. Reconnect in AI settings.');
+      throw new Error('OpenAI session expired. Reconnect in AI settings.');
+    }
     const id = token;
     if (!id || limited()) throw new Error('Reconnect in AI settings to send another request.');
     attempts++;

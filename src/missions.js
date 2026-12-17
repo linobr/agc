@@ -105,6 +105,7 @@ export function designMission(plan, state) {
   if (blockers.length) throw new Error(blockers[0]);
   const presentation = { ...state.presentation };
   if (plan.lighting !== 'keep') {
+    delete presentation.coastTime;
     const night = plan.lighting === 'night';
     presentation.lighting = night ? 'moonlight' : 'studio';
     presentation.background = night ? 'dark' : 'light';

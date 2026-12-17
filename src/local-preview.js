@@ -1,4 +1,4 @@
-import { checkPlan, validPrompt, chatContextLimit, missionHelp, sceneryHelp, validKey, validMission, validSceneryPlan, validChatPlan, chatHelp } from './prompt-plan.mjs';
+import { checkPlan, validPrompt, chatContextLimit, keyIdleMs, missionHelp, sceneryHelp, validKey, validMission, validSceneryPlan, validChatPlan, chatHelp } from './prompt-plan.mjs';
 import './local-preview.css';
 
 const site = 'https://linobr.github.io';
@@ -24,6 +24,7 @@ const errors = {
   cancelled: 'Local preview cancelled. Your game is unchanged.',
   invalid: 'AGC Local could not return a supported edit. Try a local command.',
   key: 'OpenAI rejected the key. Check it in AGC Local.',
+  sessionExpired: 'AGC Local session expired. Preview again to reconnect. Nothing was sent to OpenAI.',
   access: 'Check model access and key permissions in your OpenAI project.',
   quota: 'Check your OpenAI API credits and spending limit.',
   busy: 'OpenAI is busy. Wait and try again.',
@@ -239,10 +240,9 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
   const dialog = $('aiDialog'), key = $('aiKey'), enable = $('aiEnable');
   const remember = $('aiRemember'), single = $('aiSingle'), review = $('aiReviewPrompt');
   const disconnect = $('aiDisconnect'), back = $('aiDone'), cancel = $('aiLater');
-  const quick = $('aiQuick');
+  const quick = $('aiQuick'), options = $('aiSessionOptions');
   let offer = null, granted = null, left = 0, idleDeadline = 0;
   const used = new Set();
-  const idleMs = 30 * 60 * 1000;
   let request = null, session = null, opening = null, ended = false, idle, reviewDeadline, timer;
   let resumedId = null;
   document.title = 'AGC Local · Confirm preview';
@@ -250,7 +250,6 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
   $('aiPrivacy').textContent = 'Waiting for a prompt from the AGC web editor…';
   cancel.textContent = 'Cancel';
   single.checked = true;
-  remember.checked = false;
   key.onkeydown = null;
   back.textContent = 'Back to editor';
   back.onclick = () => owner?.focus();
@@ -269,18 +268,41 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
   }
   deadline();
 
-  function showQuickOption() {
-    const available = request?.mode === 'chat' && offer?.id === request.id &&
-      (session || (!remember.parentElement.hidden && remember.checked)) && !request.sent && !left;
-    quick.checked = false;
-    $('aiQuickOption').hidden = $('aiQuickNote').hidden = !available;
+  // Key reuse and a grant to send paid chats are separate choices. Only an
+  // explicit selection on this review can issue a new grant.
+  function updateOptions() {
+    const reuse = request.allowReuse && remember.checked;
+    const canGrant = reuse && request.mode === 'chat' && offer?.id === request.id && !left;
+    if (!canGrant) quick.checked = false;
+    $('aiQuickOption').hidden = $('aiQuickNote').hidden = !canGrant;
+    const note = session ? $('aiUsage') : $('aiNote');
+    note.hidden = false;
+    if (!request.allowReuse)
+      note.textContent = 'One request only. Reload the updated web editor to enable key reuse.';
+    else if (!reuse)
+      note.textContent = 'This request only. AGC Local will clear the key afterwards.';
+    else if (quick.checked)
+      note.textContent = 'This preview also allows 5 more paid chats from this editor tab.';
+    else
+      note.textContent = session ? 'Key active in this window. No need to enter it again.' :
+        'Keep this window open. Your key will be reused for this tab until you disconnect or leave it idle for 8 hours.';
   }
-  remember.onchange = showQuickOption;
+  function showOptions() {
+    options.hidden = !request.allowReuse;
+    options.open = false;
+    remember.checked = request.allowReuse;
+    quick.checked = false;
+    updateOptions();
+  }
+  remember.onchange = quick.onchange = () => {
+    if (request && !request.sent) updateOptions();
+  };
   function resetReview() {
     request?.stopClock?.();
     offer?.port.close();
     offer = null;
     quick.checked = false;
+    options.hidden = true;
     $('aiQuickOption').hidden = $('aiQuickNote').hidden = true;
     clearTimeout(timer);
     clear();
@@ -297,7 +319,7 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     if (keep && left) message.remaining = left;
     owner.postMessage(message, site);
   }
-  async function end(code, plan) {
+  async function end(code, plan, pendingId) {
     if (ended) return;
     ended = true;
     granted?.close();
@@ -306,7 +328,7 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     clearTimeout(idle);
     clearInterval(closed);
     window.removeEventListener('message', receive);
-    const id = request?.id;
+    const id = request?.id ?? pendingId;
     resetReview();
     $('aiPrivacy').textContent = 'Closing this local session…';
     const token = session || (opening && await opening.catch(() => null));
@@ -318,14 +340,14 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
   }
   function finish(current, code, plan) {
     if (ended || current !== request) return;
-    if (!session || !current.reuse || ['key', 'unavailable', 'outdated'].includes(code))
+    if (!session || !current.reuse || ['key', 'sessionExpired', 'unavailable', 'outdated'].includes(code))
       return end(code, plan);
     resetReview();
     $('aiTitle').textContent = 'Ready for your next prompt';
     $('aiPrivacy').textContent = left
       ? 'Keep this window open. Chat previews left without another local confirmation: ' + left + '. Each can use API credits.'
       : 'Keep this window open. Return to the editor to write your next prompt. Confirm the next request here.';
-    $('aiUsage').textContent = 'Disconnect here or in the editor. Your key expires after 30 minutes of inactivity.';
+    $('aiUsage').textContent = 'Disconnect here or in the editor. Your key expires after 8 hours of inactivity.';
     $('aiUsage').hidden = disconnect.hidden = back.hidden = false;
     cancel.hidden = true;
     reply(current.id, code, plan, true);
@@ -364,8 +386,10 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
         (session && !allowed) || !validPrompt(data.prompt, data.chat === true) ||
         (data.chat !== true && data.scenery !== true && typeof data.mission !== 'boolean')) return;
     resumedId = null;
+    if (session && Date.now() >= idleDeadline) return end('sessionExpired', null, data.id);
     const current = request = {
       id: data.id, prompt: data.prompt, controller: new AbortController(), reuse: !!session,
+      allowReuse: allowed,
       mode: data.chat === true ? 'chat' : data.scenery === true ? 'scenery' : data.mission,
     };
     deadline();
@@ -380,19 +404,14 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     review.hidden = cancel.hidden = false;
     back.hidden = true;
     enable.textContent = 'Confirm and preview with OpenAI';
+    showOptions();
     if (session) {
-      showQuickOption();
-      $('aiUsage').textContent = 'Your key is active in this window. Confirm only this request.';
       enable.hidden = enable.disabled = false;
       // A repeated Enter press must not authorize a newly arrived prompt.
       review.focus();
       return;
     }
     single.parentElement.hidden = allowed;
-    remember.parentElement.hidden = !allowed;
-    $('aiNote').textContent = allowed ?
-      'Keep this window open to reuse your key. Disconnect or wait 30 minutes without a request to clear it.' :
-      'Your key stays in AGC Local for this request. Reload the updated web editor to enable key reuse.';
     await prepareImport();
     single.disabled = true;
     if (!ended && current === request && key.disabled) end('unavailable');
@@ -406,7 +425,8 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       if (ended || granted !== port || !left || !session || request || resumedId ||
           data?.type !== 'agc:quick' || typeof data.id !== 'string' || data.id.length !== 36 ||
           used.has(data.id) || !validPrompt(data.prompt, true)) return;
-      if (!owner || owner.closed || Date.now() >= idleDeadline) return end('expired');
+      if (!owner || owner.closed) return end('cancelled');
+      if (Date.now() >= idleDeadline) return end('sessionExpired', null, data.id);
       // A failed or cancelled request may have been billed. Spend the slot
       // before dispatch, never on receipt of a successful response.
       used.add(data.id);
@@ -431,9 +451,9 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       key.select();
       return;
     }
-    if (session && Date.now() >= idleDeadline) return end('expired');
-    if (!$('aiQuickOption').hidden && quick.checked && current.mode === 'chat' &&
-        offer?.id === current.id && (session || remember.checked)) {
+    if (session && Date.now() >= idleDeadline) return end('sessionExpired');
+    current.reuse = current.allowReuse && remember.checked;
+    if (current.reuse && quick.checked && current.mode === 'chat' && !left && offer?.id === current.id) {
       grant(offer.port);
       offer = null;
     }
@@ -443,11 +463,10 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
     current.sent = true;
     current.stopClock?.();
     if (!current.direct && !owner.closed) owner.postMessage({ type: 'agc:sending', id: current.id }, site);
-    $('aiQuickOption').hidden = $('aiQuickNote').hidden = true;
+    options.hidden = true;
     clearTimeout(timer);
     timer = setTimeout(() => end('timeout'), requestMs);
     if (!session) {
-      current.reuse = !remember.parentElement.hidden && remember.checked;
       const body = { key: key.value.trim(), ...(!current.reuse && { single: true }) };
       opening = post(body, AbortSignal.timeout(5000)).then(async response => {
         const id = response.ok && (await response.json()).token;
@@ -455,7 +474,6 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       });
     }
     clear();
-    remember.disabled = true;
     enable.disabled = $('aiChoose').disabled = true;
     enable.textContent = 'Requesting preview…';
     try {
@@ -468,8 +486,8 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
       if (owner.closed) return end('cancelled');
       if (!session) return end('unavailable');
       clearTimeout(idle);
-      idleDeadline = Date.now() + idleMs;
-      idle = setTimeout(() => end('expired'), idleMs);
+      idleDeadline = Date.now() + keyIdleMs;
+      idle = setTimeout(() => end('expired'), keyIdleMs);
       const response = await submit(session, current.prompt, current.controller.signal, current.mode);
       if (ended) return;
       if (['chat', 'scenery'].includes(current.mode) && [400, 404, 413].includes(response.status)) return end('outdated');
@@ -477,7 +495,11 @@ export function confirmLocalPreview({ prepareImport, clear, showError, post, sub
         const error = await response.json().catch(() => null);
         return finish(current, error?.error === 'quota' ? 'quota' : 'busy');
       }
-      if (!response.ok) return finish(current, ({ 401: 'key', 403: 'access', 422: 'invalid', 504: 'timeout' })[response.status] || 'failed');
+      if (response.status === 401) {
+        const error = await response.json().catch(() => null);
+        return finish(current, error?.error === 'key' ? 'key' : 'sessionExpired');
+      }
+      if (!response.ok) return finish(current, ({ 403: 'access', 422: 'invalid', 504: 'timeout' })[response.status] || 'failed');
       const { plan } = await response.json();
       if (validResult(plan, current.mode)) finish(current, null, plan);
       else finish(current, 'invalid');

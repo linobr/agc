@@ -4,6 +4,7 @@ import { triangleCount } from './scan-optimize.js';
 // Enhancement v1 is a render layer over the selected scan. The original mesh,
 // any crops, and their collision data remain the source for subsequent edits.
 const CREASE = Math.cos(50 * Math.PI / 180);
+const SOFT_EDGE = Math.cos(25 * Math.PI / 180);
 const MAX_FAN = 48;
 const MAX_BYTES = 192 * 1024 * 1024;
 const nextCorner = i => i % 3 === 2 ? i - 2 : i + 1;
@@ -114,10 +115,15 @@ async function refine(g, topology, options, progress) {
       const to = source[nextCorner(open)];
       incoming[to] = Math.min(2, incoming[to] + 1);
     } else if (options.smooth && degree[id] >= 3 && inset.containsPoint(center)) {
+      // Unit normals agree on a noisy flat wall but diverge across a ridge.
+      // Fade the displacement out before the hard crease cutoff above.
+      const alignment = normal.length() / degree[id];
+      const strength = THREE.MathUtils.smoothstep(alignment, .985, .998);
+      if (!strength) continue;
       // Normal-only displacement avoids sliding colours along a textured wall.
       // Limit movement by both local sampling distance and scan dimensions.
       const limit = Math.min(.002, span * .001, shortest * .06, altitude * .06);
-      const delta = THREE.MathUtils.clamp(offset.dot(normal.normalize()) * .35 / degree[id], -limit, limit);
+      const delta = strength * THREE.MathUtils.clamp(offset.dot(normal.normalize()) * .35 / degree[id], -limit, limit);
       if (Math.abs(delta) > 1e-8) {
         center.addScaledVector(normal, delta).toArray(result.array, 3 * id);
         moved++;
@@ -177,7 +183,12 @@ async function shade(g, topology, { positions, patches }, progress) {
     if (degree[v] <= MAX_FAN) {
       for (let j = head[v]; j !== -1; j = next[j]) {
         n.fromArray(faces, j - j % 3);
-        if (groups[i] === groups[j] && ref.dot(n) >= CREASE) normal.add(n);
+        if (groups[i] === groups[j]) {
+          const alignment = ref.dot(n);
+          if (alignment >= SOFT_EDGE) normal.add(n);
+          else if (alignment > CREASE)
+            normal.addScaledVector(n, THREE.MathUtils.smoothstep(alignment, CREASE, SOFT_EDGE));
+        }
       }
     }
     if (!normal.lengthSq()) normal.copy(ref);
@@ -224,16 +235,32 @@ export function checkEnhancementBudget(geometries) {
   if (bytes > MAX_BYTES) throw new Error('Enhancement needs a smaller mesh. Build Optimized first or crop the scan.');
 }
 
-// Sample one coarser mip for local contrast. Lift dark midtones without
-// changing the hue, alpha, UV atlas, source bytes, or global lighting rig.
+// Compare scales at the same UV. Avoid lateral taps into neighbouring islands.
+// Mipmaps can themselves straddle seams, so reject strong colour or alpha jumps.
 function detailShader(shader) {
   const map = THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;', `
-    vec3 softer = texture2D( map, vMapUv, 1.0 ).rgb;
-    float value = dot(sampledDiffuseColor.rgb, vec3(.2126, .7152, .0722));
-    float detail = dot(sampledDiffuseColor.rgb - softer, vec3(.2126, .7152, .0722));
-    float gain = 1.0 + .09 * (1.0 - clamp(value, 0.0, 1.0)) + clamp(.24 * detail / max(.04, value), -.10, .10);
-    sampledDiffuseColor.rgb = clamp(sampledDiffuseColor.rgb * gain, 0.0, 1.0);
-    diffuseColor *= sampledDiffuseColor;`);
+    {
+      const vec3 luma = vec3(.2126, .7152, .0722);
+      vec4 midMip = texture2D( map, vMapUv, 1.0 );
+      vec4 coarseMip = texture2D( map, vMapUv, 2.0 );
+      vec3 softer = midMip.rgb;
+      vec3 rgb = sampledDiffuseColor.rgb;
+      float peak = max(rgb.r, max(rgb.g, rgb.b));
+      float value = max(.04, dot(rgb, luma));
+      vec4 delta = max(abs(sampledDiffuseColor - midMip), abs(sampledDiffuseColor - coarseMip));
+      float edge = max(delta.r, max(delta.g, delta.b)) / max(.05, peak);
+      float safe = (1.0 - smoothstep(.14, .36, edge)) * (1.0 - smoothstep(.005, .05, delta.a));
+
+      // Boost consistent contrast across scales. Soften only weak, isolated grain.
+      float fine = dot(rgb - softer, luma);
+      float broad = dot(softer - coarseMip.rgb, luma);
+      float agreement = smoothstep(.2, .55, sign(fine) * broad / max(abs(fine), .001));
+      float grain = 1.0 - smoothstep(.052, .15, abs(fine) / value);
+      float detail = clamp(mix(-.36 * grain, .24, agreement) * fine / value, -.035, .035);
+      float room = max(0.0, 1.0 - peak);
+      sampledDiffuseColor.rgb *= 1.0 + min(room, .09 * room + safe * detail);
+      diffuseColor *= sampledDiffuseColor;
+    }`);
   shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', map);
 }
 

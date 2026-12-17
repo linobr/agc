@@ -121,12 +121,18 @@ use API credits. Keep key files outside this folder.
 If you are editing on linobr.github.io/agc/ and this launch shows port
 41683, choose AI setup > Use AGC Local for this tab on the website. Check the
 prompt before the countdown ends. Show AGC Local brings the review window
-forward. Check Keep key for this tab to reuse the key. Leave the window open.
-In AI chat you can also check Send the next 5 chats from the editor. Only
-allow this for a tab you trust. After confirming once locally, up to five more
-clicks on Preview with OpenAI can spend credits without a local prompt.
-Failed attempts count. After five, confirm locally again.
-Use Disconnect to finish. Reuse expires after 30 minutes of inactivity.
+forward. With a compatible web editor, AGC Local reuses your key for this
+tab by default after the first confirmation. Leave the local window open.
+For one request only, open Advanced options in that window and uncheck
+Keep key for this tab before confirming.
+In AI chat, Send the next 5 chats from the editor is off by default. With
+key reuse on, you can enable it under Advanced options for a tab you trust.
+After confirming locally, click Preview with OpenAI for each of up to five
+more chats. Each click can spend credits without a local prompt. Failed
+attempts count. After five, confirm locally again. Other modes still require
+local confirmation for each request.
+Use Disconnect to finish. Reuse also ends when you close the local window,
+reload the editor or leave the session idle for 8 hours.
 On another port, work directly in the local editor.
 `;
 

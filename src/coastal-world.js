@@ -1,10 +1,12 @@
 import * as T from 'three';
 import { scenerySize } from './scenery-clearance.js';
+import { climate, detailLevel } from './coastal-climate.js';
 import { coastalAir } from './coastal-air.js';
 import { coastalBridge } from './coastal-bridge.js';
 import { coastalFlora } from './coastal-flora.js';
 import { coastalGround } from './coastal-ground.js';
 import { harbourLights } from './coastal-lights.js';
+import { coastalLife } from './coastal-life.js';
 import { coastalHorizon } from './coastal-horizon.js';
 
 const up = new T.Vector3(0,1,0);
@@ -77,28 +79,6 @@ export function coastalLayout(objects, walk, portal, scenery) {
   return {size,angle,origin,hidden,pieces,props,landing};
 }
 
-function sunlight(night, mobile, sun, size, landing) {
-  const sky = new T.HemisphereLight(night?0x879afa:0xc2e5ff,night?0x705b9c:0xcbb99a,night ? .98 : 1.49);
-  const key = new T.DirectionalLight(night?0x9ecbff:0xffedce,night?1.25:3.16);
-  const fill = new T.DirectionalLight(night?0xaa84f5:0xdceeff,night ? .61 : .68);
-  fill.position.set(-.8,.46,.92);
-  const radius = Math.max(10,(landing || size/2+10)/2+size/4+3);
-  key.target.position.z = radius - size/2 - 2;
-  key.position.copy(key.target.position).addScaledVector(sun,42);
-  key.castShadow=true;
-  const shadow = key.shadow;
-  shadow.mapSize.setScalar(mobile?1024:2048);
-  Object.assign(shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:1,far:86});
-  shadow.camera.updateProjectionMatrix();
-  shadow.bias=-.00019;
-  shadow.normalBias=.022;
-  // Only static architecture and plants cast into this map. A walking player
-  // should not require a second render of the whole island on every frame.
-  shadow.autoUpdate=false;
-  shadow.needsUpdate=true;
-  return {key,lights:[sky,key,key.target,fill]};
-}
-
 function playerShadow() {
   const circle = new T.CircleGeometry(.46,24).rotateX(-Math.PI/2);
   const material = new T.ShaderMaterial({
@@ -120,13 +100,13 @@ export function softwareGraphics(gl) {
 
 // A transient render layer. Mesh picking, collision generation, project saves
 // and exports keep using the same authored geometry and verified route.
-export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,lights,helpers,mobile,lighting,resize}) {
+export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,lights,helpers,mobile,lighting,resize,presentation={}}) {
   if (lighting==='original' || lighting==='neutral') return;
   const layout = coastalLayout(objects,walk,portal,scenery.items);
   if (!layout) return;
   const {angle,origin,props,hidden,size,landing}=layout;
   const night = lighting==='moonlight';
-  const sun = (night ? new T.Vector3(.081,.208,-1) : new T.Vector3(.77,.84,-.52)).normalize();
+  const sun = new T.Vector3();
   let level = -1.42;
   if (!portal) {
     // Keep the source map above water, even with sloping banks. Leave very
@@ -137,7 +117,10 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
     if (level < -4 || bounds.getSize(new T.Vector3()).length()>64) return;
   }
   const software = softwareGraphics(renderer.getContext());
-  const options = {...layout,level,night,sun,mobile:mobile || software,software};
+  const quality=detailLevel(presentation.coastQuality,mobile,software);
+  const options = {...layout,level,night,sun,...quality,time:presentation.coastTime,weather:presentation.coastWeather};
+  const atmosphere=climate(options);
+  options.atmosphere=atmosphere;
   const group = new T.Group();
   group.name = 'Coastal island';
   group.position.copy(origin);
@@ -146,16 +129,29 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
   const archipelago = coastalHorizon(options);
   archipelago.position.y = level;
   const land = coastalGround(options);
-  land.add(coastalBridge(options),coastalFlora(options));
-  land.traverse(o=>{ if(o.isMesh) o.castShadow=o.receiveShadow=true; });
-  const {lights:coastLights,key} = sunlight(night,options.mobile,sun,size,landing);
-  if (software) key.shadow.mapSize.setScalar(512);
+  const flora=coastalFlora(options);
+  land.add(coastalBridge(options),flora);
+  const wet=new Set();
+  land.traverse(o=>{
+    if (!o.isMesh) return;
+    o.castShadow=o.receiveShadow=true;
+    // Only the disposable outside layer gets wet. Authored materials and
+    // the indoor scan keep their exact colours and roughness.
+    if (options.weather==='rain' && o.material?.isMeshStandardMaterial && !wet.has(o.material)) {
+      wet.add(o.material);
+      o.material.roughness*=.71;
+      o.material.color.multiplyScalar(.78);
+    }
+  });
+  const {lights:coastLights,key} = atmosphere;
   const shade = playerShadow();
-  group.add(land,air.group,archipelago,shade,...coastLights);
-  if (night) group.add(harbourLights(options));
+  const life=coastalLife(options);
+  group.add(land,air.group,archipelago,shade,life,...coastLights);
+  const lamps=night||options.time ? harbourLights(options) : null;
+  if (lamps) group.add(lamps);
   group.visible = false;
   scene.add(group);
-  const fog = new T.FogExp2(air.mist,.007);
+  const {fog}=atmosphere;
   const original = { fog:scene.fog, shadow:renderer.shadowMap.enabled, type:renderer.shadowMap.type,
     fov:camera.fov, far:camera.far };
   const mute = [...lights,...hidden.map(o=>o.root)];
@@ -196,20 +192,29 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
     camera.far = active ? Math.max(360,original.far) : original.far;
     camera.fov = fov;
     camera.updateProjectionMatrix();
-    if (software) resize();
+    if (Number.isFinite(quality.pixels)) resize();
   }
   let elapsed=0;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   return {
     // Only scale the 3D canvas, never the HUD or editor. The portal returns
     // to the original resolution as soon as the indoor scene is visible.
-    get pixelBudget() { return group.visible && software ? 512*288 : Infinity; },
+    get pixelBudget() { return group.visible ? quality.pixels : Infinity; },
+    get surface() {
+      if (!group.visible) return 'room';
+      if (shade.position.z<size/2) return 'sand';
+      return shade.position.z<size/2+layout.pieces[0].scale[2] ? 'wood' : landing?'stone':'room';
+    },
     update(player,dt) {
       const p=player.position;
       show(!portal || portal.isOutside(p));
       if(!group.visible) return false;
       if (!reduced.matches) elapsed+=dt;
-      air.update(elapsed);
+      const light=atmosphere.update(elapsed);
+      air.update(elapsed,light);
+      life.userData.update(elapsed,light,reduced.matches);
+      flora.userData.update?.(elapsed,reduced.matches?0:options.weather==='rain'?1:.58);
+      lamps?.userData.update(elapsed,light.dark+light.amber*.46);
       shade.position.copy(p).sub(origin).applyAxisAngle(up,-angle);
       shade.visible=player.grounded && Math.abs(shade.position.y)<.13;
       shade.position.y+=.012;

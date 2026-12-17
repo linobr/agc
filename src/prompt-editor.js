@@ -15,6 +15,7 @@ import { islandRequest } from './island-request.js';
 import { LARGE_ISLAND_SIZE } from './walk-build.js';
 import { matchBuild } from './build-combination.js';
 import { combinedChatPlan, combinedScanPlan, lightingCommand } from './chat-combination.js';
+import { coastalPreview } from './coastal-request.js';
 import { verifiedJumpPickup } from './jump-verification.js';
 import { initPromptChat } from './prompt-chat.js';
 import { gameSummary } from './game-summary.js';
@@ -49,6 +50,11 @@ function isQuestion(text) {
 // Only explicit lighting requests bypass the game planner.
 function lightingPreview(text, settings) {
   const command = lightingCommand(normalizeRequest(text));
+  if (!command) return coastalPreview(text, settings);
+  if (settings.coastTime) {
+    settings = { ...settings };
+    delete settings.coastTime;
+  }
   if (command === 'Night') {
     return { presentation: { ...settings, lighting: 'moonlight', background: 'dark' }, summary: 'Preview moonlight and a deep blue sky.' };
   }

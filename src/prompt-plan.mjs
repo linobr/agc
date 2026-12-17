@@ -19,6 +19,10 @@ export function checkPlan(plan) {
   return plan;
 }
 
+// Shared by the local service, the editor and its confirmation window.
+// The review countdown and the optional five-click grant are independent.
+export const keyIdleMs = 8 * 60 * 60 * 1000;
+
 export const validKey = key => typeof key === 'string' && /^sk-(?!admin-)[a-zA-Z0-9_-]{20,509}$/.test(key);
 // A word ending in "sk" (e.g. desk-photogrammetry-2026.glb) isn't a key.
 // Still catch explicit project/service key prefixes pasted against other text.

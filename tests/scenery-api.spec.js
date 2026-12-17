@@ -145,6 +145,8 @@ test('the web editor validates custom designs and never sees a local key or sess
     await expect(review.locator('#aiReviewPrompt')).toHaveText(prompt);
     await expect(review.locator('#aiSingle')).toBeChecked();
     await expect(review.locator('#aiSingle')).toBeDisabled();
+    await review.click('#aiSessionOptions summary');
+    await review.uncheck('#aiRemember');
     await review.fill('#aiKey', key);
     expect(posts).toHaveLength(calls);
     await review.click('#aiEnable');
@@ -166,6 +168,8 @@ test('late confirmation still leaves time for a full scenery request and cleanup
   const opening = page.waitForEvent('popup');
   await page.click('#run');
   const popup = await opening;
+  await popup.click('#aiSessionOptions summary');
+  await popup.uncheck('#aiRemember');
   await popup.fill('#aiKey', key);
   await page.clock.fastForward(175000);
   expect(posts).toEqual([]);
@@ -345,6 +349,8 @@ test('the hosted editor distinguishes exhausted credits from a temporary API lim
     const opening = page.waitForEvent('popup');
     await page.click('#run');
     const review = await opening;
+    await review.click('#aiSessionOptions summary');
+    await review.uncheck('#aiRemember');
     await review.fill('#aiKey', key);
     await review.click('#aiEnable');
     await expect(page.locator('output')).toContainText(expected);

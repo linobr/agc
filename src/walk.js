@@ -326,7 +326,7 @@ export class WalkPlayer {
       this.launchVersion++;
     }
   }
-  step(dt, x=0, z=0, jump=false) {
+  step(dt, x=0, z=0, jump=false, sprinting=false) {
     if (jump && this.grounded) {
       this.climb = null;
       this.grounded = false;
@@ -352,7 +352,8 @@ export class WalkPlayer {
       }
     }
     if (this.climb && (!moving || this.climb.x*x+this.climb.z*z<0.5 || this.climb.time>0.6)) this.climb=null;
-    this.velocity.x=x*3; this.velocity.z=z*3;
+    const speed=sprinting && !this.climb ? 4.65 : 3;
+    this.velocity.x=x*speed; this.velocity.z=z*speed;
     if (this.climb) {
       this.climb.time+=dt;
       const lift = Math.min(1.5*dt,Math.max(0,this.climb.y-this.position.y));

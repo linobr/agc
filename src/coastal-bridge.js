@@ -11,18 +11,22 @@ function sequence(seed) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
 }
 
-function tile(width, height, pixel, mobile) {
-  const data = new Uint8ClampedArray(width * height * 4);
-  let i = 0;
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const [r, g, b] = pixel(x / width, y / height);
-    data[i++] = r;
-    data[i++] = g;
-    data[i++] = b;
-    data[i++] = 255;
-  }
+// Periodic value noise. The power-of-two grids also wrap when growth rings
+// bend across the bottom of the tile or a board reverses the grain direction.
+function field(width, height, random) {
+  const grid = Float32Array.from({ length: width * height }, () => 2 * random() - 1);
+  return (u, v) => {
+    const x = u * width, y = v * height, i = Math.floor(x), j = Math.floor(y);
+    const left = i & (width - 1), right = (i + 1) & (width - 1);
+    const low = (j & (height - 1)) * width, high = ((j + 1) & (height - 1)) * width;
+    const a = x - i, b = y - j, t = a * a * (3 - 2 * a), f = b * b * (3 - 2 * b);
+    return (1 - f) * ((1 - t) * grid[low + left] + t * grid[low + right])
+      + f * ((1 - t) * grid[high + left] + t * grid[high + right]);
+  };
+}
+
+function tile(data, width, height, mobile) {
   const texture = new DataTexture(new Uint8Array(data.buffer), width, height);
-  texture.colorSpace = SRGBColorSpace;
   texture.wrapS = texture.wrapT = RepeatWrapping;
   texture.generateMipmaps = true;
   texture.magFilter = LinearFilter;
@@ -32,39 +36,100 @@ function tile(width, height, pixel, mobile) {
   return texture;
 }
 
-const tau = Math.PI * 2;
+// A texel provides sRGB colour, surface height in mm and linear roughness.
+// Sample both neighbours across tile edges for continuous tangent normals.
+function finish(width, height, metresU, metresV, mobile, pixel) {
+  const rgb = new Uint8ClampedArray(width * height * 4);
+  const relief = !mobile && new Float32Array(width * height);
+  const response = !mobile && new Uint8ClampedArray(rgb.length);
+  let mean = 0;
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
+    const [r, g, b, mm, roughness, metalness = 0] = pixel((x + .5) / width, (y + .5) / height);
+    const p = i * 4;
+    rgb[p] = r;
+    rgb[p + 1] = g;
+    rgb[p + 2] = b;
+    rgb[p + 3] = 255;
+    if (mobile) mean += roughness;
+    else {
+      relief[i] = mm;
+      response[p] = response[p + 3] = 255;
+      response[p + 1] = 255 * roughness;
+      response[p + 2] = 255 * metalness;
+    }
+  }
+  const map = tile(rgb, width, height, mobile);
+  map.colorSpace = SRGBColorSpace;
+  if (mobile) return { map, roughness: mean / (width * height) };
 
-// A tile covers 2.4 m by 0.8 m. Deflect the growth rings around elliptical
-// knots, then pick out the dark latewood and worn fibres between the rings.
+  const normal = new Uint8ClampedArray(rgb.length);
+  const du = width / (2000 * metresU), dv = height / (2000 * metresV);
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
+    const dx = (relief[x ? i - 1 : i + width - 1] - relief[x + 1 < width ? i + 1 : i - width + 1]) * du;
+    const dy = (relief[y ? i - width : i + relief.length - width]
+      - relief[y + 1 < height ? i + width : x]) * dv;
+    const z = 127.5 / Math.sqrt(1 + dx * dx + dy * dy);
+    normal[4 * i] = 127.5 + z * dx;
+    normal[4 * i + 1] = 127.5 + z * dy;
+    normal[4 * i + 2] = 127.5 + z;
+    normal[4 * i + 3] = 255;
+  }
+  return { map, roughness: 1, roughnessMap: tile(response, width, height, false),
+    normalMap: tile(normal, width, height, false) };
+}
+
+const tau = Math.PI * 2;
+const grainLength = 2.4, grainWidth = .8;
+
 function timber(mobile) {
-  const noise = sequence(205);
+  const random = sequence(205), n = mobile ? 256 : 512;
+  const warp = field(4, 8, random), weather = field(8, 16, random);
+  const streak = field(8, 64, random), splits = field(8, n / 2, random), pores = field(128, n / 2, random);
   const knots = [[.12,.32], [.36,.1], [.51,.57], [.83,.76], [.76,.24]];
-  const n = mobile ? 256 : 512;
-  return tile(n, n / 2, (u, v) => {
+  return finish(n, n / 2, grainLength, grainWidth, mobile, (u, v) => {
     let bend = 0, knot = 0;
     for (const [x, y] of knots) {
       const dx = (u - x) * 11, dy = (v - y) * 17;
       const d = dx * dx + dy * dy;
       if (d >= 1) continue;
       bend -= dy * (1 - d) ** 3 * .068;
-      knot += 60 * Math.max(0, 1 - 16 * d) + (1 - d) ** 4 * (14 + 13 * Math.sin(d * 135));
+      knot += .8 * Math.max(0, 1 - 16 * d) + (1 - d) ** 4 * (.2 + .17 * Math.sin(d * 135));
     }
-    const s = v + bend + .011 * Math.sin(tau * (u + v * 2)) + .003 * Math.sin(tau * (3 * u - v * 4));
-    const grain = Math.sin(tau * (33 * s + .6 * Math.sin(tau * (s * 7 + .6 * Math.sin(tau * u)))));
-    const fibre = Math.sin(tau * (89 * s + .16 * Math.sin(8 * tau * u)));
-    const fleck = noise() - .5;
-    const bleach = 12 * Math.sin(tau * (s * 8 + .16 * Math.cos(tau * u))) + 9 * Math.sin(s * tau * 3);
-    const value = bleach + 6 * fibre + 15 * fleck - 31 * Math.max(0, grain) ** 6 - knot;
-    return [187 + value, 130 + value, 80 + value + bleach * .28];
-  }, mobile);
+    // Dense latewood stands a little proud as softer fibres weather away.
+    const s = v + bend + .012 * warp(u,v) + .005 * Math.sin(tau * (u + 2 * v));
+    const ring = Math.max(0, Math.sin(tau * (30 * s + .42 * warp(u, 2 * s)))) ** 4;
+    const fibre = streak(u,s), pore = pores(u,s), check = Math.max(0, splits(u,s) - .45) * 2;
+    const salt = weather(u,s) * 12 + warp(u,s) * 8;
+    const value = 14 * fibre + 11 * pore - 24 * ring - 64 * knot - 52 * check;
+    const relief = .6 * fibre + .62 * pore + .62 * ring - 1.9 * check - .85 * knot;
+    const rough = .69 + .11 * fibre - .09 * ring + .18 * check - .1 * pore + .004 * salt;
+    return [177 + value + salt * .65, 132 + value + salt, 88 + value + salt * 1.4, relief, rough];
+  });
+}
+
+function ironFinish(mobile) {
+  if (mobile) return { roughness:.48, metalness:.52 };
+  const random = sequence(604);
+  const patina = field(8, 8, random), scratches = field(8, 64, random), pits = field(64, 64, random);
+  const maps = finish(64, 64, .09, .06, false, (u, v) => {
+    const grain = pits(u,v), rust = Math.max(0, patina(u,v) + .4 * grain);
+    const scratch = Math.max(0, scratches(u,v) - .38);
+    const value = 212 + 25 * grain + 48 * scratch;
+    return [value + 43 * rust, value - 76 * rust, value + 8 - 121 * rust,
+      .22 * grain + .2 * rust - .26 * scratch, .44 + .34 * rust - .24 * scratch, .68 - .55 * rust];
+  });
+  return { ...maps, metalness:1, metalnessMap:maps.roughnessMap };
 }
 
 function hemp(mobile) {
-  return tile(64, 32, (u,v) => {
-    const twist = tau * (u * 4 - v);
-    const value = 18 * Math.cos(twist) + 6 * Math.cos(6 * twist) - 35 * Math.max(0, -Math.cos(twist)) ** 4;
-    return [221 + value, 183 + value, 124 + value];
-  }, mobile);
+  return finish(64, 32, .05, .036, mobile, (u,v) => {
+    const twist = tau * (u * 4 - v), strand = Math.cos(twist);
+    const fibre = Math.cos(5 * twist + 2 * tau * v);
+    const gap = Math.max(0, -strand) ** 4;
+    const value = 18 * strand + 8 * fibre - 38 * gap;
+    return [218 + value, 185 + value, 135 + value,
+      .66 * strand + .13 * fibre - .4 * gap, .86 - .075 * strand - .04 * fibre];
+  });
 }
 
 function tint(geometry, color) {
@@ -93,7 +158,8 @@ export function coastalBridge({ pieces, mobile = false }) {
       const face = Math.floor(i * 6 / position.count) >> 1;
       const along = face === axis ? (axis + 1) % 3 : axis;
       const across = 3 - along - face;
-      uv.setXY(i, u + flip * position.getComponent(i, along) / 2.4, v + position.getComponent(i, across) / .8);
+      uv.setXY(i, u + flip * position.getComponent(i, along) / grainLength,
+        v + position.getComponent(i, across) / grainWidth);
       const edge = Math.abs(normal.getComponent(i, face)) < .99;
       const light = value * (face === axis ? .67 : edge ? 1.15 : 1) * (1 + .21 * position.getY(i) / size[1]);
       colors.setXYZ(i, light, light * (1 + wear), light * (1 + 2 * wear));
@@ -112,6 +178,20 @@ export function coastalBridge({ pieces, mobile = false }) {
     // Stretch each loop on the four straight runs only. The strands retain
     // their circular section and the corners sit snugly around the beam.
     const sides = mobile ? 8 : 12;
+    // Use the stretched centreline for an even twist density on corners and
+    // straight runs. Whole repeats keep the last strand joined to the first.
+    const arc = [0];
+    let lastX, lastY;
+    for (let i = 0; i <= sides; i++) {
+      const angle = (i + .5) * tau / sides;
+      const a = Math.cos(angle), b = Math.sin(angle);
+      const px = .011 * a + Math.sign(a) * (width / 2 - .006);
+      const py = .011 * b + Math.sign(b) * (depth / 2 - .006);
+      if (i) arc.push(arc[i - 1] + Math.hypot(px - lastX, py - lastY));
+      lastX = px;
+      lastY = py;
+    }
+    const density = Math.max(1, Math.round(arc[sides] / .05)) / arc[sides];
     for (let j = 0; j < turns; j++) {
       const g = new TorusGeometry(.011, .0058, mobile ? 4 : 5, sides).rotateZ(Math.PI / sides);
       const { position, uv } = g.attributes;
@@ -120,7 +200,7 @@ export function coastalBridge({ pieces, mobile = false }) {
         const a = position.getX(i), b = position.getY(i);
         position.setXYZ(i, a + Math.sign(a) * (width / 2 - .006),
           b + Math.sign(b) * (depth / 2 - .006), position.getZ(i) + offset);
-        uv.setX(i, uv.getX(i) * (post ? 9 : 6) + j * .14);
+        uv.setX(i, arc[i % (sides + 1)] * density + j * .14);
       }
       if (post) g.rotateX(-Math.PI / 2);
       rope.push(g.translate(x,y,z));
@@ -175,12 +255,8 @@ export function coastalBridge({ pieces, mobile = false }) {
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   }
-  if (wood.length) {
-    const map = timber(mobile);
-    batch('Weathered timber', wood, { map, vertexColors:true, roughness:.78,
-      ...(!mobile && { bumpMap:map, bumpScale:.004 }) });
-  }
-  if (iron.length) batch('Iron fittings', iron, { vertexColors:true, roughness:.48, metalness:.52 });
-  if (rope.length) batch('Hemp lashings', rope, { map:hemp(mobile), roughness:.93 });
+  if (wood.length) batch('Weathered timber', wood, { vertexColors:true, ...timber(mobile) });
+  if (iron.length) batch('Iron fittings', iron, { vertexColors:true, ...ironFinish(mobile) });
+  if (rope.length) batch('Hemp lashings', rope, hemp(mobile));
   return group;
 }

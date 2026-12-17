@@ -128,6 +128,13 @@ function applyPresentation(value = presentation) {
   presentation = validatePresentation(value);
   renderLighting(presentation);
   $("lightingMode").value=value.lighting; $("exposure").value=value.exposure; $("backgroundMode").value=value.background;
+  $("coastTime").value=presentation.coastTime ?? "fixed";
+  $("coastWeather").value=presentation.coastWeather ?? "clear";
+  $("coastQuality").value=presentation.coastQuality ?? "auto";
+  const off=["neutral","original"].includes(presentation.lighting);
+  for(const id of ["coastTime","coastWeather","coastQuality"]) $(id).disabled=off;
+  $("coastHint").textContent=off ? "Choose Studio or Moonlight to enable the island atmosphere." :
+    "Visible on connected islands in Walk Test, Game Test and exported games.";
 }
 // Preview the lights without changing the authored settings used for saving.
 function renderLighting(value) {
@@ -149,8 +156,12 @@ function renderLighting(value) {
     ground.material.color.set('#1f3454');
   }
 }
-for (const id of ["lightingMode","exposure","backgroundMode"]) $(id).onchange=()=> {
-  try { applyPresentation({lighting:$("lightingMode").value, exposure:Number($("exposure").value), background:$("backgroundMode").value}); prompts?.refresh(); }
+for (const id of ["lightingMode","exposure","backgroundMode","coastTime","coastWeather","coastQuality"]) $(id).onchange=()=> {
+  try {
+    applyPresentation({lighting:$("lightingMode").value, exposure:Number($("exposure").value), background:$("backgroundMode").value,
+      coastTime:$("coastTime").value, coastWeather:$("coastWeather").value, coastQuality:$("coastQuality").value});
+    prompts?.refresh();
+  }
   catch(error) { notify(error.message); applyPresentation(); }
 };
 applyPresentation();
@@ -2178,7 +2189,7 @@ function startWalk(withGame = false) {
   camera.near = 0.03; camera.updateProjectionMatrix();
   walkView.coast = createCoast({
     objects, walk:walkData, portal:walkView.portal, scenery:sceneryLayer, scene, renderer, camera,
-    helpers:walkHelpers.children, resize,
+    helpers:walkHelpers.children, resize, presentation,
     lights:[hemisphere,key,fill], mobile:touchInput.matches, lighting:presentation.lighting,
   });
   $("walkLabel").textContent = 'Back to Editor'; $("walkRespawn").hidden = false;
@@ -2219,6 +2230,7 @@ function syncPause() {
   if (!walkPlayer) return;
   const pause = document.hidden || !!document.querySelector('dialog[open]');
   if (pause) {
+    gameAudio.pause();
     clearWalkInput();
     walkAccumulator = 0;
   }
@@ -2245,6 +2257,7 @@ function updateWalk(dt) {
   if (!walkPlayer || gameSession?.won || trialLost || document.hidden || document.querySelector('dialog[open]')) return;
   if (gameSession && trialSeconds && gameSession.time() >= trialSeconds) {
     trialLost = true;
+    gameAudio.pause();
     clearWalkInput();
     updateGameHud();
     return;
@@ -2254,6 +2267,8 @@ function updateWalk(dt) {
   const length = Math.hypot(side, back) || 1;
   let { x, z } = rotateGround(side / length, back / length, look.yaw);
   if (guideStep && (side || back || walkKeys.has('jump'))) stopFollowing();
+  const sprinting = !guideStep && walkKeys.has('shift') && !!(side || back);
+  const startX = walkPlayer.position.x, startZ = walkPlayer.position.z;
   walkAccumulator += dt;
   while (walkAccumulator >= 1/120) {
     if (guideStep) {
@@ -2265,8 +2280,9 @@ function updateWalk(dt) {
     const jump = walkKeys.delete('jump');
     if (jump && walkPlayer.grounded && gameSession) gameAudio.jump();
     const launches = walkPlayer.launchVersion, portals = walkPlayer.portalVersion;
-    walkPlayer.step(1/120,x,z,jump); walkAccumulator -= 1/120;
+    walkPlayer.step(1/120,x,z,jump,sprinting); walkAccumulator -= 1/120;
     if (portals !== walkPlayer.portalVersion) {
+      if (gameSession) gameAudio.portal();
       walkView.follow = chaseCamera(walkData);
       notify('Portal crossed. Step off the blue pad to use it again.');
     }
@@ -2295,8 +2311,12 @@ function updateWalk(dt) {
   const p = walkPlayer.position;
   const visual = walkHelpers.getObjectByName('player');
   visual.position.copy(p).y += 0.9;
-  visual.userData.move(dt, x, z, walkPlayer.grounded);
+  visual.userData.move(dt, x, z, walkPlayer.grounded, sprinting);
   const onCoast = walkView.coast?.update(walkPlayer,dt);
+  if (gameSession && !gameSession.won) gameAudio.motion(dt,{
+    moving: Math.hypot(p.x-startX,p.z-startZ)>.001 && !!(x||z),
+    grounded:walkPlayer.grounded, surface:walkView.coast?.surface ?? 'room', sprinting,
+  });
   const view = onCoast && !look.firstPerson
     ? {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.385)} : look;
   const avatarInView = walkView.follow(camera, p, dt, view);
@@ -2415,6 +2435,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   const k = sceneShortcut(e);
+  if (k==='shift' && !e.repeat && !gameSession?.won && !trialLost) walkKeys.add(k);
   if (k === 'p' && gameSession && !e.repeat) { e.preventDefault(); pauseGame(); return; }
   if ((k === 'c' || k === 'v') && canLook() && !e.repeat) {
     e.preventDefault();

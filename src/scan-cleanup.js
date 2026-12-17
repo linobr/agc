@@ -26,7 +26,18 @@ export function validatePresentation(p) {
   if (!p || !['studio','neutral','original','moonlight'].includes(p.lighting) || !['light','dark'].includes(p.background) ||
       typeof p.exposure !== 'number' || !Number.isFinite(p.exposure) || p.exposure < 0.2 || p.exposure > 3)
     throw new Error('Invalid AGC project: presentation settings.');
-  return { lighting:p.lighting, exposure:p.exposure, background:p.background };
+  const settings = { lighting:p.lighting, exposure:p.exposure, background:p.background };
+  // Omit defaults so older projects keep the same representation on save.
+  for (const [key, choices] of Object.entries({
+    coastTime:['fixed','sunset','cycle'],
+    coastWeather:['clear','mist','rain'],
+    coastQuality:['auto','low','medium','high','ultra'],
+  })) {
+    if (p[key]===undefined || p[key]===choices[0]) continue;
+    if (!choices.includes(p[key])) throw new Error('Invalid AGC project: island atmosphere settings.');
+    settings[key]=p[key];
+  }
+  return settings;
 }
 const vertex = (g,i,out) => out.fromBufferAttribute(g.attributes.position, g.index ? g.index.getX(i) : i);
 const count = g => (g.index?.count ?? g.attributes.position.count) / 3;

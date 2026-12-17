@@ -68,7 +68,7 @@ async function setup({ page, context, request, baseURL }, reply) {
   return posts;
 }
 
-async function launch(page) {
+async function launch(page, once = false) {
   const pending = page.waitForEvent('popup');
   await page.click('#run');
   const popup = await pending;
@@ -76,6 +76,12 @@ async function launch(page) {
   await expect(popup.locator('#aiKey')).toBeEnabled();
   await expect(popup.locator('#aiSingle')).toBeChecked();
   await expect(popup.locator('#aiSingle')).toBeDisabled();
+  await expect(popup.locator('#aiRemember')).toBeChecked();
+  if (once) {
+    await popup.click('#aiSessionOptions summary');
+    await expect(popup.locator('#aiQuick')).toBeHidden();
+    await popup.uncheck('#aiRemember');
+  }
   expect(popup.url()).toBe(local + '/agc/#confirm-preview');
   return popup;
 }
@@ -143,7 +149,7 @@ test('leaving AI setup opens the prompt on an existing scan without sending it',
 
 test('a web preview transfers only text, requires local confirmation, and revokes its single-use session', async ({ page, context, request, baseURL }) => {
   const posts = await setup({ page, context, request, baseURL });
-  const popup = await launch(page);
+  const popup = await launch(page, true);
   await popup.setInputFiles('#aiFile', { name:'key.txt', mimeType:'text/plain', buffer: Buffer.from(fake) });
   await expect(popup.locator('#aiEnable')).toBeFocused();
   expect(posts).toEqual([]);
@@ -160,7 +166,7 @@ test('a web preview transfers only text, requires local confirmation, and revoke
     { type: 'agc:plan', id: messages[0].id, plan: edit },
   ]);
   await page.evaluate(() => { window.mission = true; });
-  const next = await launch(page);
+  const next = await launch(page, true);
   await expect(next.locator('#aiKey')).toHaveValue('');
   await next.fill('#aiKey', fake);
   await next.click('#aiEnable');
@@ -170,6 +176,26 @@ test('a web preview transfers only text, requires local confirmation, and revoke
   for (const secret of [fake, token]) expect(state).not.toContain(secret);
   await page.reload();
   expect(await page.evaluate(() => window.settings.linked)).toBe(false);
+});
+
+test('importing once keeps the same local key across edit and mission previews by default', async ({page,context,request,baseURL})=>{
+  const posts = await setup({page,context,request,baseURL});
+  const popup = await launch(page);
+  await popup.setInputFiles('#aiFile', {name:'key.txt', mimeType:'text/plain', buffer:Buffer.from(fake)});
+  await expect(popup.locator('#aiEnable')).toBeFocused();
+  expect(posts).toEqual([]);
+  await popup.click('#aiEnable');
+  await expect(page.locator('output')).toHaveText(JSON.stringify(edit));
+  await page.evaluate(()=>{window.mission=true;});
+  await page.click('#run');
+  await expect(popup.locator('#aiTitle')).toHaveText('Confirm one mission preview');
+  await expect(popup.locator('#aiKey')).toBeHidden();
+  await expect(popup.locator('#aiKey')).toHaveValue('');
+  expect(posts).toEqual([{key:fake},{token,prompt}]);
+  await popup.click('#aiEnable');
+  await expect(page.locator('output')).toHaveText(JSON.stringify(mission));
+  await popup.click('#aiDisconnect');
+  await expect.poll(()=>posts).toEqual([{key:fake},{token,prompt},{token,prompt,mission:true},{token,disconnect:true}]);
 });
 
 test('a hidden review can be focused without another request, then expires and permits one manual retry', async ({ page, context, request, baseURL }) => {
@@ -223,7 +249,7 @@ test('cancel, disconnect and blocked popups leave the provider untouched', async
 test('malformed plans and raw provider details never return to the web editor', async ({ page, context, request, baseURL }) => {
   const posts = await setup({ page, context, request, baseURL }, route =>
     route.fulfill({ json: { plan: { ...edit, extra: fake }, detail: token } }));
-  const popup = await launch(page);
+  const popup = await launch(page, true);
   await popup.fill('#aiKey', fake);
   await popup.click('#aiEnable');
   await expect(page.locator('output')).toContainText('supported edit');
@@ -264,7 +290,7 @@ test('the popup waits for disconnect but a failed cleanup does not discard a val
     await release.promise;
     await route.abort();
   });
-  const popup = await launch(page);
+  const popup = await launch(page, true);
   await popup.fill('#aiKey', fake);
   await popup.click('#aiEnable');
   await closing.promise;

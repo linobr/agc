@@ -171,6 +171,8 @@ try {
     await web.getByRole('button', { name:'Preview with OpenAI', exact:true }).click();
     const popup = await windowOpened;
     await popup.waitForSelector('#aiKey:enabled');
+    assert(await popup.isChecked('#aiRemember'));
+    assert(!(await popup.isVisible('#aiRemember')));
     assert.equal(await popup.innerText('#aiReviewPrompt'), brief);
     assert.deepEqual(localCalls, []);
     await popup.fill('#aiKey', key);
@@ -179,8 +181,7 @@ try {
     assert.equal(await web.inputValue('#gameMode'), '45');
     assert.equal(await web.inputValue('#lightingMode'), 'moonlight');
     const session = localCalls[1].token;
-    assert.deepEqual(localCalls, [{ key, single:true }, { token:session, prompt:brief, mission:true },
-      { token:session, disconnect:true }]);
+    assert.deepEqual(localCalls, [{ key }, { token:session, prompt:brief, mission:true }]);
     const saved = await web.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.body.innerHTML]));
     for (const value of [key, session]) assert(!saved.includes(value), 'Unexpected session data in web editor');
     assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '11');
@@ -189,18 +190,14 @@ try {
     await web.getByRole('button', { name:'Windmill · AI' }).click();
     const design = 'Build a windmill with red blades';
     assert.equal(await web.inputValue('#gamePrompt'), design);
-    const opened = web.waitForEvent('popup');
     await web.getByRole('button', { name:'Preview with OpenAI', exact:true }).click();
-    const confirm = await opened;
-    await confirm.waitForSelector('#aiKey:enabled');
-    assert.equal(await confirm.innerText('#aiReviewPrompt'), design);
-    assert.equal(localCalls.length, 3);
-    await confirm.fill('#aiKey', key);
-    await confirm.click('#aiEnable');
+    await popup.waitForSelector('#aiReviewPrompt:visible');
+    assert.equal(await popup.innerText('#aiReviewPrompt'), design);
+    assert(!(await popup.isVisible('#aiKey')));
+    assert.equal(localCalls.length, 2);
+    await popup.click('#aiEnable');
     await web.click('#applyPrompt');
-    const second = localCalls[4].token;
-    assert.deepEqual(localCalls.slice(3), [{ key, single:true }, { token:second, prompt:design, scenery:true },
-      { token:second, disconnect:true }]);
+    assert.deepEqual(localCalls.slice(2), [{ token:session, prompt:design, scenery:true }]);
     assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '111');
     await web.click('#promptPlus');
     await web.click('#talkMode');
@@ -211,24 +208,27 @@ try {
     assert.equal(await web.innerText('#previewPrompt'), 'Preview locally');
     await web.click('#previewPrompt');
     await web.waitForSelector('#applyPrompt:enabled');
-    assert.equal(localCalls.length, 6);
+    assert.equal(localCalls.length, 3);
     await web.click('#cancelPrompt');
     await web.uncheck('#libraryFirst');
     await web.fill('#gamePrompt', idea);
-    const chatWindow = web.waitForEvent('popup');
     await web.getByRole('button', { name:'Preview with OpenAI', exact:true }).click();
-    const chat = await chatWindow;
-    await chat.waitForSelector('#aiKey:enabled');
-    assert.equal(await chat.innerText('#aiReviewPrompt'), idea);
-    assert.equal(localCalls.length, 6);
-    await chat.fill('#aiKey', key);
-    await chat.click('#aiEnable');
+    await popup.waitForSelector('#aiReviewPrompt:visible');
+    assert.equal(await popup.innerText('#aiReviewPrompt'), idea);
+    assert.equal(localCalls.length, 3);
+    assert.equal(await popup.inputValue('#aiKey'), '');
+    await popup.click('#aiSessionOptions summary');
+    assert(await popup.isVisible('#aiQuick'));
+    assert(!(await popup.isChecked('#aiQuick')));
+    await popup.click('#aiEnable');
     await web.waitForSelector('#applyPrompt', { timeout:10000 });
     await web.click('#applyPrompt');
     assert.equal(await web.inputValue('#lightingMode'), 'studio');
-    const third = localCalls[7].token;
-    assert.deepEqual(localCalls.slice(6), [{ key, single:true }, { token:third, prompt:idea, chat:true },
-      { token:third, disconnect:true }]);
+    const closed = popup.waitForEvent('close');
+    await popup.click('#aiDisconnect');
+    await closed;
+    assert.deepEqual(localCalls.slice(3), [{ token:session, prompt:idea, chat:true },
+      { token:session, disconnect:true }]);
     assert.equal(await readFile(join(root, 'preview-count'), 'utf8'), '1111');
     // Reopen the saved project with the original scan before creating the
     // offline player. The editor must not need another model response.
@@ -236,14 +236,14 @@ try {
     await web.click('#exportBtn');
     const buffer = await readFile(await (await saving).path());
     const snapshot = JSON.parse(buffer);
-    for (const secret of [key, session, second, third, design, brief, idea])
+    for (const secret of [key, session, design, brief, idea])
       assert(!buffer.includes(secret), 'Unexpected private data in saved project');
     await web.reload();
     await web.setInputFiles('#projectInput', { name:'windmill.agc', mimeType:'application/json', buffer });
     await web.waitForSelector('#chooseProjectScan');
     await web.setInputFiles('#projectScanInput', join(root, 'agc', 'examples', 'pine-island.glb'));
     await web.waitForFunction(() => document.querySelector('#projectStatus').textContent.includes('Project opened'));
-    assert.equal(localCalls.length, 9);
+    assert.equal(localCalls.length, 5);
     const download = web.waitForEvent('download');
     await web.click('#exportPlayableBtn');
     const zip = await (await download).path();
@@ -258,7 +258,7 @@ try {
     assert.equal(game.scenery[0].kind, 'custom');
     assert.equal(game.scenery[0].parts.length, 4);
     assert.equal(game.timeLimit, 45);
-    for (const secret of [key, session, second, third, design, brief, idea])
+    for (const secret of [key, session, design, brief, idea])
       assert(!project.includes(secret), 'Unexpected private data in exported game');
     execFileSync('unzip', ['-q', zip, 'index.html', '-d', join(root, 'player')]);
     await context.close();

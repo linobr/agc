@@ -103,7 +103,11 @@ You can also use several sentences, for example “Build a large island with a b
 
 In a closed room, AGC can offer an alternative when it finds clear space. Choose **Use portal and bridge** to link two blue pads. Walk onto the indoor pad to reach the outside landing, then cross the bridge. Step off the pad before returning to it. AGC checks both directions and keeps the original walls intact.
 
-**Coastal view.** In **Walk Test**, **Game Test** and a newly exported game, a supported island with its original guided bridge gets a sandy trail, plants, surf and a timber deck. Under **Advanced → Viewport → Lighting**, choose **Studio** for daylight or **Moonlight** for lanterns. **Neutral** and **Original** keep the simpler editor view. Touch devices and software renderers use lighter detail and skip the extra reflection pass. With software rendering, AGC also reduces the resolution of the coastal scene while keeping controls sharp. The distant islands are scenery. Your source scan, collision surfaces and project format stay unchanged.
+**Coastal view.** In **Walk Test**, **Game Test** and newly exported games, a supported island with its original guided bridge has a sandy trail, rocky coves, wildflowers, surf and a timber deck. Distant islands are scenery. The walking route and collision surfaces stay the same.
+
+Under **Advanced → View**, choose **Studio** for daylight or **Moonlight** for bridge lanterns and a rotating beam on the small lighthouse. **Neutral** and **Original** keep the simple view. **Island atmosphere** offers sunset, a two-minute day and night cycle, sea mist and rain. Try “Set the island to sunset” or “Make it rain” in chat. Choose **Follow lighting** to restore the lighting preset. Reduced motion freezes the cycle and environmental animations.
+
+**Quality → Auto** uses lighter detail on touch devices. **Low** and **Medium** skip the extra water reflection pass. **High** and **Ultra** reflect the surroundings. Software rendering always uses the lighter setting. Save your project and export the game again to carry these changes over.
 
 **If the automatic start is blocked**, AGC first tries to keep it, then checks nearby positions within 6 m on the same walkable surface. The preview shows the distance and a blue marker if it finds a working round trip. Applying the preview saves the new position as a fixed start. **Discard** keeps your original start. **Undo** restores it along with the previous scene. Manual starts and existing guided routes are protected. If no candidate works, choose a clear spot under **Advanced → Walk**.
 
@@ -140,7 +144,7 @@ You can combine a scan action with models, lighting or a gameplay change in one 
 - Choose **Around player start** to look inside rooms or **Current view** after zooming in. Search uses up to four rendered views on the same computer. A small, hidden or blurry item may be missed. Tap to correct the point.
 - Scan analysis needs no API key. Model hosts receive download requests only. Scan views and object names stay on your device during recognition. OpenAI chat is a separate feature.
 - Try “Find objects in my scan” or “Turn the fidget spinner in my scan into a jump challenge”. For a separate model choose **Extract 3D item** and check the MediaPipe cutout before saving. This also works from a hand-marked point without setting up search. First use in the browser downloads about 18 MB including the Magic Touch model from Google and tools from AGC. This captures a visible surface. It cannot reconstruct a hidden underside.
-- **Enhance scan** adjusts shading and texture detail. In **Advanced → Scan → Options** try smoothing small bumps or closing tiny triangular gaps. Compare with **Show before**. These edits preserve collision geometry. Save the project to keep the settings.
+- **Enhance scan** adjusts shading and texture contrast, reducing fine grain while protecting colour boundaries. In **Advanced → Scan → Options** try smoothing small bumps or closing tiny triangular gaps. Compare with **Show before**. These edits preserve collision geometry. Save the project to keep the settings.
 - **Save AI texture copy** processes colour images in the browser (about 28 MB on first use) or with AGC Local and saves a separate GLB. It keeps the original images too. Keep both files private. See [texture limits and the offline command](docs/texture.md).
 
 ### Try a jump pad for free
@@ -280,6 +284,7 @@ Triggers also support **Player leaves zone**. Collectibles use **Collectible col
 | Editor | Move, Rotate, Scale | Transform the selected object |
 | Editor | Focus, Ground, Reset | Center the camera, place an object on the floor or restore its import transform |
 | Walk or Game Test | WASD or arrow keys | Move relative to the camera. W moves forward. |
+| Walk or Game Test | Hold Shift while moving | Sprint |
 | Walk or Game Test | Drag with the mouse, scroll on a trackpad or swipe on touch | Look around |
 | Walk or Game Test | V / First person | Switch between follow view and first person |
 | Walk or Game Test | C / Reset view | Restore the starting camera |
@@ -290,7 +295,7 @@ Triggers also support **Player leaves zone**. Collectibles use **Collectible col
 | Walk or Game Test | Esc or Back to Editor | Return to editing |
 | Physics Test | Click and drag a dynamic object | Move the body and release it to let it fall |
 
-**Play mode** sets the default for the project and exported game. Choose **Classic** or a 30, 60 or 120 second time trial. Local prompts also accept whole seconds from 10 to 600. In an exported game, **Change mode** on the pause or results screen affects only the current session. The timer pauses when you switch tabs or open a dialog. Select **Sound off** to enable sound effects for this session.
+**Play mode** sets the default for the project and exported game. Choose **Classic** or a 30, 60 or 120 second time trial. Local prompts also accept whole seconds from 10 to 600. In an exported game, **Change mode** on the pause or results screen affects only the current session. The timer pauses when you switch tabs or open a dialog. Select **Sound off** to enable surf, portal chimes and footsteps that change with the surface for this session.
 
 During play, the direction arrow points toward the next waypoint even when the camera cannot see it. The distance is horizontal. On a phone, the eye button switches views and the crosshair resets the camera. Use **Pause** to read full mission messages, see completed objectives and check your last checkpoint. The exit icon returns to the editor in Game Test. In Walk Test, tap **Back to Editor**.
 
@@ -367,9 +372,9 @@ In **Edit game** or **Objects**, the same two library models can be previewed lo
 
 1. Start the latest [AGC Local](https://linobr.github.io/agc/agc-local.zip). If it shows `http://127.0.0.1:41683/agc/`, choose **AI setup → Use AGC Local for this tab** in the [web editor](https://linobr.github.io/agc/). If the port differs or your browser blocks pop-ups, use AGC Local directly.
 2. Choose **+ → AI chat** and type your request. For a custom design, uncheck **Search 3D libraries first**. Click **Preview with OpenAI**. In the local window, check the address and prompt. Enter or import your key there. **Show AGC Local** brings the review window forward. The countdown shows how long you have to confirm. If it expires, the editor keeps your text and waits for you to try again.
-3. For a conversation, check **Keep key for this tab** in the local window and leave it open. Without this choice the key expires after one request.
-4. In AI chat, optionally check **Send the next 5 chats from the editor** before confirming locally. Enable this only for a tab you trust. After this first confirmation, click **Preview with OpenAI** in the editor for each additional chat request. These clicks may spend credits without another local prompt. Failed attempts count too. After five requests, confirm locally again. Other modes always require local confirmation.
-5. Choose **Disconnect** to end the session. Closing the local window, reloading the editor or 30 minutes without a request also ends reuse. The hosted editor receives the validated reply and proposal. The key and session token stay off the website.
+3. With a compatible web editor, AGC Local reuses your key for this tab by default after you confirm the first request. Leave the local window open. To use the key only once, open **Advanced options** in that window and uncheck **Keep key for this tab** before confirming.
+4. You still confirm each request locally unless you enable **Send the next 5 chats from the editor**. This option starts off and appears under **Advanced options** in **AI chat** when you keep the key for this tab. Enable it only for a tab you trust. After confirming locally, click **Preview with OpenAI** for each of up to five more chats. Each click can spend API credits without another local prompt. Failed attempts count too. After five attempts, confirm locally again. Other modes always require local confirmation.
+5. Choose **Disconnect** to end the session. Closing the local window, reloading the editor or 8 hours without a request also ends reuse. The hosted editor receives the validated reply and proposal. The key and session token stay off the website.
 
 #### Costs and limits
 
@@ -379,7 +384,7 @@ OpenAI previews can consume [API credits](https://help.openai.com/en/articles/90
 
 #### What leaves your device
 
-The local server holds your key in memory and uses it to authenticate requests to OpenAI. Only the local editor or confirmation window receives a random session token. The hosted website never receives your key. Sessions expire after 30 minutes of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API using [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) and `store: false`. **Include previous exchange** adds the displayed prior text. For advice about your level, type a question in **AI chat** and select **Include game summary once**. Check the exact text before sending. It includes gameplay counts and settings such as a timer or bridge. The option starts off and resets on edit or submission. The summary omits names, positions and files. The scan and project file stay on your device. AGC validates each proposal against the schema for that mode and saves only applied changes. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
+The local server holds your key in memory and uses it to authenticate requests to OpenAI. Only the local editor or confirmation window receives a random session token. The hosted website never receives your key. Sessions expire after 8 hours of inactivity. The server sends the prompt, instructions and response format to the OpenAI Responses API using [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) and `store: false`. **Include previous exchange** adds the displayed prior text. For advice about your level, type a question in **AI chat** and select **Include game summary once**. Check the exact text before sending. It includes gameplay counts and settings such as a timer or bridge. The option starts off and resets on edit or submission. The summary omits names, positions and files. The scan and project file stay on your device. AGC validates each proposal against the schema for that mode and saves only applied changes. Read the [OpenAI API data guide](https://developers.openai.com/api/docs/guides/your-data) for details.
 
 When you return to an older web editor tab, AGC can show an update notice. Save your project and copy any unsent text before refreshing. AGC leaves the tab open.
 

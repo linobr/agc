@@ -15,13 +15,13 @@ test.afterEach(async () => {
   if (server?.listening) await new Promise(resolve => server.close(resolve));
 });
 
-async function start(ttlMs = 1800000) {
+async function start(ttlMs, now) {
   const calls = [], replies = [];
   const mockFetch = async (url, options) => {
     calls.push(new Request(url, options));
     return replies.shift() ?? answer(plan);
   };
-  server = createServer(createOpenAiHandler({ fetch: mockFetch, ttlMs }));
+  server = createServer(createOpenAiHandler({ fetch: mockFetch, ttlMs, now }));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const origin = "http://127.0.0.1:" + server.address().port;
@@ -114,6 +114,22 @@ test("separate tabs use their own key only for explicit, structured previews", a
   expect((await post({ token: second, prompt })).status).toBe(200);
   expect(calls).toHaveLength(2);
   expect(calls[1].headers.get("authorization")).toBe("Bearer " + key + "B");
+});
+
+test("each preview renews eight hours of idle time and sleep cannot extend it", async () => {
+  let time = 0;
+  const hour = 60 * 60 * 1000;
+  const { connect, post, calls } = await start(undefined, () => time);
+  const first = await connect(), other = await connect();
+  time = 7 * hour;
+  expect((await post({ token: first, prompt })).status).toBe(200);
+  time = 8 * hour;
+  expect((await post({ token: other, prompt })).status).toBe(401);
+  time = 15 * hour - 1;
+  expect((await post({ token: first, prompt })).status).toBe(200);
+  time += 8 * hour;
+  expect((await post({ token: first, prompt })).status).toBe(401);
+  expect(calls).toHaveLength(2);
 });
 
 test("expired OpenAI sessions cannot spend credits", async () => {

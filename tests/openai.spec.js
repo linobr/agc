@@ -183,6 +183,18 @@ test('disconnect invalidates a pending OpenAI preview', async ({ page }) => {
   await expect(page.locator('#gameCount')).toHaveText('0/100');
 });
 
+test('a sleeping local editor cannot renew a key after eight idle hours', async ({ page }) => {
+  const posts = await mock(page, route => route.abort());
+  await start(page);
+  await page.evaluate(() => {
+    const now = Date.now();
+    Date.now = () => now + 8 * 60 * 60 * 1000 + 1000;
+  });
+  await page.click('#previewPrompt');
+  await expect(page.locator('#aiSettingsLabel')).toHaveText('AI setup');
+  await expect.poll(() => posts).toEqual([{ key: fake }, { token, disconnect: true }]);
+});
+
 for (const reason of ['disconnect', 'expiry']) {
   test(`a completed OpenAI preview survives session ${reason} and can be applied offline`, async ({ page }) => {
     await page.clock.install();
@@ -195,7 +207,9 @@ for (const reason of ['disconnect', 'expiry']) {
     await expect(status).toContainText('OpenAI · Create 2 gems');
     const summary = await status.textContent();
     if (reason === 'expiry') {
-      await page.clock.fastForward(30 * 60 * 1000 + 1);
+      await page.clock.fastForward(60 * 60 * 1000);
+      await expect(page.locator('#aiSettingsLabel')).toHaveText('OpenAI');
+      await page.clock.fastForward(7 * 60 * 60 * 1000 + 1);
       await expect(page.locator('#promptUsage')).toContainText('session expired');
     } else {
       await page.click('#aiSettings');

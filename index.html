@@ -700,7 +700,7 @@
               <label class="walk-toggle"><input id="walkSurfaces" type="checkbox" /> Show Walkable</label>
               <label class="walk-toggle"><input id="walkColliders" type="checkbox" /> Show Collision</label>
               <label class="walk-toggle"><input id="walkMarkers" type="checkbox" checked /> Show Spawn / Player</label>
-              <p class="fine-print">Move with WASD or arrows. Drag, swipe or scroll to look around. V switches view, C resets it. Space jumps, R respawns and Esc returns to the editor. Small steps use the configured height. Spawn and walk settings are saved in the project.</p>
+              <p class="fine-print">Move with WASD or arrows. Hold Shift to sprint. Drag, swipe or scroll to look around. V switches view, C resets it. Space jumps, R respawns and Esc returns to the editor. Small steps use the configured height. Spawn and walk settings are saved in the project.</p>
               <label><input id="performanceToggle" type="checkbox"> Performance HUD</label>
               <output id="walkTelemetry" class="fine-print"></output>
             </section>
@@ -710,6 +710,11 @@
               <label>Exposure <input id="exposure" type="number" min="0.2" max="3" step="0.05" value="1.05"></label>
               <label>Background <select id="backgroundMode"><option value="light">Light</option><option value="dark">Dark</option></select></label>
               <p>Original uses the previous editor light rig. Embedded material and texture colors are preserved; baked shadows cannot be repaired by lighting.</p>
+              <div class="section-title">ISLAND ATMOSPHERE</div>
+              <label>Time <select id="coastTime"><option value="fixed">Follow lighting</option><option value="sunset">Sunset</option><option value="cycle">Day &amp; night · 2 min</option></select></label>
+              <label>Weather <select id="coastWeather"><option value="clear">Clear</option><option value="mist">Sea mist</option><option value="rain">Rain</option></select></label>
+              <label>Quality <select id="coastQuality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+              <p id="coastHint">For connected islands in Walk Test, Game Test and export. Use Studio or Moonlight to enable.</p>
             </section>
           </div>
           <div class="play-panel">
@@ -907,17 +912,21 @@
               <input id="aiFile" type="file" accept=".txt,text/plain" hidden />
             </div>
             <label class="ai-single"><input type="checkbox" id="aiSingle" /> Limit this session to one OpenAI request</label>
-            <label class="ai-single" hidden><input type="checkbox" id="aiRemember" autocomplete="off" /> Keep key for this tab</label>
             <p id="aiNote">Loading your key is free. For a first test, check the box above. Failed or cancelled requests count toward the limit.</p>
             <details id="aiKeyHelp">
               <summary>How do I test my key?</summary>
               <p>Load your key, review your prompt and choose <b>Preview with OpenAI</b>. The first successful reply verifies your connection.</p>
               <p><a id="testOpenAiLink" href="./#test-openai" target="_blank" rel="noopener">Try one request on Pine Island</a> in a fresh tab. The example asks for a lighthouse and a palm tree. No request is sent until you choose the paid preview.</p>
-              <p>AGC Local keeps your key in memory for this tab. Reload, disconnect or wait 30 minutes without using it to clear the session.</p>
+              <p>AGC Local keeps your key in memory for this tab. Reload, disconnect or wait 8 hours without using it to clear the session.</p>
             </details>
           </div>
-          <label class="ai-single" id="aiQuickOption" hidden><input type="checkbox" id="aiQuick" autocomplete="off" aria-describedby="aiQuickNote" /> Send the next 5 chats from the editor</label>
-          <p id="aiQuickNote" hidden>Trust this editor tab to send up to 5 more requests without a local confirmation. Each click on Preview with OpenAI may spend credits. Disconnect to stop.</p>
+          <details id="aiSessionOptions" hidden>
+            <summary>Advanced options</summary>
+            <label class="ai-single"><input type="checkbox" id="aiRemember" autocomplete="off" aria-describedby="aiRememberNote" /> Keep key for this tab</label>
+            <p id="aiRememberNote">Keep this window open to reuse your key. Disconnect or wait 8 hours without a request to clear it.</p>
+            <label class="ai-single" id="aiQuickOption" hidden><input type="checkbox" id="aiQuick" autocomplete="off" aria-describedby="aiQuickNote" /> Send the next 5 chats from the editor</label>
+            <p id="aiQuickNote" hidden>Trust this editor tab to send up to 5 more requests without a local confirmation. Each click on Preview with OpenAI may spend credits. Disconnect to stop.</p>
+          </details>
           <div id="aiDownload" hidden>
             <ol class="ai-steps">
               <li>
@@ -955,8 +964,8 @@
           </div>
           <p id="aiKeyStatus" role="status" hidden></p>
           <p id="aiUsage" hidden></p>
-          <p id="aiLinked" hidden>In <b>AI Prompt</b>, select <b>Preview with OpenAI</b>. Enter your key only in the AGC Local window at <b>127.0.0.1:41683</b>. Check <b>Keep key for this tab</b> to reuse it. You can also allow up to 5 more chat previews directly from this tab. Leave the local window open. Click <b>Disconnect</b> to end access.</p>
-          <p id="aiActive" hidden>Open <b>AI Prompt</b> in your scene. Your key stays in memory for this tab until reload, disconnect or 30 minutes of inactivity.</p>
+          <p id="aiLinked" hidden>Select <b>Preview with OpenAI</b>. Enter your key once in AGC Local at <b>127.0.0.1:41683</b> and keep that window open. Its <b>Advanced options</b> let you use the key just once or approve up to 5 more chat previews from this tab. Click <b>Disconnect</b> to end access.</p>
+          <p id="aiActive" hidden>Open <b>AI Prompt</b> in your scene. Your key stays in memory for this tab until reload, disconnect or 8 hours of inactivity.</p>
           <p id="aiError" role="alert" hidden></p>
           <div class="ai-actions">
             <button id="aiLater" class="quiet-button">Use free prompts</button>

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ASSETS, assetById } from '../src/asset-catalog.mjs';
 import { isLocalRequest, readJson, validPrompt } from './loopback.mjs';
 import {
-  behaviors, checkPlan, speeds, validKey, missionItems, missionLighting, missionTriggers, validMission,
+  behaviors, checkPlan, speeds, keyIdleMs, validKey, missionItems, missionLighting, missionTriggers, validMission,
   sceneryColors, sceneryKinds, sceneryPlacements, sceneryShapes, validSceneryPlan,
   chatCommandPattern, validChatPlan,
 } from '../src/prompt-plan.mjs';
@@ -251,7 +251,7 @@ function readPlan(response, mode) {
 
 // Only the local process retains keys. A random capability belongs to one tab.
 // No shared API key, on-disk config, account cookies, or external setup probe.
-export function createOpenAiHandler({ fetch = globalThis.fetch, ttlMs = 30 * 60 * 1000 } = {}) {
+export function createOpenAiHandler({ fetch = globalThis.fetch, ttlMs = keyIdleMs, now = Date.now } = {}) {
   const sessions = new Map();
   function forget(token) {
     const session = sessions.get(token);
@@ -263,6 +263,7 @@ export function createOpenAiHandler({ fetch = globalThis.fetch, ttlMs = 30 * 60 
   }
   function touch(token, session) {
     clearTimeout(session.timer);
+    session.expires = now() + ttlMs;
     session.timer = setTimeout(() => forget(token), ttlMs).unref();
   }
 
@@ -282,6 +283,10 @@ export function createOpenAiHandler({ fetch = globalThis.fetch, ttlMs = 30 * 60 
     if (typeof body === 'number') return send(body);
     if (res.destroyed) return;
     const fields = Object.keys(body).length;
+    // Sleep can delay timers. Enforce wall-clock expiry before accepting a
+    // request or counting occupied slots, including immediately after wake.
+    const time = now();
+    for (const [id, entry] of sessions) if (time >= entry.expires) forget(id);
     if (validKey(body.key) && (fields === 1 || (fields === 2 && body.single === true))) {
       if (sessions.size >= 32) return send(429);
       const token = randomBytes(32).toString('hex');

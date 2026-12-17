@@ -69,6 +69,9 @@
 #aiDialog summary { padding: 12px 0 3px; color: #146347; font-weight: 600; cursor: pointer; }
 #aiDialog details code { overflow-wrap: anywhere; color: var(--ink); }
 #aiDialog .ai-single input { flex-shrink: 0; margin: 0; }
+#aiSessionOptions .ai-single { font-weight: 600; line-height: 1.4; margin-top: 12px; cursor: pointer; }
+#aiDialog #aiSessionOptions p { margin-left: 25px; }
+#aiDialog #aiSessionOptions { font-size: 13px; }
 #aiDialog .ai-actions .primary-button { min-height: 38px; }
 #aiDialog #aiLater { margin-right: auto; padding-inline: 0; }
 #aiDialog #aiLater:hover { text-decoration: underline; text-underline-offset: 3px; }

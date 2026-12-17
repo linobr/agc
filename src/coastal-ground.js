@@ -1,127 +1,121 @@
 import * as T from 'three';
-import { weathering } from './coastal-horizon.js';
 import { noiseField } from './coastal-air.js';
+import { sequence, trailMaterial, graniteMaterial } from './coastal-materials.js';
+import { shoreline, bankRadius } from './coastal-shore.js';
 
-function randomSequence() {
-  let state = 5731;
-  return () => (state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 4294967296;
-}
+const tau=2*Math.PI;
+const clamp = x=>Math.min(1,Math.max(0,x));
 
-const clamp = x => Math.max(0,Math.min(1,x));
-
-// Paint at world scale, including weathered patches at the edge of the
-// footpath. No scan pixels, project textures or external image resources.
-function meadowMaterial(size, mobile, props) {
-  const n = mobile ? 512 : 1024, step = size/n;
-  const data = new Uint8ClampedArray(n*n*4);
-  const rand = randomSequence(), pattern = noiseField(256,236);
-  for (let j=0; j<n; j++) {
-    const z = (j+.5)*step - size/2;
-    const middle = .18*Math.sin(z*1.23);
-    for (let i=0; i<n; i++) {
-      const x = (i+.5)*step - size/2, k = (j*n+i)*4;
-      const broad = pattern[Math.floor(j*256/n)*256+Math.floor(i*256/n)]-.5;
-      const mottled = pattern[(j&255)*256+(i&255)]-.5;
-      const grain = rand()-.5;
-      const fade = broad*.96 + mottled*.6 + grain*.16;
-      const verge = size/2 - Math.max(Math.abs(x),Math.abs(z));
-      const path = Math.min(Math.hypot(x, z)-1.21,Math.hypot(x-middle,Math.min(0,z))-.84);
-      const grass = clamp(.4+Math.min(3.1*(path+fade),4.3*(verge-.29+fade)));
-      const tint = broad*107+mottled*94+grain*42;
-      // Deepen the earth at the roots, with sparse worn hollows in the sand.
-      const sand = (1-grass)*(1+tint*.0025);
-      data[k] = sand*216+grass*(107+tint*1.16);
-      data[k+1] = sand*183+grass*(146+tint*.92);
-      data[k+2] = sand*128+grass*(57+tint*.56);
-      data[k+3] = 255;
-    }
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width=canvas.height=n;
-  const ctx = canvas.getContext('2d');
-  ctx.putImageData(new ImageData(data,n,n),0,0);
-  // Handfuls of pale pebbles and their occlusion marks.
-  for(let i=0; i<n*1.7; i++){
-    const x = (rand()+rand()-1)*1.38, z = (rand()-.21)*size*.68;
-    if (z<-.7 && Math.hypot(x,z)>1.3) continue;
-    const r = (.003+.047*Math.pow(rand(),4))/step;
-    ctx.beginPath();
-    ctx.ellipse(n/2+x/step,n/2+z/step,r,r*(.4+.45*rand()),rand()*Math.PI,0,Math.PI*2);
-    ctx.fillStyle = rand()>.5?'#ead9ac':'#bb966c';
-    ctx.shadowOffsetY = r*.43;
-    ctx.shadowColor = '#58351f95';
-    ctx.fill();
-  }
-  ctx.shadowColor = 'transparent';
-  for (const prop of props) {
-    const x=n/2+prop.x/step, z=n/2+prop.z/step, r=Math.min(1.3,prop.radius+.24)/step;
-    const shade=ctx.createRadialGradient(x,z,0,x,z,r);
-    shade.addColorStop(0,'#221607aa');
-    shade.addColorStop(.5,'#36292044');
-    shade.addColorStop(1,'#36292000');
-    ctx.fillStyle=shade;
-    ctx.fillRect(x-r,z-r,2*r,2*r);
-  }
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = mobile ? 2 : 4;
-  return new T.MeshStandardMaterial({map,roughness:.93, bumpMap:map, bumpScale:.017});
-}
-
-function skirting(size, height, dock, stone, software) {
-  const rock = new T.IcosahedronGeometry(1,software ? 0 : 1);
-  const rand = randomSequence(), half=size/2;
-  const positions=[], colors=[], indices=[], uv=[];
-  const color = new T.Color();
-  function vertex(x,y,z,base,light) {
-    positions.push(x,y,z);
-    uv.push((x+z*.85)*.38, (y+.32*x-.21*z)*.42);
-    color.setHex(base).multiplyScalar(light);
-    colors.push(color.r,color.g,color.b);
-  }
-  // Vary the sea cliff below the walkable edge, never its actual height.
-  const steps = Math.ceil(size * 5);
-  for(let side=0; side<4; side++){
-    const angle=side*Math.PI*.5, c=Math.round(Math.cos(angle)), s=Math.round(Math.sin(angle));
-    for(let i=0; i<=steps; i++){
-      const t=size*i/steps-half, edge=half+Math.min(1,(half-Math.abs(t))*3)*(.12+rand()*.28);
-      const x=t*c,z=-t*s;
-      const k=positions.length/3;
-      vertex(x+s*half,0,z+c*half,0xccab7d,.9);
-      vertex(x+s*edge,-.13-rand()*.15,z+c*edge,0x988268,.89);
-      vertex(x+s*half,height-.4,z+c*half,0x564f47,.8);
-      if(i)indices.push(k-3,k-2,k,k,k-2,k+1,k-2,k-1,k+1,k+1,k-1,k+2);
-    }
-    const a=rock.attributes.position;
-    for(let i=0; i<steps; i++){
-      const t=(i+rand())/steps*size-half;
-      if((side===(dock?2:0))&&Math.abs(t)<1.24) continue;
-      const small=i%3===0;
-      const depth=small?.18+rand()*.24:.29+rand()*.49;
-      const h=small?.25+rand()*.39:.55+rand()*.48;
-      const base=small?height+.04:-h-.04+rand()*.16;
-      const width=small?.17+rand()*.33:.39+rand()*.53;
-      const u=half+(small?.5+rand()*.64:.02+rand()*.18);
-      const tone=[0x999392,0xcdbaa1,0x958f81,0xcabda2,0x88837a][i%5];
-      for(let j=0;j<a.count;j++){
-        const x=t+width*a.getX(j)+.13*a.getY(j);
-        const y=base+h*a.getY(j);
-        const z=u+depth*a.getZ(j)+.085*Math.sin(a.getX(j)*12+a.getY(j)*6);
-        const wet=clamp((y-height-.11)*3);
-        const moss=y>-.17&&i%3===1;
-        indices.push(positions.length/3);
-        vertex(x*c+z*s,y,z*c-x*s,moss?0x759138:tone,(.51+.49*wet)*(.85+.26*a.getY(j)));
+// Build down and out from the exact walkable edge. No displacement, extra
+// physics bodies or random height offsets on the playable meadow itself.
+export function headland({size,level,mobile,software,ultra},dock=false) {
+  const half=dock ? 1.6 : size/2;
+  const segments=dock||software ? 48 : mobile ? 80 : ultra ? 192 : 144;
+  const positions=[], colors=[], uv=[], indices=[];
+  const random=sequence(dock?239:819);
+  const tint=new T.Color();
+  const sand=new T.Color(0xffe5ad),wet=new T.Color(0xb69970);
+  const rock=new T.Color(0x9c9696),moss=new T.Color(0x93a452);
+  const rings = [0,.068,.19,.37,.54,.79,1,1.35];
+  for(let i=0;i<=segments;i++) {
+    const a=(i%segments)/segments*tau, sx=Math.sin(a), sz=Math.cos(a);
+    const bank=bankRadius(a,half), reach=shoreline(a,half,dock)-bank;
+    const beach=dock ? 0 : clamp((reach-.55)*.91)*clamp(.48+.78*Math.sin(4*a+.6));
+    const erosion=.19*Math.sin(9*a)+.1*Math.cos(17*a+.8)+.12*Math.sin(24*a+.2);
+    const hummock=dock ? 0 : clamp((Math.abs(sx*bank)-1.16)*1.6)*
+      (.27+.12*Math.sin(12*a+.9)+.11*Math.sin(29*a)+.06*Math.cos(45*a));
+    for(let j=0;j<rings.length;j++) {
+      const t=rings[j], rim=Math.sin(clamp(t)*Math.PI);
+      const slope=t+rim*(.08+erosion*.3+.08*beach);
+      const r=bank+reach*(t+rim*(.16*erosion-.09*beach));
+      const h=level*slope+hummock*Math.sin(Math.min(1,t*2.35)*Math.PI);
+      positions.push(sx*r,h,sz*r);
+      const strand=clamp((t-.62)*3.8);
+      tint.copy(rock).multiplyScalar(.86+erosion*.6+.13*Math.cos(11*t+erosion*5));
+      if(!dock) {
+        tint.lerp(sand,Math.max(beach,clamp(1-t*7)));
+        tint.lerp(moss,clamp(1.15-t*3.3+erosion)*clamp(5*hummock));
+      }
+      tint.lerp(wet,strand*beach).multiplyScalar(1-.48*strand);
+      colors.push(tint.r,tint.g,tint.b);
+      uv.push(i/segments*Math.ceil(half*4.3),(r-bank-h)*-.47);
+      if (j>0&&i>0) {
+        const k=i*rings.length+j,b=k-rings.length;
+        indices.push(b-1,b,k-1,b,k,k-1);
       }
     }
   }
-  rock.dispose();
-  const geometry = new T.BufferGeometry();
+
+  // Weathered ledges: families of tilted slabs, angular fragments and
+  // water-worn boulders. Bake the transforms into the same terrain draw.
+  const stones=[0,1].map(detail=>new T.IcosahedronGeometry(1,detail));
+  function stone(a,r,y,width,depth,height,detail,light) {
+    const verts=stones[detail].attributes.position, turn=a+random()*.7-.35;
+    const s=Math.sin(turn),c=Math.cos(turn), lean=random()*.76-.38;
+    const ox=r*Math.sin(a), oz=r*Math.cos(a);
+    const tintBase=rock.clone().lerp(wet,random()*.6).multiplyScalar(light);
+    const seed=random()*13;
+    for(let i=0;i<verts.count;i++) {
+      const nx=verts.getX(i),ny=verts.getY(i),nz=verts.getZ(i);
+      const chunk=1+.096*Math.sin(nx*3.6+ny*4+seed)*Math.cos(nz*5.4-seed);
+      const x=nx*width*chunk, z=nz*depth*chunk, h=height*(Math.max(-.79,Math.min(.78,ny))*chunk+lean*nx);
+      const px=ox+x*c+z*s, pz=oz-x*s+z*c;
+      // Keep even the tilted tops outside the collision boundary.
+      const outside=Math.max(1,(half+.012)/Math.max(Math.abs(px),Math.abs(pz)));
+      positions.push(px*outside,y+h,pz*outside);
+      tint.copy(tintBase).lerp(moss,clamp((ny-.43)*2.5)*clamp((y+h+.5)*2)*.81);
+      tint.multiplyScalar((.79+.2*ny)*(.56+.44*clamp((y+h-level)*1.3)));
+      colors.push(tint.r,tint.g,tint.b);
+      uv.push((x+z*.38)*.51,(h+z*.41+lean*x+seed)*.46);
+      indices.push(positions.length/3-1);
+    }
+  }
+  const families=dock ? 11 : Math.ceil(half*(software?3:5));
+  for(let j=0;j<families;j++) {
+    const a=tau*(j+.82*random())/families;
+    if (!dock && Math.cos(a)>.90) continue;
+    const bank=bankRadius(a,half), reach=shoreline(a,half,dock)-bank;
+    if (!dock && reach>1.3 && Math.sin(4*a+.6)>.46) continue;
+    const extent=dock ? .42 : Math.min(1.4,half*.29)*(.41+random()*.69);
+    const depth=Math.min(.62*extent,reach*.86);
+    const high=!dock && reach>.8 && Math.cos(a)<.56 && random()<.48;
+    const h=high?1.46+random()*.8:.87;
+    const y=level*.61;
+    stone(a,bank+depth*.88,y,extent,depth,h,software?0:1,.91+random()*.56);
+    const pieces=software ? 1 : mobile ? 3 : 6;
+    for(let k=0;k<pieces;k++) {
+      const b=a+(random()-.5)*extent*2.75/bank;
+      const w=(.09+random()**2*.51)*extent;
+      const r=shoreline(b,half,dock)+(random()-.52)*w*1.6;
+      stone(b,r,level+.08,w,w*.71,w*(.6+random()*.88),0,.79+random()*.55);
+    }
+  }
+  // Staggered strata at the approach break up the rectangular silhouette.
+  // Even the widest ledge stays clear of the two-metre deck.
+  if (!dock) for (const side of [-1,1]) {
+    for(let x=1.48;x<half+.35;x+=.36+random()*.51) {
+      const a=side*Math.atan2(x,half), bank=bankRadius(a,half);
+      const width=Math.min(x-1.08,.38+random()*.71);
+      const depth=Math.min(.86,(shoreline(a,half)-bank)*.57);
+      const crest=-.1+.31*Math.sin(x*1.8+side*2)+.32*random();
+      stone(a,bank+depth*.83,level*.46,width,depth,crest-level*.58,1,1+random()*.57);
+      if (depth>.56) {
+        stone(a,bank+depth*1.48,level*.69,width*1.28,depth*.66,.39+.4*random(),1,1+random()*.63);
+      }
+      for (let k=0;k<3;k++) {
+        const b=a+side*random()*.075, w=.12+random()*.38;
+        stone(b,shoreline(b,half),level+.03,w,w*.71,w*1.23,0,1+random()*.45);
+      }
+    }
+  }
+  stones.forEach(g=>g.dispose());
+  const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  return new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,roughness:.93,side:T.DoubleSide,map:stone,bumpMap:stone,bumpScale:.043}));
+  return geometry;
 }
 
 // Grouted basalt with a compass rose around the active blue portal.
@@ -129,7 +123,7 @@ function skirting(size, height, dock, stone, software) {
 function quay() {
   const n=512, canvas=document.createElement('canvas');
   canvas.width=canvas.height=n;
-  const ctx=canvas.getContext('2d'), pattern=noiseField(n,731), rand=randomSequence();
+  const ctx=canvas.getContext('2d'), pattern=noiseField(n,731), rand=sequence(5731);
   const data=ctx.createImageData(n,n);
   for(let j=0;j<n;j++) for(let i=0;i<n;i++){
     const k=i+n*j, row=j>>6, col=(i+48*(row%2))%96;
@@ -163,12 +157,13 @@ function quay() {
   return new T.Mesh(geometry,new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.024,roughness:.79}));
 }
 
-export function coastalGround({size,level,mobile,landing,props,software}) {
-  const group=new T.Group(), stone=weathering();
-  const lawn=new T.Mesh(new T.PlaneGeometry(size,size).rotateX(-Math.PI/2),meadowMaterial(size,mobile,props));
-  group.add(lawn,skirting(size,level,false,stone,software));
+export function coastalGround(options) {
+  const {size,landing}=options;
+  const group=new T.Group(), stone=graniteMaterial(options);
+  const lawn=new T.Mesh(new T.PlaneGeometry(size,size).rotateX(-Math.PI/2),trailMaterial(options));
+  group.add(lawn,new T.Mesh(headland(options),stone));
   if (landing) {
-    const apron=skirting(3.2,level,true,stone,software);
+    const apron=new T.Mesh(headland(options,true),stone);
     apron.position.z=landing;
     const pad=quay();
     pad.position.set(0,0,landing);
