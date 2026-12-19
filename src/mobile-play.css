@@ -17,7 +17,7 @@
 /* Keep the current instruction in play. Full messages and completed
    objectives remain available on Pause, including on short desktop windows. */
 @container scene (max-width: 650px) or (max-height: 450px) {
-  .game-hud :is(#gameHudObjectives, #gameCheckpoint, #gameRuleMessage) { display: none; }
+  .game-hud :is(#gameHudObjectives, #gameRuleMessage) { display: none; }
   #gameMessage {
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -145,6 +145,9 @@
   #gameHudCount .icon { width: 16px; height: 16px; }
   #gameHudCount .count-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   #gameHud :is(strong, #gameHudObjectives, #gameCheckpoint, #gameRuleMessage) { display: none; }
+  /* Use the same instruction slot for the next checkpoint. A blocking
+     message takes precedence, and Pause keeps the full checkpoint name. */
+  #gameHud #gameCheckpoint:not([hidden]):has(+ #gameMessage:empty),
   #gameHud #gameMessage:not(:empty), #portalCue {
     background: var(--glass);
     display: -webkit-box;
@@ -197,6 +200,7 @@
     #gameHud .game-stats { padding: 7px; font-size: 11px; }
   }
   @container scene (min-width: 550px) {
+    #gameHud #gameCheckpoint:not([hidden]):has(+ #gameMessage:empty),
     #gameHud #gameMessage:not(:empty) {
       position: static;
       transform: none;

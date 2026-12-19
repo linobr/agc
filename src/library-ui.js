@@ -178,7 +178,7 @@ export function initLibrary({ open, insert, field }) {
   }
   function update() {
     const draft = !!field().value.trim();
-    const over = selected.size && combined().length > field().maxLength;
+    const over = selected.size && combined().length > 400;
     const tooMany = draftModels && selected.size + draftModels.groups.reduce((n, g) => n + g.count, 0) > limit;
     const needsDownload = [...selected].some(entry => entry.online);
     const incompatible = needsDownload && draft && !draftModels;

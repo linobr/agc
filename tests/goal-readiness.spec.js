@@ -228,3 +228,19 @@ test('a new goal after a manual collectible stays locked until the pickup', asyn
   await page.locator('#gameRequireAll').uncheck();
   await expect(page.locator('#gameReadinessMessages')).toContainText('ends the game immediately at spawn');
 });
+
+test('only checkpoints needed by an attainable goal require floor support', () => {
+  const walkData = analyzeWalk(scanEntries(floorMesh()));
+  const options = { hasScan: true, hasWalkData: true, hasSpawn: true, walkData };
+  const [gem, goal] = createStarterGame(walkData).definitions;
+  const flag = { id: 'flag', type: 'checkpoint', name: 'Remote flag', enabled: true,
+    position: [100, 1, 0], size: [1, 2, 1], rules: [] };
+  const review = () => inspectGameReadiness([gem, flag, goal], options);
+  expect(review()).toEqual({ blockers: [], notes: [] });
+  goal.requireCheckpoints = true;
+  expect(review()).toEqual({ blockers: [], notes: [
+    { objectId: flag.id, message: expect.stringMatching(/Remote flag.*No standing position/) },
+  ] });
+  flag.enabled = false;
+  expect(review()).toEqual({ blockers: [], notes: [] });
+});

@@ -8,10 +8,12 @@ test("import scan, edit transform and verify collider alignment", async ({
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: /bring a scan/i }),
+    page.getByRole("heading", { level: 1, name: "Bring an idea into play.", exact: true }),
   ).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("start.png") });
-  await page.locator("#fileInput").setInputFiles(palm);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import 3D model", exact: true }).click();
+  await (await chooser).setFiles(palm);
   await expect(page.locator("#emptyState")).toBeHidden({ timeout: 60000 });
   await expect(page.locator("#meshStats")).toHaveText("1 mesh");
   await expect(page.locator("#collisionDimensions")).not.toHaveText(

@@ -252,7 +252,7 @@ function timeLimitProblem(graph, spawn, seconds) {
 // Treat rules as possible, even if a wall or another action may prevent them
 // from firing. This can prove a game has no configured way to finish, but
 // cannot prove that a player can actually reach its gameplay objects.
-export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpawn, walkData, timeLimit = 0, scenery = [], route }) {
+export function inspectGameReadiness(definitions, { reachedGoal, hasScan, hasWalkData, hasSpawn, walkData, timeLimit = 0, scenery = [], route }) {
   const byId = new Map(definitions.map(object => [object.id, object]));
   const writes = new Map(definitions.map(o => [o, finalWrites(o)]));
   const pickups = definitions.filter(o => o.type === 'collectible');
@@ -307,9 +307,11 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
   }
   if (walkData?.spawn && walkData.activeRegion && !verifiedPortalGame(walkData, definitions)) {
     const needsCollectibles = [...pending].some(object => object.type === 'goal' && object.requireAll);
+    const needsCheckpoints = [...pending].some(object => object.type === 'goal' && object.requireCheckpoints);
     const required = new Set();
     for (const object of pending) {
-      if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) || finishes(object, noLeave))
+      if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) ||
+          (object.type === 'checkpoint' && needsCheckpoints) || finishes(object, noLeave))
         required.add(object);
     }
     // Trace only activation chains that lead to required contacts. Set
@@ -323,6 +325,7 @@ export function inspectGameReadiness(definitions, { hasScan, hasWalkData, hasSpa
     const budget = { cells: 2048, contacts: 32000 };
     const samples = new Map();
     for (const object of candidates) {
+      if (object.id===reachedGoal) continue;
       // Objects can occupy exactly the same zone, including spawn triggers.
       const key = [...object.position, ...object.size].join(',');
       if (!samples.has(key)) samples.set(key, inspectContactSupport(object, walkData, budget));

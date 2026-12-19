@@ -211,13 +211,13 @@ export function initPromptChat({ firstIdea, input, sendIdea, sendPrompt, context
     target.style.height = Math.min(124, target.scrollHeight) + 'px';
   }
   for (const target of [firstIdea, input]) {
-    target.title = 'Up to ' + target.maxLength + ' characters per message';
+    target.title = 'Up to ' + '8,000 characters per idea';
     target.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
           event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       if (event.repeat || !target.value.trim()) return;
-      if (target === firstIdea) sendIdea();
+      if (target === firstIdea) sendIdea(event);
       else sendPrompt();
     });
   }

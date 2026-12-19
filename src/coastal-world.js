@@ -33,7 +33,7 @@ export function coastalLayout(objects, walk, portal, scenery) {
     if(!box(e,'Bridge deck')) return false;
     const d = e.root.position.clone().sub(origin), s=e.root.scale;
     const alongX = s.x > s.z, width = alongX ? s.z : s.x, depth = alongX ? s.x : s.z;
-    return close(d.y,-.1) && close(s.y,.2) && (close(width,2)||close(width,1.18)) &&
+    return close(d.y,-.1) && close(s.y,.2) && (close(width,2)||close(width,1.18)||close(width,3)||close(width,4)) &&
       depth > 2 && depth < 14 && close(alongX?d.z:d.x,0) &&
       close(Math.abs(alongX?d.x:d.z),(size+depth)/2);
   });
@@ -76,7 +76,9 @@ export function coastalLayout(objects, walk, portal, scenery) {
     hidden.push(platform);
     landing=pad.z;
   }
-  return {size,angle,origin,hidden,pieces,props,landing};
+  const deckColor=deck.root.children[0]?.material?.color?.getHexString();
+  const finish=deckColor==='858c98'?'stone':deckColor==='697d8b'?'metal':'wood';
+  return {size,angle,origin,hidden,pieces,props,landing,finish};
 }
 
 function playerShadow() {
@@ -203,7 +205,8 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
     get surface() {
       if (!group.visible) return 'room';
       if (shade.position.z<size/2) return 'sand';
-      return shade.position.z<size/2+layout.pieces[0].scale[2] ? 'wood' : landing?'stone':'room';
+      return shade.position.z<size/2+layout.pieces[0].scale[2] ?
+        (layout.finish==='wood'?'wood':'stone') : landing?'stone':/^agc-v[12]-/.test(objects[0]?.source?.fileName)?'sand':'room';
     },
     update(player,dt) {
       const p=player.position;

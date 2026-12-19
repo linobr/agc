@@ -104,8 +104,8 @@
             <div id="emptyState" class="empty-state">
               <div class="intro-copy">
                 <div class="empty-kicker"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M2 12h20"/></svg> 3D GAME EDITOR</div>
-                <h1>Bring a scan<br /><span>into play.</span></h1>
-                <p>Import a 3D scan, describe your game in AI Prompt and play it in your browser.</p>
+                <h1>Bring an idea<br /><span>into play.</span></h1>
+                <p>Describe your world and what it takes to win. Or start from a 3D model.</p>
                 <div class="intro-actions">
                   <button id="importEmptyBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-9H6l-3 9Z"/></svg> Import 3D model</button>
                   <button id="tryIslandBtn" disabled class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Try example</button>
@@ -131,6 +131,7 @@
               <strong>Reading your model</strong
               ><span id="loadProgress" role="status">Preparing local file…</span>
               <div class="progress-track"><i id="progressBar"></i></div>
+              <button id="cancelCreate" class="tool-button" type="button" hidden>Cancel</button>
               <button id="cancelScanAnalysis" class="tool-button" type="button" hidden>Cancel analysis</button>
             </div>
             <div id="toast" class="toast" role="status"></div>
@@ -233,18 +234,31 @@
                   <span class="chat-mark"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4Zm9-3v6m-3-3h6"/></svg></span>
                   <h2 class="wide-intro">What would you like to play?</h2>
                   <h1 class="mobile-intro">Build a game <span>with AI</span></h1>
-                  <p id="ideaHelp"><span class="wide-intro">Start with Pine Island or import a scan. Use <b>+</b> for ideas.</span><span class="mobile-intro">Start with Pine&nbsp;Island or your own scan. <br />Tap <b>+</b> for ideas and 3D models.</span></p>
+                  <p id="ideaHelp">Describe the world and how to win. No scan needed.</p>
                 </div>
                 <p role="status" id="ideaWarning" hidden></p>
                 <div class="chat-composer">
                   <label class="chat-sr" for="firstIdea">Your first prompt</label>
-                  <textarea id="firstIdea" rows="2" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Describe your game…" aria-describedby="ideaHelp"></textarea>
+                  <textarea id="firstIdea" rows="3" autocomplete="off" spellcheck="false" placeholder="Describe your game…" aria-describedby="ideaHelp"></textarea>
                   <div class="composer-tools">
                     <button id="ideaPlus" class="chat-plus" aria-label="Prompt presets" title="Prompt presets" aria-controls="promptMenu" aria-expanded="false" aria-haspopup="dialog"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-                    <button id="promptExample" title="Open the example with your draft"><svg aria-hidden="true" class="icon mobile-intro" viewBox="0 0 24 24"><path d="m2 19 8-14 5 9 3-5 5 10H2ZM7 10l3 2 2-2"/></svg>Use Pine Island</button>
-                    <button id="sendIdea" aria-label="Try prompt on Pine Island" title="Try prompt on Pine Island" class="chat-send"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+                    <button id="promptExample" title="Open the example with your draft"><svg aria-hidden="true" class="icon mobile-intro" viewBox="0 0 24 24"><path d="m2 19 8-14 5 9 3-5 5 10H2ZM7 10l3 2 2-2"/></svg>Pine Island</button>
+                    <button id="sendIdea" type="button" class="chat-send" disabled>Create game</button>
                   </div>
                 </div>
+                <details id="plannerOptions">
+                  <summary><span id="plannerLabel">Built-in rules · Free</span></summary>
+                  <label>Plan with <select id="plannerMode">
+                    <option value="rules">Built-in rules</option>
+                    <option value="local" disabled>AGC Local</option>
+                    <option value="web" disabled>Web AI</option>
+                  </select></label>
+                  <label id="webAccess" hidden>Web access pass
+                    <input id="webGrant" type="password" autocomplete="off" spellcheck="false" placeholder="Service pass, never an API key" />
+                  </label>
+                  <p class="fine-print" id="plannerInfo"></p>
+                </details>
+                <button id="resumeIdea" hidden class="quiet-button">Restore last idea</button>
                 <button id="promptImport" class="quiet-button"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg> Choose a 3D model</button>
               </section>
               <section id="promptPaused" class="panel-section" hidden>
@@ -314,6 +328,17 @@
                 </details>
                 <button id="customPrompt">Write your own <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
               </div>
+              <section id="createdGame" hidden aria-labelledby="createdTitle">
+                <strong id="createdTitle"></strong>
+                <p id="createdObjective"></p>
+                <div>
+                  <button class="primary-button" id="playCreated">Play now</button>
+                  <button class="quiet-button" id="editCreated">Keep editing</button>
+                  <button class="quiet-button" id="saveCreated">Save</button>
+                </div>
+                <button id="continueIdea" hidden class="quiet-button">Resume idea</button>
+                <details id="createdNotes"><summary></summary><p></p></details>
+              </section>
               <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
                 <div id="chatTools" hidden>
                   <button id="clearChat" title="Clear this chat without changing the scene" hidden>Clear chat</button>
@@ -364,7 +389,7 @@
                 </div>
                 <div class="chat-composer" id="composer">
                   <label id="promptLabel" class="chat-sr" for="gamePrompt">Describe your game</label>
-                  <textarea id="gamePrompt" autocomplete="off" rows="2" maxlength="400" placeholder="Turn this scan into a treasure hunt with two stars and a guard" aria-describedby="promptHelp" spellcheck="false"></textarea>
+                  <textarea id="gamePrompt" autocomplete="off" rows="2" placeholder="Turn this scan into a treasure hunt with two stars and a guard" aria-describedby="promptHelp" spellcheck="false"></textarea>
                   <div class="composer-tools">
                     <button id="promptPlus" class="chat-plus" aria-label="Prompt presets" title="Prompt presets" aria-controls="promptMenu" aria-expanded="false" aria-haspopup="dialog"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
                     <button id="chatMode" title="Change prompt mode" aria-haspopup="dialog" aria-controls="promptMenu" aria-expanded="false" hidden></button>
@@ -391,6 +416,7 @@
                   </div>
                   <button id="connectForObjects" class="quiet-button" hidden>Open AI setup</button>
                   <button id="localPreview" class="quiet-button" hidden>Preview locally</button>
+                  <button class="quiet-button" id="webEdit" hidden>Web AI preview · May use credits</button>
                   <p class="fine-print" id="promptHelp">Free commands in English or German. Try “Add a tree”.</p>
                   <p id="promptUsage" hidden></p>
                 </div>
@@ -724,6 +750,7 @@
               <button id="gameBtn" class="primary-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M6 4v16l14-8Z"/></svg> Game Test</button>
               <button id="walkBtn" class="quiet-button"><svg aria-hidden="true" viewBox="0 0 24 24" class="icon"><path d="M14 6a2 2 0 1 1 0-4 2 2 0 1 1 0 4ZM5 14l1-4 6-2 4 5 4 1m-8-6-2 7 5 2 1 5M10 15l-2 4-4 2"/></svg> <span id="walkLabel">Walk Test</span></button>
             </div>
+            <button class="quiet-button" id="resumeGame" hidden>Resume</button>
             <label id="gameModeRow" class="game-mode" hidden>Play mode
               <select id="gameMode">
                 <option value="0">Classic</option>

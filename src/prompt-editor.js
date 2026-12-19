@@ -1,3 +1,8 @@
+import { initBriefEntry, helpRequest, explainIdea } from './brief-entry.js';
+import { parseBrief, parseRevision, overBriefLimit } from './game-brief.js';
+import { privateSite, webPlan } from './web-planner.js';
+import { requestedFinish, lightForBrief } from './brief-world.js';
+import { createStarterGame as scanRoute } from './starter-game.js';
 import { scanSpinRequest, previewScanSpin, scanCommand, scanAction, scanObjectName, scanCollectibles } from './scan-actions.js';
 import { visionReady } from './scan-views.js';
 import { customName, resolveScenery } from './scenery-reference.js';
@@ -144,7 +149,7 @@ function describeScenery(groups, combined = false) {
   return 'Add ' + labels.join(', ') + (combined ? '.' : '. Decorative only. Your game stays the same.');
 }
 
-export function initPromptEditor({ scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
+export function initPromptEditor({ createGame, revision, captureDeck, play, edit, save, scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
   const redo = $('redoPrompt'), localPreview = $('localPreview'), meter = $('promptUsage');
@@ -239,15 +244,16 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
   const firstIdea = $('firstIdea');
   const chat = initPromptChat({
     firstIdea, input, contextChanged: refresh,
-    async sendIdea() {
+    sendIdea: event=>entry.start(event),
+    sendPrompt,
+  });
+  async function previewExample() {
       if (!firstIdea.value.trim() || containsKey(firstIdea.value)) return;
       if (await openExample()) {
         input.focus({ preventScroll: true });
         sendPrompt();
       }
-    },
-    sendPrompt,
-  });
+  }
   function sendPrompt() {
     if (preview.hidden || preview.disabled) return;
     if (!$('connectForObjects').hidden) {
@@ -616,6 +622,51 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     if (objects?.plan && objects.expected.length && !intent.launch && !objects.localTower)
       return objects.plan.groups;
   }
+  // Do not hand long designs to the short command grammar or truncate them
+  // into a provider request. Resolve changes against this exact snapshot.
+  function briefEdit(text) {
+    if (!text || containsKey(text)) return;
+    if (overBriefLimit(text)) return 'over';
+    if (helpRequest(text)) return !openAi.active || text.length>400 ? 'help' : null;
+    const edit=parseRevision(text);
+    if (edit.replace || edit.seconds!==undefined && read().generated && /\b(?:limit|timer|countdown|time|set|change|make|zeitlimit|zeit|sekunden|setze|mach|andere)\b/i.test(text)) return 'deck';
+    if (edit.width || requestedFinish(text) && /(?:make|change|switch|instead|mach|ändern|ändere|tausche)/i.test(text)) return 'deck';
+    if (/\b(?:mission|quest|auftrag|aufgabe|game|spiel|schatzsuche|hunt)\b/i.test(text) &&
+        /\b(?:scan\w*|room|raum\w*|map|karte|hier|here)\b/i.test(text) && !read().definitions.length) return 'scan';
+    if (text.length>400) return 'long';
+  }
+  function briefPreview(text,type,hint='',source='') {
+    const state=read();
+    if(type==='help'||type==='over') return message(explainIdea(text),type==='over');
+    let result;
+    const changes={...(hint?parseRevision(hint):{}),...parseRevision(text)};
+    changes.finish=requestedFinish(text)||requestedFinish(hint);
+    if(type==='deck') result=revision(changes);
+    else if(!state.definitions.length) {
+      const plan=parseBrief(text,hint);
+      if(plan.questions.length) return message(plan.questions.join(' '),true);
+      const desired=plan.collectibles||1;
+      let mission;
+      for(let n=Math.min(5,desired);n>0 && !mission;n--) mission=scanRoute(state.walk,n,null,state.scenery);
+      if(!mission) return message('No safe return route found. Move the start to an open area and try again.',true);
+      let i=0;
+      for(const o of mission.definitions) if(o.type==='collectible') {
+        const shape=plan.shapes[i++] || 'gem';
+        if(shape!=='gem') {o.shape=shape;o.name=shape+' '+i;}
+      }
+      const count=mission.definitions.length-1;
+      const extra=plan.gate||plan.bridge||plan.lighthouse||plan.checkpoints||plan.obstacles||plan.enemies||plan.jumps;
+      result={...mission,timeLimit:plan.seconds,presentation:lightForBrief(state.presentation,changes),
+        summary:'Verified return mission · '+count+' × '+(new Set(plan.shapes).size>1?'pickups':plan.item)+'. Your scene stays in place. '+
+          (count!==desired?'Reduced to fit the route. ':'')+(extra?'Only the pickup route, time and lighting will be applied. ':'')+plan.open.join(' ')};
+    } else if(changes.mood||changes.weather) result={presentation:lightForBrief(state.presentation,changes),partial:true,
+      summary:'Only the lighting and weather edits were recognised. Your other requests remain open.'};
+    else return message('Your full draft is kept. Specify a lighting or bridge change, or split other edits into commands of up to 400 characters.',true);
+    proposal={...snapshot(),...result};
+    message(source+result.summary,result.partial);
+    refresh();
+    apply.scrollIntoView({block:'nearest'});
+  }
   function refresh(playing = false) {
     if (playing) chat.close();
     if (choice && (playing || !current(choice))) {
@@ -623,7 +674,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       message('Scene changed. Preview your idea again.');
     }
     if (playing && (proposal || pending)) discard('Preview closed. Your game is unchanged.');
-    if (!openAi.active && !availability && !$('promptPanel').hidden) {
+    if (!privateSite && !openAi.active && !availability && !$('promptPanel').hidden) {
       availability = localModelAvailable();
       availability.then(enabled => {
         apple = enabled;
@@ -642,7 +693,9 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       $('previewBadge').hidden = $('viewPromptScene').hidden = !shown;
     }
     preview.hidden = !!(pending || proposal);
-    const text = input.value.trim();
+    const fullText = input.value.trim();
+    const design=briefEdit(fullText);
+    const text = design ? '' : fullText;
     const blocked = openingProject();
     $('pendingPrompt').hidden = !blocked;
     const ready = !blocked && !!read().walk?.spawn && !$('promptPanel').hidden;
@@ -779,7 +832,24 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       for (const attr of ['data-cloud','data-library','data-local-launch']) preview.removeAttribute(attr);
       localPreview.hidden = $('connectForObjects').hidden = true;
     }
+    if(design && !preview.hidden) {
+      preview.disabled=!ready || design==='over';
+      preview.textContent=design==='help'?'Help':'Preview changes';
+      preview.title=preview.textContent;
+      for (const attr of ['data-cloud','data-library','data-local-launch','data-build']) preview.removeAttribute(attr);
+      $('connectForObjects').hidden=localPreview.hidden=true;
+      help.textContent=design==='over'?explainIdea(fullText):'Built-in rules · No API credits.';
+    }
+    if(privateSite) {
+      $('webEdit').hidden=!ready || preview.hidden || !fullText || design==='over' || design==='help';
+      $('promptMode').disabled=true;
+      $('promptMode').textContent='Built-in rules';
+      $('tryChat').hidden=$('connectForObjects').hidden=true;
+      $('searchOnline').checked=false;
+      if(!review) help.textContent='Local preview is free. Web AI sends only this text and may use project credits.';
+    }
     chat.sync();
+    entry.sync();
   }
   // A copied Markdown quote can include the literal “> ”. Remove it from
   // the visible field, never only from the submitted request. Leave prose,
@@ -800,10 +870,13 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
     const invalid = !prepareInput(firstIdea) || (!firstIdea.value && !$('ideaWarning').hidden);
     chat.sync();
     chat.resize(firstIdea);
+    entry.sync();
     $('ideaWarning').hidden = !invalid;
     $('ideaWarning').textContent = invalid ? 'Enter API keys only in AI settings in AGC Local.' : '';
   };
   function reset(keepFirstIdea = false) {
+    entry.reset();
+    $('createdGame').hidden=true;
     scanner.reset();
     library.close(keepFirstIdea);
     clearHistory();
@@ -823,6 +896,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
   }
   const keyWarning = 'That looks like an API key. Enter it only in AI settings in AGC Local.';
   input.oninput = () => {
+    $('createdGame').hidden=true;
     chat.close();
     $('includeGameInfo').checked = false;
     // Multi-line pastes can fire additional input events after clearing.
@@ -851,6 +925,41 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
       field.focus();
     },
   });
+  const entry=initBriefEntry({create:createGame,ai:openAi,play,edit,save,playing:busy,example:previewExample,
+    legacy:text=>!!library.selection(text) || mode!=='edit' ||
+      /^(?:add|insert|place|move|remove|make it|turn this|füge|platziere)\b/i.test(text) &&
+        !/\b(?:mission|game|collect|finish|checkpoint|islands|abenteuer|spiel|tor|gate)\b/i.test(text) ||
+      /\breturn goal\b/i.test(text) && !/\b(?:bridge|island|gate|forest)\b/i.test(text)});
+  $('webEdit').onclick=async event=>{
+    const text=input.value;
+    if(!privateSite||!event.isTrusted||pending||proposal||busy()||containsKey(text)||!text.trim()||overBriefLimit(text)) return;
+    const request=pending={...snapshot(),controller:new AbortController()};
+    message('Web AI…');
+    refresh();
+    let hint='', source='Web AI · ';
+    try {
+      hint=await webPlan(text,'',request.controller.signal,mode=>{if(mode==='simulation') source='Simulation · ';});
+    } catch { source='Web AI unavailable. Built-in rules · '; }
+    if(pending!==request) return;
+    pending=null;
+    if(input.value!==text||!current(request)||busy()) { refresh(); return; }
+    const type=briefEdit(text) || (hint&&briefEdit(hint));
+    try {
+      if(type || !read().definitions.length && /mission|collect|hunt|sammel/i.test(text+' '+hint))
+        return briefPreview(text,type||'scan',hint,source);
+      // Apply only recognised local operations. A provider never supplies code,
+      // object IDs or a replacement project.
+      const changes={...(hint?parseRevision(hint):{}),...parseRevision(text)};
+      if(changes.mood || changes.weather) {
+        proposal={...snapshot(),presentation:lightForBrief(read().presentation,changes),partial:true};
+        message(source+'Only lighting and atmosphere are included in this preview.');
+      } else {
+        await runPreview(false);
+        if(!proposal) message(source+'No validated edit. Your text is still here.',true);
+      }
+    } catch(error) { message(error.message,true); }
+    finally { refresh(); }
+  };
   $('trySmallHouse').onclick = () => {
     chat.forgetSelection();
     input.value = 'Add a small house';
@@ -921,7 +1030,12 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
   }
   async function runPreview(allowCloud, event) {
     const text = input.value.trim();
-    if (busy() || pending || proposal || !text || text.length > 400 || $('promptPanel').hidden) return;
+    if (busy() || pending || proposal || !text || $('promptPanel').hidden) return;
+    const design=briefEdit(text);
+    if(design) {
+      try { return briefPreview(text,design); }
+      catch(error) { return message(error.message,true); }
+    }
     const command = scanCommand(text);
     if (command) return scanTool(command,true);
     if (!read().walk?.spawn) return;
@@ -1253,6 +1367,7 @@ export function initPromptEditor({ scanner, enhance, openExample, read, write, p
   function capture(change, after = false) {
     const { definitions, route, starter, presentation, timeLimit } = read();
     return {
+      ...(change.resizeDeck && { resizeDeck:captureDeck(change.resizeDeck) }),
       ...(change.spawnChange && { spawnChange: structuredClone(read().spawnChange) }),
       ...(change.construction && { construction: { ...change.construction, present: after, waypoints: read().walk?.bridgePath } }),
       ...(change.scenery && { scenery: read().scenery, selectedProp: controls.selectionId }),
