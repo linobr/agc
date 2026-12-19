@@ -307,9 +307,11 @@ export function inspectGameReadiness(definitions, { reachedGoal, hasScan, hasWal
   }
   if (walkData?.spawn && walkData.activeRegion && !verifiedPortalGame(walkData, definitions)) {
     const needsCollectibles = [...pending].some(object => object.type === 'goal' && object.requireAll);
+    const needsCheckpoints = [...pending].some(object => object.type === 'goal' && object.requireCheckpoints);
     const required = new Set();
     for (const object of pending) {
-      if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) || finishes(object, noLeave))
+      if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) ||
+          (object.type === 'checkpoint' && needsCheckpoints) || finishes(object, noLeave))
         required.add(object);
     }
     // Trace only activation chains that lead to required contacts. Set

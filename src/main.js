@@ -1192,7 +1192,7 @@ async function createFromBrief(plan, signal, stage) {
     drafts?.beginEditedScene();
     $('gamePrompt').value='';
     $('gamePrompt').oninput();
-    projectMessage(de?'Spiel geprüft. Speichern sichert den Entwurf.':'Route checked. Save to keep your game.');
+    projectMessage(de?'Spiel erstellt. Speichern sichert den Entwurf.':'Game created. Save to keep your game.');
     return project;
   } finally {
     signal.removeEventListener('abort',cancel);
@@ -1792,7 +1792,8 @@ function updateGuide(blockers, notes) {
   $('exportPlayableBtn').hidden = !!activeExport || !hasScan || !hasRules;
   $('cancelExport').hidden = !activeExport;
   $('welcomeGuide').hidden = hasScan || playing;
-  if(!hasScan || playing) $('createdGame').hidden=true;
+  // A stale success card hides the repair controls after a manual edit.
+  if (!hasScan || playing || !hasRules || !ready) $('createdGame').hidden = true;
   $('promptPaused').hidden = !playing;
   $('openExampleBtn').hidden = empty;
   $('newSceneBtn').hidden = empty;
