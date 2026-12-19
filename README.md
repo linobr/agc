@@ -26,7 +26,7 @@ Turn a 3D scan into a playable collection game in your browser. Import a GLB, em
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
-  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v13-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 13" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v14-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 14" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
@@ -57,6 +57,14 @@ Download [production-game.agc](https://linobr.github.io/agc/examples/production-
 
 ## Your first game
 
+### Start with an idea
+
+In a new scene, type “Cross a stone bridge at dusk and collect two stars on the way to the finish.” Choose **Create game**, then **Play now**. Walk with **W**, jump with **Space**, change camera with **V** and return with **Esc**. Try “A mountain race with checkpoints 2 then 1, one hurdle and a 35 second timer” for a different game.
+
+The built-in planner reads up to 8,000 characters in English or German. It checks a route with the player controller before opening the game. Review adaptations and unsupported details in the result. **Keep editing** lets you change the same world. Try “Widen the stone bridge and add fog”, preview the change and apply it. **Save Project** keeps a generated world editable without a separate model. **Export playable ZIP** creates a standalone game.
+
+The [optional web planner](docs/web-planner.md) is configured separately. The standard build uses built-in rules by default. AGC Local and existing short chat commands remain available.
+
 <a id="automatisch-starten"></a>
 
 ### Start with your own scan
@@ -79,7 +87,7 @@ If AGC cannot verify a route, move the start or [place objects manually](#build-
 
 On a phone, type directly on the start screen. The arrow opens Pine Island for a preview. You can also import your own model. With a scene open, the chat sits below it in portrait and beside it on wide landscape screens. **AI Prompt** brings the input back into view. The menu in the upper right contains **Save Project**, **Drafts** and **Advanced tools**.
 
-Type one request (up to 400 characters) in **AI Prompt**. You can start before importing a model or choosing **Use Pine Island**. Your idea carries over to the first scene. If the map has no player start, follow the steps in the chat to enable previews.
+For a short editor command, type a request of up to 400 characters in **AI Prompt**. You can start before importing a model or choosing **Use Pine Island**. Your idea carries over to the first scene. If the map has no player start, follow the steps in the chat to enable previews.
 
 Choose **+** for **Edit game**, **AI chat**, **Objects** or **Mission**. Picking a preset fills the input so you can edit it first. **Enter** can start a local preview and **Shift+Enter** adds a new line. Only **Preview with OpenAI** can use API credits.
 
@@ -315,7 +323,7 @@ Choose **Open Project** and select the `.agc` file. For a GLB, use **Choose orig
 
 Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub or tevy.dev to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
 
-AGC opens [project versions 1–13](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. Each run starts with fresh progress.
+AGC opens [project versions 1–14](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Gates and required checkpoints use **v14**. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. The editor can resume collected items in simple untimed gate missions. Restarts and offline games start fresh.
 
 <details>
 <summary>Recover an edit or a download</summary>
@@ -545,7 +553,8 @@ AGC is a prototype for collection games and interactive scans. Prompts edit supp
 | Walk input | Up to 100,000 triangles, with additional density, region and spawn checks |
 | Generated route | 1–5 pickups and a return goal |
 | Enemies | Up to four additions per prompt and eight total |
-| Prompt | 400 characters per message, up to 2,400 with the visible chat context |
+| New game | 8,000 characters for built-in rules and the optional web planner |
+| Short chat | 400 characters per message, up to 2,400 with the visible chat context |
 | AI chat proposal | Up to 4 supported commands plus scenery |
 | Scenery | Up to 8 additions per prompt and 48 objects per scene |
 | Custom designs | 1–16 shapes per design, up to 32 across groups before repetition |

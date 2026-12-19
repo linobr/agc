@@ -182,3 +182,12 @@ test('leaving a playtest while audio unlocks cannot turn sound back on', async (
   expect(player.contexts()).toEqual([1,1]);
   expect(player.button['aria-pressed']).toBe('false');
 });
+
+test('inland sand and rock retain footsteps without triggering ocean surf',async()=>{
+  const {voices,click,sound}=setup();
+  await click();
+  for(const surface of ['stone','sand'])
+    for(let i=0;i<8;i++) sound.motion(.1,{surface,seaside:false,moving:true,grounded:true});
+  expect(voices.some(v=>v.loop)).toBe(false);
+  expect(voices.filter(v=>v.buffer).length).toBeGreaterThan(2);
+});

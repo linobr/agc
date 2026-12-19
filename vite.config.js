@@ -1,3 +1,4 @@
+import { plannerEndpoint } from "./src/web-planner.js";
 import { defineConfig } from "vite";
 import { basisRuntime } from './scripts/basis-runtime.mjs';
 import { catalogBase, tevyBase } from "./src/online-catalog.mjs";
@@ -9,14 +10,18 @@ import { cutoutModel } from './src/browser-cutout.js';
 import { localPrompt } from "./scripts/local-prompt.js";
 
 // GitHub Pages serves static HTML. Keep policy in the production document.
+const privateOrigin = process.env.VITE_AGC_PRIVATE_ORIGIN;
+if(privateOrigin && (!privateOrigin.startsWith('https://') || !plannerEndpoint(privateOrigin+'/v1/plan') ||
+    process.env.VITE_AGC_PLANNER_URL)) throw Error('Specify a single HTTPS editor origin for the private build');
+const planner = plannerEndpoint(process.env.VITE_AGC_PLANNER_URL);
 const contentSecurityPolicy = [
   "default-src 'none'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self' data: blob: " + catalogBase + ' ' + tevyBase +
-    " https://huggingface.co https://us.aws.cdn.hf.co " + cutoutModel.url,
+  privateOrigin ? "connect-src 'self' data: blob:" : "connect-src 'self' data: blob: " + catalogBase + ' ' + tevyBase +
+    " https://huggingface.co https://us.aws.cdn.hf.co " + cutoutModel.url + (planner ? " " + new URL(planner).origin : ""),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -45,5 +50,5 @@ export default defineConfig({
         injectTo: "head-prepend",
       }],
     },
-  }, browserVision(), browserCutout(), basisRuntime(), playableTemplate(), portableEditor(), localPrompt()],
+  }, browserVision(), browserCutout(), basisRuntime(), playableTemplate(), ...(!privateOrigin?[portableEditor(),localPrompt()]:[])],
 });

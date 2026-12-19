@@ -142,7 +142,7 @@ function tint(geometry, color) {
 
 // Visual replacement only. All surfaces and fittings stay inside the
 // existing box colliders. The bridge runs along the island's local Z axis.
-export function coastalBridge({ pieces, mobile = false }) {
+export function coastalBridge({ pieces, mobile = false, finish = 'wood' }) {
   const group = new Group(), wood = [], iron = [], rope = [];
   const random = sequence(57);
   const posts = pieces.filter(p => p.name === 'Post');
@@ -255,7 +255,11 @@ export function coastalBridge({ pieces, mobile = false }) {
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   }
-  if (wood.length) batch('Weathered timber', wood, { vertexColors:true, ...timber(mobile) });
+  if (wood.length) {
+    const surface=finish==='stone'?{color:0x858c98,roughness:.9}:
+      finish==='metal'?{color:0x91acbf,metalness:.62,roughness:.36}:{vertexColors:true,...timber(mobile)};
+    batch(finish==='wood'?'Weathered timber':finish, wood, surface);
+  }
   if (iron.length) batch('Iron fittings', iron, { vertexColors:true, ...ironFinish(mobile) });
   if (rope.length) batch('Hemp lashings', rope, hemp(mobile));
   return group;

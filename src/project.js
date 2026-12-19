@@ -2,6 +2,8 @@ import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresent
 import { validateGameplay } from "./gameplay.js";
 import { containsKey, validSceneryPlan } from './prompt-plan.mjs';
 // Write the earliest version that understands every feature in the project.
+const hasLocks = gameplay => Array.isArray(gameplay) && gameplay.some(o => o &&
+  (Object.hasOwn(o, 'gate') || Object.hasOwn(o, 'requireCheckpoints')));
 const hasCopy = gameplay => Array.isArray(gameplay) && gameplay.some(o => o?.scanCopy !== undefined);
 const hasEnemy = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.type === "enemy");
 const hasShape = gameplay => Array.isArray(gameplay) && gameplay.some(object => object?.shape !== undefined);
@@ -13,6 +15,7 @@ const hasCheckpoint = gameplay => Array.isArray(gameplay) && gameplay.some(objec
 export const validTimeLimit = seconds => Number.isInteger(seconds) && seconds >= 10 && seconds <= 600;
 export const MAX_SCENERY = 48;
 export function projectVersion(gameplay, route, presentation, timeLimit, scenery, objects) {
+  if (hasLocks(gameplay)) return 14;
   if (hasCopy(gameplay)) return 13;
   if (hasPortal(objects)) return 12;
   if (hasAsset(scenery)) return 11;
@@ -82,17 +85,18 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 13) {
+  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 14) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 13.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 14.`);
   }
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
   // Check the declared version before migration clears gameplay in v1 and v2.
   const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
   const usesV7 = hasShape(p.gameplay) || p.presentation?.lighting === 'moonlight';
   const usesV8 = hasCheckpoint(p.gameplay) || p.timeLimit !== undefined;
+  requireValue((p.version === 14) === hasLocks(p.gameplay), 'gates or required checkpoints need version 14');
   if (p.version === 13) requireValue(hasCopy(p.gameplay), 'version 13 requires a scan copy');
-  else requireValue(!hasCopy(p.gameplay), 'scan copies require version 13');
+  else if (p.version < 13) requireValue(!hasCopy(p.gameplay), 'scan copies require version 13');
   if (p.version === 12) requireValue(hasPortal(p.objects), 'version 12 requires a portal pair');
   else if (p.version < 12) requireValue(!hasPortal(p.objects), 'portals require version 12 or later');
   if (p.version === 11) requireValue(hasAsset(p.scenery), 'version 11 requires a library asset');
@@ -198,10 +202,20 @@ export function parseProject(text) {
       p.gameplay.some(o => o.type === "goal" && o.requireAll),
       "route requires a collectible and a goal that requires all collectibles");
   }
+  // A resume point is a list of ordinary pickup IDs, never a player pose,
+  // code, or arbitrary rule state. The player always restarts on safe ground.
+  if (p.resume !== undefined) {
+    const allowed=new Set(p.gameplay.filter(o=>o.type==='collectible' && o.enabled).map(o=>o.id));
+    requireValue(p.version===14 && !p.timeLimit && p.gameplay.some(o=>o.gate) &&
+      !p.gameplay.some(o=>o.rules.length || o.requireCheckpoints) && Array.isArray(p.resume) &&
+      p.resume.length>0 && p.resume.length<=allowed.size && p.resume.every(id=>allowed.delete(id)),
+      'resume requires unique pickup IDs in an untimed gate mission');
+  }
   const e = p.editor;
   requireValue(isRecord(e) && typeof e.collidersVisible === "boolean", "collider visibility");
   requireValue(["select", "translate", "rotate", "scale"].includes(e.tool), "editor tool");
   requireValue(e.selectedId === null || ids.has(e.selectedId), "selected object");
+  requireValue(e.firstPerson===undefined || typeof e.firstPerson==='boolean', 'initial player view');
   if (e.bridgePath !== undefined) {
     requireValue(Array.isArray(e.bridgePath) && e.bridgePath.length >= 2 && e.bridgePath.length <= 4, 'walk guide');
     for (const point of e.bridgePath) vector(point, 3, 'walk guide point');
@@ -223,10 +237,12 @@ export function parseProject(text) {
   const project = {
     format: p.format, version: p.version, presentation: p.presentation,
     gameplay: p.gameplay, walk: p.walk, objects,
+    ...(p.resume && {resume:p.resume}),
     ...(p.scenery && { scenery: p.scenery }),
     ...(p.timeLimit === undefined ? {} : { timeLimit: p.timeLimit }),
     ...(p.route === undefined ? {} : { route: p.route }),
     editor: { selectedId: e.selectedId, tool: e.tool, collidersVisible: e.collidersVisible,
+      ...(e.firstPerson && {firstPerson:true}),
       ...(e.bridgePath && { bridgePath: e.bridgePath }),
       camera: { position, target, near, far } },
   };
