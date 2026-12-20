@@ -1219,3 +1219,198 @@ test.describe('keyboard and rotation',()=>{
     expect(unexpected).toEqual([]);
   });
 });
+
+const trail='Erstelle einen Waldweg mit sicherer Brücke und einer Abkürzung über Trittsteine. Ein Kontrollpunkt öffnet das Ziel.';
+const spacing='Ändere nur den Abstand der Trittsteine. Behalte die Brücke und den Kontrollpunkt.';
+async function playEditedTrail(page,info,stage) {
+  const flags=page.locator('#gameCheckpoint'), win=page.locator('#gameWin');
+  for (const branch of ['stones','bridge']) {
+    await expect(win).toBeHidden();
+    await expect(flags).toContainText('0 / 1');
+    await cross(page,branch);
+    if (branch==='bridge') {
+      // After a victory and restart, go around the flag and walk into the lock.
+      await move(page,'d',15);
+      await move(page,'w',53);
+      await move(page,'a',15);
+      await move(page,'w',40);
+      await expect(flags).toContainText('0 / 1');
+      await expect(page.locator('#gameMessage')).toContainText('Kontrollpunkt 1');
+      await expect(page.locator('#walkTelemetry')).toContainText('-27.54');
+      await expect(win).toBeHidden();
+      await page.screenshot({path:info.outputPath(stage+'-locked.png')});
+      await move(page,'s',42);
+    } else await move(page,'w',38);
+    await expect(flags).toContainText('1 / 1');
+    await move(page,'w',80);
+    await expect(win).toBeVisible();
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+    await page.screenshot({path:info.outputPath(stage+'-'+branch+'-win.png')});
+    await page.click('#gameWinRestart');
+  }
+  await expect(flags).toContainText('0 / 1');
+  await expect(win).toBeHidden();
+}
+test('step edit · only move outer stones, keep the lock on both paths through reopen and export',async({page},info)=>{
+  await create(page,trail);
+  await page.click('#editCreated');
+  await manual(page);
+  const original=await save(page,info,'original');
+  expect(original.objects.at(-1).transform.position[0]).toBe(4);
+  await page.fill('#gamePrompt',spacing);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('1,15 → 1,00 m');
+  await page.screenshot({path:info.outputPath('preview.png')});
+  await page.click('#applyPrompt');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#gameBtn');
+  await playEditedTrail(page,info,'edited');
+  await page.keyboard.press('Escape');
+
+  const saved=await save(page,info,'Waldweg');
+  const expected=structuredClone(original);
+  for (const [i,z] of [[1,-8.1],[3,-13.9]]) {
+    const stone=expected.objects.find(o=>o.name==='Stepping stone '+i);
+    expect(stone.transform.position[2]).not.toBeCloseTo(z);
+    stone.transform.position[2]=z;
+  }
+  expect(saved).toEqual(expected);
+  await page.click('#undoPrompt');
+  expect(await save(page,info,'undo')).toEqual(original);
+  await page.click('#redoPrompt');
+  expect(await save(page,info,'redo')).toEqual(saved);
+  const impossible='Setze den Abstand der Trittsteine auf 12 Meter.';
+  await page.fill('#gamePrompt',impossible);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('1,00 bis 1,40 m');
+  await expect(page.locator('#gamePrompt')).toHaveValue(impossible);
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await page.screenshot({path:info.outputPath('rejected.png')});
+  expect(await save(page,info,'preserved')).toEqual(saved);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('preserved.agc'));
+  await expect(page.locator('#projectStatus')).toContainText('Generated world opened');
+  expect(await save(page,info,'reopened')).toEqual(saved);
+  await page.click('#gameBtn');
+  await playEditedTrail(page,info,'reopened');
+  await page.keyboard.press('Escape');
+  const url=await exportGame(page,info,'Waldweg');
+  await page.setViewportSize({width:375,height:667});
+  await offline(page,url);
+  await playEditedTrail(page,info,'offline');
+});
+
+test('coastal fork · stop rain, retain wet boards and a moved rock through undo, reopen and export', async({page},info)=>{
+  const {PerspectiveCamera,Vector3}=await import('three');
+  await create(page,'Eine Küste nach dem Regen mit sicherer Holzbrücke und einem schwierigen Nebenweg. Ein Kontrollpunkt am anderen Ufer öffnet das Ziel.');
+  await expect(page.locator('#createdNotes')).toContainText('nasse Planken');
+  await page.click('#editCreated');
+  const start=await save(page,info,'start');
+  expect(start.objects[0].source.fileName).toBe('agc-v3-island-left.glb');
+  expect(start.presentation.coastWeather).toBeUndefined();
+  expect(start.presentation.coastBoards).toBe('wet');
+  expect(start.gameplay.find(o=>o.gate)).toMatchObject({checkpointGate:true});
+  expect(start.gameplay.find(o=>o.type==='checkpoint').position[2]).toBeLessThan(-15);
+
+  // Project a free spot on the far shore into the editor, then actually
+  // place the decoration with the same mouse interaction as a hand edit.
+  const rock=start.scenery.find(o=>o.kind==='rock');
+  async function mode(id) {
+    await page.click('#promptPlus');
+    await page.click(id);
+    await page.click('#promptPlus');
+  }
+  await mode('#sceneryMode');
+  await page.selectOption('#scenerySelect',rock.id);
+  await page.click('#sceneryMove');
+  const rect=await page.locator('#sceneCanvas').boundingBox();
+  const view=start.editor.camera;
+  const camera=new PerspectiveCamera(42,rect.width/rect.height,view.near,view.far);
+  camera.position.fromArray(view.position);
+  camera.lookAt(...view.target);
+  camera.updateMatrixWorld();
+  const p=new Vector3(4,0,-19).project(camera);
+  await page.mouse.click(rect.x+rect.width*(1+p.x)/2, rect.y+rect.height*(1-p.y)/2);
+  await expect(page.locator('#sceneryMove')).toHaveAttribute('aria-pressed','false');
+  await mode('#editMode');
+  const moved=await save(page,info,'moved');
+  const pos=moved.scenery.find(o=>o.id===rock.id).position;
+  expect(pos).not.toEqual(rock.position);
+  expect(pos[0]).toBeCloseTo(4,0);
+  expect(pos[2]).toBeCloseTo(-19,0);
+  const edit=async(text,label)=>{
+    await page.fill('#gamePrompt',text);
+    await page.click('#previewPrompt');
+    await expect(page.locator('#promptStatus')).toContainText(label);
+    await page.click('#applyPrompt');
+  };
+  // Start with a real shower so the requested change has an observable effect.
+  await edit('Make it rain','Turn on rain');
+  const rain=await save(page,info,'rain');
+  expect(rain).toEqual({...moved,presentation:{...moved.presentation,coastWeather:'rain'}});
+  await page.click('#gameBtn');
+  await move(page,'',20);
+  await page.screenshot({path:info.outputPath('shower.png')});
+  await page.keyboard.press('Escape');
+  await edit('Beende den Regen, die Holzbretter bleiben nass.','Wet wooden planks');
+  expect(await save(page,info,'german')).toEqual(moved);
+  await page.click('#undoPrompt');
+  expect(await save(page,info,'undo-rain')).toEqual(rain);
+  await edit('Stop the rain but keep the wooden boards wet. Leave everything else alone.','Wet wooden planks');
+  expect(await save(page,info,'Coast')).toEqual(moved);
+  await page.click('#gameBtn');
+  await playEditedTrail(page,info,'coast');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('Coast.agc'));
+  await expect(page.locator('#projectStatus')).toContainText('Generated world opened');
+  expect(await save(page,info,'reopened')).toEqual(moved);
+  await page.click('#gameBtn');
+  await playEditedTrail(page,info,'loaded');
+  await page.keyboard.press('Escape');
+  const url=await exportGame(page,info,'Coast');
+  await page.setViewportSize({width:375,height:667});
+  await offline(page,url);
+  await playEditedTrail(page,info,'independent');
+});
+
+test.describe('coastal controls',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:780},deviceScaleFactor:1});
+  test('coastal fork · the marked path needs no jumps or directions at the start',async({page,context,browserName},info)=>{
+    test.skip(browserName!=='chromium','Requires Chromium touch input');
+    const client=await context.newCDPSession(page);
+    try {
+      await page.fill('#firstIdea','A small coast after the rain, a safe wooden bridge and a harder side trail. A checkpoint unlocks the goal on the far bank. Moonlight.');
+      await page.tap('#sendIdea');
+      await expect(page.locator('#createdNotes')).toContainText('wet boards');
+      await page.tap('#playCreated');
+      await expect(page.locator('#gameMessage')).not.toContainText('Bridge');
+      await page.screenshot({path:info.outputPath('mobile.png')});
+      async function hold(key,n) {
+        const arrow=page.locator('[data-key="'+key+'"]');
+        await expect(arrow).toBeInViewport();
+        const {x,y,width,height}=await arrow.boundingBox();
+        await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+width/2,y:y+height/2}]});
+        await move(page,'',n);
+        await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      }
+      await hold('w',25);
+      await hold('a',30);
+      await hold('w',67);
+      await expect(page.locator('#walkTelemetry')).toContainText('-11.');
+      await page.screenshot({path:info.outputPath('wet.png')});
+      await hold('w',58);
+      await hold('d',30);
+      await hold('w',38);
+      await expect(page.locator('#gameCheckpoint')).toContainText('1 / 1');
+      await page.screenshot({path:info.outputPath('activated.png')});
+      await hold('w',53);
+      await page.screenshot({path:info.outputPath('lit.png')});
+      await hold('w',24);
+      await expect(page.locator('#gameWin')).toBeVisible();
+      await page.tap('#gameWinRestart');
+      await expect(page.locator('#gameCheckpoint')).toContainText('0 / 1');
+      await page.tap('#gameExit');
+    } finally {await client.detach();}
+  });
+});

@@ -81,7 +81,7 @@ function finish(width, height, metresU, metresV, mobile, pixel) {
 const tau = Math.PI * 2;
 const grainLength = 2.4, grainWidth = .8;
 
-function timber(mobile) {
+export function timber(mobile) {
   const random = sequence(205), n = mobile ? 256 : 512;
   const warp = field(4, 8, random), weather = field(8, 16, random);
   const streak = field(8, 64, random), splits = field(8, n / 2, random), pores = field(128, n / 2, random);

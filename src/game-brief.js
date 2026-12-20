@@ -59,6 +59,20 @@ const settings = {
   },
 };
 
+// Distinguish precipitation from a damp surface. Stopping a shower
+// should not silently turn the rain back on through keyword matching.
+function rainChange(text) {
+  const after=/\b(?:nach (?:dem |einem )?(?:regen|schauer)\w*|after (?:the |a )?(?:rain|shower)\w*|post rain)\b/.test(text);
+  const ending=/\b(?:stop\w*|end|turn off|switch off|beende|beenden|ohne|kein\w*|entferne) (?:den |dem |the |it )?(?:regen\w*|rain\w*)\b|\b(?:regen\w*|rain\w*) (?:stop\w*|ends?|off|abschalten|aus|aufhor\w*|hort auf|beenden)\b/.test(text);
+  const wood=/\b(?:plank\w*|bretter\w*|holz\w*|steg|deck|boards?|wood\w*|brue?cke|bridge)\b/;
+  const wet=wood.test(text) && /\b(?:nass\w*|feucht\w*|damp|wet)\b/.test(text);
+  if (!after && !ending && !wet) return;
+  if (/\b(?:do not|don't|nicht) (?:stop|end|aufhor\w*|abschalten)\b/.test(text)) return;
+  if (ending && !wet) return 'clear';
+  if (!ending && !after && /\b(?:rain\w*|regen\w*)\b/.test(text)) return;
+  return 'afterRain';
+}
+
 // Retain only requested changes. A width instruction must refer to a bridge.
 function atmosphere(text) {
   const changes = {};
@@ -76,12 +90,42 @@ function atmosphere(text) {
       break;
     }
   }
+  const weather=rainChange(text);
+  if (weather) changes.weather=weather;
   return changes;
+}
+
+const stoneNames = /\b(?:stepping stones?|trittstein\w*|hopping stones?|jumping stones?|sprungstein\w*)\b/;
+
+// Read the whole distance (including decimal commas) before splitting edits.
+// An invalid measurement must never fall back to the default adjustment.
+function stoneSpacing(text) {
+  const input = normalize(text.replace(/[-−]\s*(?=\d)/g, 'minus '));
+  for (const part of input.split(/[.,](?!\d)|[;!?]|\b(?:and|und|but|aber)\b/)) {
+    if (!stoneNames.test(part) || negative.test(part) || /\b(?:keep|leave|behalt\w*|bleib\w*|unverandert)\b/.test(part)) continue;
+    if (!/\b(?:abstand\w*|lucke\w*|spacing|gaps?|distance|apart|auseinander|naher|closer)\b/.test(part)) continue;
+    const edit = {de:/stein/.test(part), only:/\b(?:nur|only|just)\b/.test(part)};
+    const smaller = /\b(?:kleiner\w*|verkleiner\w*|verringer\w*|geringer\w*|enger|naher|reduce|decrease|smaller|closer|narrow\w*)\b/.test(part);
+    const larger = /\b(?:grosser\w*|vergrosser\w*|erhoh\w*|weiter|increase|larger|f[au]rther|wider|widen)\b/.test(part);
+    const direction = Number(larger) - Number(smaller);
+    const amount = part.match(/\b(\d+(?:[.,]\d+)?)\s*(cm|centimet(?:er|re)s?|zentimeter|m|met(?:er|re)s?)\b/);
+    if (amount && !/\bminus\b/.test(part)) {
+      const cm = Number(amount[1].replace(',','.')) * (/^[cz]/.test(amount[2]) ? 1 : 100);
+      if (!/\b(?:um|by)\b/.test(part)) return {...edit,cm};
+      if (direction) return {...edit,delta:direction*cm};
+    }
+    if (/\d|\b(?:meters?|metres?|cm|feet|m)\b/.test(part)) return {...edit,cm:null};
+    if (direction) return {...edit,delta:direction*15};
+    if (/\b(?:change|adjust|alter|andere?|verandere?|anpassen|passe?)\b/.test(part)) return edit;
+  }
 }
 
 export function parseRevision(text) {
   const input = checked(text);
   const changes = atmosphere(input);
+  if (rainChange(input)) changes.rainEdit=true;
+  const gap = stoneNames.test(input) && stoneSpacing(text);
+  if (gap) changes.stoneGap = gap;
   for (const part of input.split(separator)) {
     const phrase = part.replace(/\b(?:(?:foot|(?:wooden|stone|metal|steel) )?bridge|(?:holz|stein|stahl)?brue?cke)\b/g, 'bridge');
     const width = /\b(?:widen|wider|broaden|breiter\w*|verbreiter\w*|narrow(?:er)?|schmaler\w*|verschmaler\w*|enger)\b/.exec(phrase);
@@ -161,17 +205,16 @@ const timed = /\b(?:timed|timer|countdown|time (?:trial|limit|challenge|attack)|
 const course = /\b(?:course|race|parkour|time trial|\w*parcours|\w*rennen|zeitlauf|hindernislauf|rennstrecke|wettlauf)\b/;
 
 function pathRequest(text) {
-  const choice = /\b(?:fork(?:s|ed|ing)?|split(?:s|ting)?|branch(?:es|ing)?|bifurcat\w*|(?:weg|wege)?gabelung\w*|verzweig\w*|abzweig\w*|alternativweg\w*|shortcut|abkurzung\w*|(?:zwei|two|2|multiple|mehrere|alternative) (?:\w+ )?(?:wegen?|routen|pfaden?|strecken|routes|trails|paths|ways))\b/;
-  const stones = /\b(?:stepping stones?|trittstein\w*|hopping stones?|jumping stones?|sprungstein\w*)\b/;
+  const choice = /\b(?:fork(?:s|ed|ing)?|split(?:s|ting)?|branch(?:es|ing)?|bifurcat\w*|(?:weg|wege)?gabelung\w*|verzweig\w*|abzweig\w*|alternativweg\w*|shortcut|side (?:route|trail|path)|(?:harder|difficult|alternate|alternative) (?:trail|path|route)|nebenweg\w*|seitenpfad\w*|abkurzung\w*|(?:zwei|two|2|multiple|mehrere|alternative) (?:\w+ )?(?:wegen?|routen|pfaden?|strecken|routes|trails|paths|ways))\b/;
   const bridge = /\b(?:\w*brue?cken?|bridges?|footbridge)\b/;
   const fork = text.match(choice);
   if (fork && negative.test(prefix(text,fork.index))) return false;
-  if (!fork && !(stones.test(text) && bridge.test(text))) return;
+  if (!fork && !(stoneNames.test(text) && bridge.test(text))) return;
   const direction = /\b(left|right|links|rechts|linke\w*|rechte\w*)\b/;
   let side;
   for (const clause of text.split(/[,.!?;]|\b(?:and|und|or|oder)\b/)) {
     const word = clause.match(direction)?.[1];
-    if (!word || !(bridge.test(clause)||stones.test(clause))) continue;
+    if (!word || !(bridge.test(clause)||stoneNames.test(clause))) continue;
     side = /^(?:right|recht)/.test(word) === bridge.test(clause) ? 'right' : 'left';
     break;
   }
@@ -257,6 +300,8 @@ export function parseBrief(text, hint = '') {
   const choice = get('paths');
   const fork = choice && get('bridge')!==0 ? crossing(choice.side ?? suggestion.paths?.side) : null;
   if (choice && !fork) open.push(say('Die Weggabelung braucht eine Brücke.', 'The fork needs a bridge.'));
+  if (fork && !stoneNames.test(input) && /\b(?:nebenweg\w*|seitenpfad\w*|side (?:route|trail|path)|(?:harder|difficult|alternate|alternative) (?:trail|path|route))\b/.test(input))
+    approximated.push(say('Der Nebenweg führt mit zwei Sprüngen über Trittsteine.', 'The side path takes two jumps across stepping stones.'));
   const world = get('world') ?? 'island';
   const seconds = get('seconds') ? limit(get('seconds'), 600, 'Zeit in Sekunden', 'Time in seconds', 10) : 0;
   if (local.clockConflict) questions.push(say('Soll es ein Zeitlimit geben oder unbeschränkte Spielzeit?',

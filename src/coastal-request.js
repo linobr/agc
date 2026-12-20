@@ -1,6 +1,6 @@
 import { normalizeRequest } from './prompt-language.js';
 import { validPrompt } from './prompt-plan.mjs';
-import { validatePresentation } from './scan-cleanup.js';
+import { validatePresentation, coastSettings } from './scan-cleanup.js';
 
 // Match a whole setting, never a keyword inside a mission or an object list.
 // Leave the ordinary Daylight and Night commands to the shared lighting tool.
@@ -38,7 +38,8 @@ export function coastalPreview(text, settings) {
   const [field, value, action] = edit;
   // Respect a deliberate opt-out. Store the requested preference without
   // silently switching the project's lighting or changing the other effect.
-  const presentation = validatePresentation({ ...settings, [field]: value });
+  const change = field==='coastWeather' ? coastSettings(value) : { [field]:value };
+  const presentation = validatePresentation({ ...settings, ...change });
   const off = presentation.lighting === 'original' || presentation.lighting === 'neutral';
   const hint = off ? ' Choose Studio or Moonlight to see the effect.' : '';
   return { presentation, summary: action + hint +

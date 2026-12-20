@@ -139,7 +139,7 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
     o.castShadow=o.receiveShadow=true;
     // Only the disposable outside layer gets wet. Authored materials and
     // the indoor scan keep their exact colours and roughness.
-    if (options.weather==='rain' && o.material?.isMeshStandardMaterial && !wet.has(o.material)) {
+    if ((options.weather==='rain' || presentation.coastBoards==='wet' && o.name==='Weathered timber') && o.material?.isMeshStandardMaterial && !wet.has(o.material)) {
       wet.add(o.material);
       o.material.roughness*=.71;
       o.material.color.multiplyScalar(.78);

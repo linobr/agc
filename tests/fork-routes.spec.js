@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {Mesh,BoxGeometry} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {parseBrief,parseRevision} from '../src/game-brief.js';
-import {buildWorld,proveCrossing} from '../src/brief-world.js';
+import {buildWorld,bridgeRevision,proveCrossing} from '../src/brief-world.js';
 import {analyzeWalk} from '../src/walk.js';
 import {GameSession} from '../src/gameplay.js';
 import {parseProject} from '../src/project.js';
@@ -103,4 +103,38 @@ test('shared approach precedes either branch, a real obstacle blocks only the br
   project.objects.push(block);
   const blocked=compute();
   expect(()=>proveCrossing(blocked,project,plan.fork)).toThrow(/Bridge blocked/);
+});
+
+test('step edit · change a mirrored shortcut in metres and centimetres without moving the bridge',async()=>{
+  const plan=parseBrief('Desert fork. Bridge on the right. Stepping stones on the left. One checkpoint.');
+  expect(plan.fork.side).toBe('right');
+  const {project,compute}=await scene(plan);
+  for(const [command,gap] of [
+    ['Set the gap between the stepping stones to 1.4 metres.',1.4],
+    ['Verringere den Abstand der Trittsteine um 20 cm.',1.2],
+    ['Setze den Abstand der Trittsteine auf 1,05 m.',1.05],
+    ['Move the stepping stones farther apart.',1.2],
+  ]) {
+    const {resizeDeck}=bridgeRevision(project,parseRevision(command));
+    expect(resizeDeck.objects.map(o=>o.name)).toEqual(['Stepping stone 1','Stepping stone 3']);
+    project.objects=project.objects.map(o=>resizeDeck.objects.find(s=>s.id===o.id)||o);
+    const [first,middle,last]=project.objects.filter(o=>o.name.startsWith('Stepping stone')).map(o=>o.transform);
+    expect(first.position[2]-middle.position[2]-first.scale[2]).toBeCloseTo(gap);
+    expect(middle.position[2]-last.position[2]-last.scale[2]).toBeCloseTo(gap);
+    expect(proveCrossing(compute(),project,plan.fork).map(r=>r.launches)).toEqual([0,2]);
+  }
+});
+
+test('step edit · reject unsafe distances and preserve hand-positioned stones',async()=>{
+  const {project}=await buildWorld(parseBrief('Forest fork. One checkpoint.'));
+  const change=text=>bridgeRevision(project,parseRevision(text));
+  expect(parseRevision('Do not change the spacing of the stepping stones.')).toEqual({});
+  expect(parseRevision('Lass den Abstand der Trittsteine unverändert.')).toEqual({});
+  for(const amount of ['0 m','-1.2 m','12 m','1400 cm','5 feet']) {
+    expect(()=>change('Set the stepping stone gap to '+amount)).toThrow(/1.00 to 1.40 m/);
+  }
+  project.objects.find(o=>o.name==='Stepping stone 2').transform.position[0]+=1;
+  const manual=structuredClone(project);
+  expect(()=>change('Move the stepping stones closer.')).toThrow(/aligned/);
+  expect(project).toEqual(manual);
 });

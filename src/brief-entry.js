@@ -118,9 +118,13 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
     notes.lastElementChild.textContent=[
       plan.fork ? lang('Beide Wege bis zum Sieg geprüft.', 'Both paths tested to victory.')+(flags.length?lang(' Die Flaggen stehen hinter der Gabelung.',' Flags are beyond the fork.'):'') :
       lang('Bis zum Sieg geprüft. Neustart mit R oder ↻.','Route tested through the win. Restart with R or ↻.'),
+      plan.fork && plan.world==='island' ?
+        lang('Schaum zeigt die Strömung nach rechts. Sie bewegt die Figur nicht.', 'Foam flows right. It does not move the player.') : '',
+      plan.bridge && (!plan.fork || plan.world==='island') && plan.weather==='afterRain' && plan.finish==='wood' ?
+        lang('Regen vorbei · nasse Planken', 'Rain stopped · wet boards') : '',
       [plan.world,plan.mood,plan.bridge&&(plan.finish+' bridge'),plan.enemies&&plan.enemies+' × Patrol',
         (project.scenery?.length||0)+' × '+lang('Kulisse','scenery')].filter(Boolean).join(' · '),
-      ...plan.approximated,...plan.open].join('\n');
+      ...plan.approximated,...plan.open].filter(Boolean).join('\n');
     notes.open=!!(plan.open.length||plan.approximated.length);
     $('continueIdea').hidden=!plan.open.length;
     $('continueIdea').textContent=lang('Text weiterbearbeiten','Resume idea');

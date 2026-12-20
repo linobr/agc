@@ -632,7 +632,8 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if (/^(?:(?:please |bitte )?(?:start|make|build|create|design|starte|erstelle?|baue?|mach[e]?) (?:me |mir )?(?:a |an |ein |eine )?)?(?:new (?:game|world|level)|neue[sn]? (?:spiel|welt|level))\b/i.test(text)) return 'new';
     const edit=parseRevision(text);
     if (edit.replace || edit.seconds!==undefined && read().generated && /\b(?:limit|timer|countdown|time|set|change|make|zeitlimit|zeit|sekunden|setze|mach|andere)\b/i.test(text)) return 'deck';
-    if (edit.width || requestedFinish(text) && /(?:make|change|switch|instead|mach|ändern|ändere|tausche)/i.test(text)) return 'deck';
+    if (edit.rainEdit && !isQuestion(text)) return 'deck';
+    if (edit.stoneGap || edit.width || requestedFinish(text) && /(?:make|change|switch|instead|mach|ändern|ändere|tausche)/i.test(text)) return 'deck';
     if (/\b(?:mission|quest|auftrag|aufgabe|game|spiel|schatzsuche|hunt)\b/i.test(text) &&
         /\b(?:scan\w*|room|raum\w*|map|karte|hier|here)\b/i.test(text) && !read().definitions.length) return 'scan';
     if (overShortLimit(text)) return 'long';
@@ -642,8 +643,8 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if(type==='help'||type==='over') return message(explainIdea(text),type==='over');
     let result;
     const changes={...(hint?parseRevision(hint):{}),...parseRevision(text)};
-    changes.finish=requestedFinish(text)||requestedFinish(hint);
-    if(type==='deck') result=revision(changes);
+    if (!changes.rainEdit) changes.finish=requestedFinish(text)||requestedFinish(hint);
+    if(type==='deck') result=revision(changes.stoneGap?.only ? {stoneGap:changes.stoneGap} : changes);
     else if(!state.definitions.length) {
       const plan=parseBrief(text,hint);
       if(plan.questions.length) return message(plan.questions.join(' '),true);

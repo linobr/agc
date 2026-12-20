@@ -1,6 +1,6 @@
 import { crossingFrom, itineraries } from './route-layout.js';
 import { MathUtils, Vector3 } from 'three';
-import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validatePresentation } from './scan-cleanup.js';
+import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validatePresentation, coastSettings } from './scan-cleanup.js';
 import { DEFAULT_WALK, projectVersion, scanMetadata, parseProject } from './project.js';
 import { GameSession } from './gameplay.js';
 import { constrainGates } from './gate.js';
@@ -8,6 +8,7 @@ import { WalkPlayer } from './walk.js';
 import { terrainFile } from './brief-terrain.js';
 import { sceneryHitsScenery, sceneryHitsObject } from './scenery-clearance.js';
 
+const stoneDepth=1.9;
 const deckFinish={wood:'#ad7143',stone:'#858c98',metal:'#697d8b'};
 export function requestedFinish(text) {
   const kinds={stone:'stone|stein(?:ern\\w*)?|granite?|granit',metal:'metal(?:lic)?|iron|steel|eisen|stahl',wood:'wood(?:en)?|timber|holz|hölzern\\w*'};
@@ -24,7 +25,7 @@ const stamp = (label,type,position,size,extra={}) => ({
 });
 export function lightForBrief(base, {mood,weather}) {
   const day = { ...base };
-  if (weather) day.coastWeather = weather;
+  if (weather) Object.assign(day, coastSettings(weather));
   if (mood) {
     day.lighting = mood==='night'?'moonlight':'studio';
     day.background = mood==='night'?'dark':'light';
@@ -65,7 +66,7 @@ export async function buildWorld(plan) {
     if (fork) {
       const x=fork.branches[1].x;
       for(const [i,z] of [-7.95,-11,-14.05].entries())
-        block('Stepping stone '+(i+1),[x,-.24,z],[2.25,.48,1.9],i===1?'#36afaa':'#50c8be');
+        block('Stepping stone '+(i+1),[x,-.24,z],[2.25,.48,stoneDepth],i===1?'#36afaa':'#50c8be');
       editor.camera.position=[8,18,8];
       editor.camera.target=[0,0,-12];
     } else {
@@ -169,7 +170,9 @@ export async function buildWorld(plan) {
     }
   }
   const presentation=lightForBrief(DEFAULT_PRESENTATION,plan);
-  if ((!bridge || fork) && (plan.weather!=='clear'||plan.mood==='cycle'))
+  const shore=fork && world==='island';
+  if (shore && plan.mood==='cycle') plan.open.push(de?'Kein Tageswechsel an der Gabelung.':'No day cycle at the fork.');
+  if ((!bridge || fork && !shore) && (plan.weather!=='clear'||plan.mood==='cycle'))
     plan.open.push(de?'Wetter und Tageswechsel nur an Küstenbrücken.':'Weather and day cycles require a coastal crossing.');
   const project={format:'agc-project',version:projectVersion(gameplay,null,presentation,seconds,scenery,objects),
     editor,objects,gameplay,presentation,walk:{...DEFAULT_WALK,spawnMode:'manual',spawn},
@@ -206,6 +209,35 @@ export function rehearse(walk,project) {
   return ticks/120;
 }
 
+// Keep the centre stone anchored. The gap is measured between facing
+// edges, not centres. Only the two outer transforms enter the undo record.
+function spaceStones(project, parts, request) {
+  const {de,cm,delta}=request;
+  const layout=crossingFrom(project.objects.find(o=>o.kind==='model')?.source.fileName);
+  const stones=parts.filter(o=>/^Stepping stone [123]$/.test(o.name)).sort((a,b)=>a.name.localeCompare(b.name));
+  if (!layout || stones.length!==3 || stones.some(({name,transform:t},i)=>
+    name!=='Stepping stone '+(i+1) || t.quaternion.slice(0,3).some(v=>Math.abs(v)>.001) ||
+    Math.abs(t.position[0]-layout.branches[1].x)>.001 || Math.abs(t.scale[2]-stoneDepth)>.001))
+    throw Error(de?'Dafür braucht es die drei ausgerichteten Trittsteine einer Weggabelung.':'This needs three aligned stepping stones at a fork.');
+  const [first,middle,last]=stones.map(o=>o.transform.position[2]);
+  const old=Math.round(((first-last)/2-stoneDepth)*100);
+  if (old<=0 || Math.abs((first+last)/2-middle)>.001)
+    throw Error(de?'Die Trittsteine sind ungleich verteilt. Prüfe ihre Positionen.':'Check the uneven positions of the stepping stones.');
+  const requested=cm===undefined ? old+(delta ?? (old<115 ? 15 : -15)) : cm;
+  const next=Math.round(requested);
+  // Keep both banks within a short step. The controller still has to
+  // complete both routes in checkDeck before preview and again on apply.
+  if (!Number.isFinite(requested) || Math.abs(requested-next)>1e-6 || next<100 || next>140)
+    throw Error(de?'Wähle für diese Trittsteine 1,00 bis 1,40 m Abstand, z. B. 1,20 m. Dein Spiel bleibt unverändert.':
+      'Choose a stepping stone gap of 1.00 to 1.40 m, e.g. 1.20 m. Your game is unchanged.');
+  if (next===old) throw Error(de?'Die Trittsteine haben bereits diesen Abstand.':'The stepping stones already have this gap.');
+  const objects=structuredClone([stones[0],stones[2]]);
+  objects[0].transform.position[2]=middle+stoneDepth+next/100;
+  objects[1].transform.position[2]=middle-stoneDepth-next/100;
+  const format=x=>(x/100).toFixed(2).replace('.',de?',':'.');
+  return {objects,summary:(de?'Trittsteine · Abstand zwischen den Kanten ':'Stepping stones · Clear gap ')+format(old)+' → '+format(next)+' m'};
+}
+
 // Keep authored objects in place. Only touch matching rail pieces on this
 // deck, and resize the corresponding lock rather than adding a new gate.
 export function bridgeRevision(project, changes) {
@@ -214,7 +246,20 @@ export function bridgeRevision(project, changes) {
   const decks=parts.filter(o=>o.name==='Bridge deck');
   let summary=[];
   if(changes.mood) summary.push(changes.mood);
-  if(changes.weather) summary.push(changes.weather);
+  if(changes.weather) {
+    const supported=project.editor?.bridgePath || project.objects.some(o=>o.source?.fileName?.startsWith('agc-v3-island-'));
+    const visible=supported && !['neutral','original'].includes(project.presentation.lighting);
+    if (changes.rainEdit) {
+      const wet=changes.weather==='afterRain';
+      const wood=decks.some(o=>o.color==='#ad7143');
+      summary.push('Rain off',wood ? (wet?'Wet wooden planks':'Dry planks') : 'Wet finish requires a wooden deck');
+      if (!wood && wet) out.partial=true;
+    } else summary.push(changes.weather);
+    if (changes.rainEdit && !visible) {
+      out.partial=true;
+      summary.push('Weather is visible on coastal bridges in Studio or Moonlight during play.');
+    }
+  }
   if(changes.seconds!==undefined || changes.replace) {
     if(!project.gameplay.some(o=>o.type==='goal')) throw Error('Create a mission with a finish first.');
     if(changes.seconds!==undefined) {
@@ -235,6 +280,11 @@ export function bridgeRevision(project, changes) {
     }
     out.definitions=project.gameplay;
     out.route=project.route;
+  }
+  if(changes.stoneGap) {
+    const {objects,summary:label}=spaceStones(project,parts,changes.stoneGap);
+    out.resizeDeck={objects};
+    summary.push(label);
   }
   if(changes.width || changes.finish) {
     if(decks.length!==1) {
@@ -259,7 +309,7 @@ export function bridgeRevision(project, changes) {
       summary.push(changes.finish+' finish');
     }
     for (const {transform:t} of objects.slice(1)) t.position[axis]=position[axis]+Math.sign(t.position[axis]-position[axis])*(next/2-.08);
-    out.resizeDeck={objects};
+    out.resizeDeck={objects:[...(out.resizeDeck?.objects||[]),...objects]};
     const gates=project.gameplay.filter(o=>o.gate && axis===0 && beside(o.position) &&
       Math.abs(o.position[0]-position[0])<.01 && Math.abs(o.size[0]-old)<.01);
     if(gates.length && next!==old) {

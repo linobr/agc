@@ -4,12 +4,14 @@ import { buildWorld, bridgeRevision, proveCrossing, rehearse, replaceMissingAsse
 import { terrainFile } from './brief-terrain.js';
 import { constrainGates } from './gate.js';
 import { bridgeGuide } from './bridge-guide.js';
-import { createCoast } from './coastal-world.js';
+import { createCoast, softwareGraphics } from './coastal-world.js';
+import { coastalFork } from './coastal-fork.js';
+import { detailLevel } from './coastal-climate.js';
 import { attachedTo } from './prop-actions.js';
 import { FrameMeter } from './scan-intelligence.js';
 import { proxyForEntry } from './scan-optimize.js';
 import { ScanEditor, prepareScan, disposeScan } from './scan-editor.js';
-import { DEFAULT_PRESENTATION, validatePresentation } from './scan-cleanup.js';
+import { DEFAULT_PRESENTATION, validatePresentation, coastSettings } from './scan-cleanup.js';
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -135,7 +137,7 @@ function applyPresentation(value = presentation) {
   renderLighting(presentation);
   $("lightingMode").value=value.lighting; $("exposure").value=value.exposure; $("backgroundMode").value=value.background;
   $("coastTime").value=presentation.coastTime ?? "fixed";
-  $("coastWeather").value=presentation.coastWeather ?? "clear";
+  $("coastWeather").value=presentation.coastWeather ?? (presentation.coastBoards==="wet" ? "afterRain" : "clear");
   $("coastQuality").value=presentation.coastQuality ?? "auto";
   const off=["neutral","original"].includes(presentation.lighting);
   for(const id of ["coastTime","coastWeather","coastQuality"]) $(id).disabled=off;
@@ -169,7 +171,7 @@ function renderLighting(value) {
 for (const id of ["lightingMode","exposure","backgroundMode","coastTime","coastWeather","coastQuality"]) $(id).onchange=()=> {
   try {
     applyPresentation({lighting:$("lightingMode").value, exposure:Number($("exposure").value), background:$("backgroundMode").value,
-      coastTime:$("coastTime").value, coastWeather:$("coastWeather").value, coastQuality:$("coastQuality").value});
+      coastTime:$("coastTime").value, coastBoards:presentation.coastBoards, ...coastSettings($("coastWeather").value), coastQuality:$("coastQuality").value});
     prompts?.refresh();
   }
   catch(error) { notify(error.message); applyPresentation(); }
@@ -421,7 +423,7 @@ const resize = () => {
   // Limit the backing buffer on high-density tablets and large phones.
   // Text and touch controls stay at native resolution.
   const maxScale = touchInput.matches ? Math.sqrt(800000 / (r.width * r.height)) : 1.6;
-  const budget = walkView?.coast?.pixelBudget ?? Infinity;
+  const budget = walkView?.coast?.pixelBudget ?? walkView?.shorePixels ?? Infinity;
   const scale = Math.min(devicePixelRatio || 1, 1.6, Math.max(1, maxScale), Math.sqrt(budget / (r.width * r.height)));
   renderer.setDrawingBufferSize(r.width, r.height, scale);
   redraw = true;
@@ -2415,7 +2417,12 @@ function startWalk(withGame = false, collected=[]) {
   const source=objects.find(o=>o.generated || offlineGame && o.kind==='model')?.source?.fileName;
   walkView.fork=crossingFrom(source);
   if (walkView.fork) {
-    walkView.river=riverScene(walkView.fork,source);
+    if(source.startsWith('agc-v3-island-') && !['original','neutral'].includes(presentation.lighting)) {
+      const quality=detailLevel(presentation.coastQuality,touchInput.matches,softwareGraphics(renderer.getContext()));
+      walkView.shorePixels=quality.pixels;
+      walkView.river=coastalFork({layout:walkView.fork,objects,scene,presentation,quality,
+        camera,scenery:sceneryLayer,tasks:gameplayEditor.definitions});
+    } else walkView.river=riverScene(walkView.fork,source);
     scene.add(walkView.river);
     resize();
   }
@@ -2490,13 +2497,17 @@ function stopWalk() {
   const visual = walkHelpers.getObjectByName('player'); walkHelpers.remove(visual); cleanNode(visual);
   walkView.coast?.dispose(cleanNode);
   if(walkView.river) {
+    walkView.river.userData.restore?.();
     scene.remove(walkView.river);
     cleanNode(walkView.river);
     camera.fov=42;
   }
   camera.position.copy(walkView.position); orbit.target.copy(walkView.target);
   camera.near = walkView.near; camera.far = walkView.far; camera.updateProjectionMatrix();
-  walkView = null; orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
+  const restorePixels=walkView.shorePixels!==undefined;
+  walkView = null;
+  if (restorePixels) resize();
+  orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
   stopFollowing();
   $('playControls').hidden = true;
   positionWalkActions();
@@ -2621,6 +2632,7 @@ function updateWalk(dt) {
   const view = (onCoast || walkView.fork) && !look.firstPerson
     ? {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.385)} : look;
   const avatarInView = walkView.follow(camera, p, dt, view);
+  walkView.river?.userData.update?.(dt,walkPlayer,gameSession);
   visual.visible = avatarInView && $('walkMarkers').checked;
   // Keep indoor objectives from floating over the ocean when looking back.
   if (gameSession || (walkView.portal && onCoast !== walkView.onCoast)) {
@@ -2694,7 +2706,8 @@ function updateGameHud(avatarInView = true) {
   if(walkView.fork && !gameSession.won) {
     const {side,entry,exit,merge,branches}=walkView.fork;
     const {x,z}=walkPlayer.position;
-    if(z>entry+.35) forkHelp=side==='left'?'← Bridge   ·   Stones →  Jump twice':'← Stones  Jump twice   ·   Bridge →';
+    if(z>entry+.35 && touchInput.matches && walkView.shorePixels && z>walkView.fork.split) forkHelp=gateHelp;
+    else if(z>entry+.35) forkHelp=side==='left'?'← Bridge   ·   Stones →  Jump twice':'← Stones  Jump twice   ·   Bridge →';
     else if(z>exit-.6) forkHelp=Math.abs(x-branches[1].x)<1.5 ?
       'Jump from each turquoise stone · Space / Jump' : 'Cross the bridge';
     else if(z>merge-1 && Math.abs(x)>.9) forkHelp=x>0?'← Rejoin the trail':'Rejoin the trail →';

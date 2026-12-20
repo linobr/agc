@@ -54,3 +54,23 @@ test('questions, negations, ambiguous targets and mixed edits never apply a part
     'Make it\nrain', ' '.repeat(400) + 'rain',
   ]) expect(coastalPreview(text, DEFAULT_PRESENTATION), text).toBeUndefined();
 });
+
+test('coastal fork · clearing the weather and retaining wet boards are separate choices',async()=>{
+  const {parseBrief,parseRevision}=await import('../src/game-brief.js');
+  const {buildWorld,bridgeRevision}=await import('../src/brief-world.js');
+  const plan=parseBrief('Coastal trail in the rain. Safe wooden bridge and a harder side path. Reach one checkpoint before the finish.');
+  expect(plan.weather).toBe('rain');
+  expect(plan.fork).toBeDefined();
+  const {project}=await buildWorld(plan);
+  const copy=structuredClone(project);
+  const edit=text=>bridgeRevision(project,parseRevision(text));
+  const de=edit('Beende den Regen, die Bretter sollen nass bleiben.');
+  const en=edit('Turn off the rain. Leave the deck damp.');
+  expect(de).toEqual(en);
+  expect(de.presentation).toEqual({...DEFAULT_PRESENTATION,coastBoards:'wet'});
+  expect(de.summary).toContain('Wet wooden planks');
+  expect(edit('Stop the rain').summary).toContain('Dry planks');
+  expect(coastalPreview('Clear skies',de.presentation).presentation).toEqual(DEFAULT_PRESENTATION);
+  expect(project).toEqual(copy);
+  expect(()=>parseProject(JSON.stringify({...project,presentation:{...de.presentation,coastBoards:'unknown'}}))).toThrow(/atmosphere/);
+});
