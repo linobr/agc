@@ -10,10 +10,30 @@ import { createStarterGame } from './starter-game.js';
 import { createCheckpoint } from './challenges.js';
 import { createLaunchpad } from './launchpad.js';
 import { makeLaunchpadModel } from './launchpad-model.js';
+import { makeGateModel } from './gate.js';
 const $ = id => document.getElementById(id);
 const colors = { trigger:0x3485dd, goal:0x23a965, checkpoint:0x1872ee };
 const labels = { showMessage:'Show message', activate:'Activate object', deactivate:'Deactivate object', completeObjective:'Mark objective complete', finishGame:'Finish game' };
 const option = (value,text) => { const o=document.createElement('option'); o.value=value; o.textContent=text; return o; };
+
+function initiallyOpen(gate, definitions) {
+  return !gate.checkpointGate && !definitions.some(o => o.type==='collectible' && !o.optional);
+}
+
+function optionalFlag(editor, field, text) {
+  const label = document.createElement('label'), input = document.createElement('input');
+  label.className = 'walk-toggle';
+  input.type = 'checkbox';
+  input.onchange = () => editor.edit(o => {
+    if (input.checked) o[field] = true;
+    else {
+      delete o[field];
+      if (field==='gate') delete o.checkpointGate;
+    }
+  });
+  label.append(input, ' ' + text);
+  return input;
+}
 
 export class GameplayEditor {
   constructor(scene, { copy, busy, select, position, walk, route, scenery, enemyPosition, notify, change }) {
@@ -46,6 +66,14 @@ export class GameplayEditor {
     $('gameName').onchange=()=>this.edit(o=>{ const name=$('gameName').value.trim(); if (!name || name.length>100) throw new Error('Use a name with 1–100 characters.'); o.name=name; });
     $('gameEnabled').onchange=()=>this.edit(o=>{o.enabled=$('gameEnabled').checked;});
     $('gameRequireAll').onchange=()=>this.edit(o=>{o.requireAll=$('gameRequireAll').checked;});
+    this.requireCheckpoints = optionalFlag(this, 'requireCheckpoints', 'Require checkpoints in list order');
+    this.gate = optionalFlag(this, 'gate', 'Solid gate until all required items are collected');
+    this.checkpointGate = optionalFlag(this, 'checkpointGate', 'Also wait for checkpoints');
+    this.optional = optionalFlag(this, 'optional', 'Bonus only · not required to finish');
+    $('collectibleOptions').after(this.optional.parentElement);
+    $('gameRuleSection').before(this.checkpointGate.parentElement);
+    $('gameGoalOptions').append(this.requireCheckpoints.parentElement);
+    $('gameRuleSection').before(this.gate.parentElement);
     for (const field of ['position','size']) for (const axis of ['x','y','z']) $(`game-${field}-${axis}`).onchange=()=>this.edit(o=>{
       const values=['x','y','z'].map(a=>$(`game-${field}-${a}`).value === '' ? NaN : Number($(`game-${field}-${a}`).value));
       const [min,max]=field==='size' ? [.1,100] : [-1e6,1e6];
@@ -95,6 +123,11 @@ export class GameplayEditor {
     return animated;
   }
   makeNode(o) {
+    if (o.gate) {
+      const root = makeGateModel();
+      root.traverse(node => { node.userData.gameId = o.id; });
+      return root;
+    }
     if (o.scanCopy) {
       const copy = this.copy(o);
       if (copy.userData.spin) this.launchpads.add(copy);
@@ -156,6 +189,7 @@ export class GameplayEditor {
       this.updateNode(o, node);
       if (o.type === 'enemy') node.userData.animate(null, true, o.enabled);
       if (o.type === 'collectible') node.userData.animate(0, false, o.enabled);
+      if (o.gate) node.userData.setGateState(initiallyOpen(o,proposal.definitions), o.enabled, false);
       this.previewGroup.add(node);
     }
     const path = proposal.route;
@@ -204,7 +238,7 @@ export class GameplayEditor {
     try {
       change(this.selected);
       validateGameplay(this.definitions);
-      if (this.selected.shape !== old.shape) {
+      if (this.selected.shape !== old.shape || this.selected.gate !== old.gate) {
         this.disposeNode(this.nodes.get(old.id));
         this.createNode(this.selected);
       } else this.updateNode(this.selected);
@@ -222,17 +256,26 @@ export class GameplayEditor {
     const id=this.selectedId; let removed=0;
     this.definitions=this.definitions.filter(o=>o.id!==id);
     for(const o of this.definitions) o.rules=o.rules.filter(r=>{ if(r.action.targetId===id){removed++;return false;} return true; });
-    this.disposeNode(this.nodes.get(id)); this.nodes.delete(id); this.selectedId=null; this.render(); this.onChange();
+    this.disposeNode(this.nodes.get(id)); this.nodes.delete(id); this.selectedId=null; this.render(); this.sync(); this.onChange();
     if(removed) this.notify(`Deleted object and ${removed} referencing rule(s).`);
   }
   render() {
-    $('gameObjectSelect').replaceChildren(option('','Select gameplay object'),...this.definitions.map(o=>option(o.id,`${o.name} · ${o.type}`)));
+    $('gameObjectSelect').replaceChildren(option('','Select gameplay object'),...this.definitions.map(o=>option(o.id,`${o.name} · ${o.gate ? 'gate' : o.type}`)));
     $('gameObjectSelect').value=this.selectedId || '';
     const o=this.selected; $('gameProperties').hidden=!o; $('gameCount').textContent=`${this.definitions.length}/100`;
     if(!o) return;
     $('gameName').value=o.name; $('gameEnabled').checked=o.enabled;
     for(const field of ['position','size']) ['x','y','z'].forEach((a,i)=>{$(`game-${field}-${a}`).value=o[field][i];});
     $('gameGoalOptions').hidden=o.type!=='goal'; $('gameRequireAll').checked=!!o.requireAll;
+    this.requireCheckpoints.checked = !!o.requireCheckpoints;
+    this.gate.parentElement.hidden = o.type !== 'trigger';
+    this.gate.checked = !!o.gate;
+    this.checkpointGate.parentElement.hidden = !o.gate;
+    this.checkpointGate.checked = !!o.checkpointGate;
+    this.optional.parentElement.hidden = o.type!=='collectible';
+    this.optional.checked = !!o.optional;
+    this.gate.disabled = !!o.rules.length;
+    this.gate.parentElement.title = o.rules.length ? 'Remove trigger rules to use a solid gate.' : '';
     $('collectibleOptions').hidden = o.type !== 'collectible' || !!o.scanCopy;
     $('copyOptions').hidden = !o.scanCopy;
     if (o.scanCopy) $('copySpeed').value = o.scanCopy.speed;
@@ -255,7 +298,7 @@ export class GameplayEditor {
     }
     $('checkpointHelp').hidden = o.type !== 'checkpoint';
     $('launchpadHelp').hidden = o.type !== 'launchpad';
-    $('gameRuleSection').hidden = o.type !== 'trigger' && o.type !== 'collectible';
+    $('gameRuleSection').hidden = !!o.gate || (o.type !== 'trigger' && o.type !== 'collectible');
     $('gameRules').replaceChildren();
     $('gameAddRule').disabled=o.rules.length>=8;
     o.rules.forEach((rule,i)=>{
@@ -282,8 +325,17 @@ export class GameplayEditor {
     });
   }
   sync(session=null) {
+    const ordered = session?.requiresCheckpoints;
+    const nextFlag = ordered && session.nextCheckpoint?.id;
     for(const o of this.definitions) {
       const root=this.nodes.get(o.id);
+      if (o.gate) {
+        const enabled = session ? session.enabled.get(o.id) : o.enabled;
+        const open = session ? session.gateOpen(o) : initiallyOpen(o,this.definitions);
+        root.visible = !session || enabled;
+        root.userData.setGateState(open, enabled, !session && o.id === this.selectedId);
+        continue;
+      }
       root.visible=!session || (o.type!=='trigger' && session.enabled.get(o.id) && !session.collected.has(o.id));
       if (o.type === 'launchpad') {
         const enabled = session ? session.enabled.get(o.id) : o.enabled;
@@ -319,12 +371,13 @@ export class GameplayEditor {
       if (o.type === 'checkpoint') {
         const [volume, outline, flag, , ring] = root.children;
         volume.visible = outline.visible = !session;
-        const color = session?.checkpointId === o.id ? 0x1fe6ad : colors.checkpoint;
+        const color = session?.checkpointId === o.id ? 0x1fe6ad
+          : ordered && session.visited.has(o.id) ? 0x56c49a : colors.checkpoint;
         flag.material.color.set(color);
-        ring.material.color.set(color);
+        ring.material.color.set(o.id === nextFlag ? 0xffdf68 : color);
       }
       root.children[0].material.opacity=!session && !o.enabled ? .06 : .18;
-      const color=!session && this.selectedId===o.id ? 0xff4400 : session && o.type==='goal' && o.requireAll && session.collected.size<session.total ? 0xee9933 : colors[o.type];
+      const color=!session && this.selectedId===o.id ? 0xff4400 : session && o.type==='goal' && session.isGoalLocked(o) ? 0xee9933 : colors[o.type];
       root.children[1].material.color.set(color);
       if (o.type==='goal') root.children[2].material.color.set(color);
     }

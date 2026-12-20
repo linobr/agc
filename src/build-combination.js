@@ -90,15 +90,34 @@ export function matchBuild(text, sceneName) {
   const request = text.trim().replace(/^(?:bitte,? )?k(?:ö|oe)nntest du /i, 'kannst du ');
   if (request.includes('?') && !/^(?:(?:please|bitte),? )?(?:(?:can|could|would|will) you|kannst du) /i.test(request)) return null;
   const input = normalizeRequest(request);
+  const parse = /\bportal\b/.test(input) ? portalCombination : parseCombination;
   // Interpret a trailing time of day as lighting only for scenery and
   // construction. "Add a guard at night" would need a gameplay condition.
   const time = input.match(/,? (at night|bei nacht|in daylight|bei tageslicht)$/);
   if (time) {
     const setting = /night|nacht/.test(time[1]) ? 'night' : 'daylight';
-    const result = parseCombination(input.slice(0, time.index) + ' and ' + setting, sceneName);
+    const result = parse(input.slice(0, time.index) + ' and ' + setting, sceneName);
     return result?.commands.length === 1 ? result : null;
   }
-  return parseCombination(input, sceneName);
+  return parse(input, sceneName);
+}
+
+// A requested portal is a traversal constraint, not a catalog prop. Consume
+// one unqualified portal in a construction list, retaining all other edits
+// and the complete destination for the existing grammar.
+function portalCombination(input, sceneName) {
+  if (!/\b(?:island|insel|platform|plattform)\b/.test(input) ||
+      !/\b(?:(?:foot[ -]?)?bridge|(?:holz)?br(?:ü|ue?)cke)\b/.test(input) ||
+      /\b(?:no|never|not|without|dont|ohne|kein\w*|nicht|instead|or|oder|decorative|decoration)\b/.test(input)) return null;
+  const link = /\b(with|mit|via|using|through|by) (?:(?:a|one|the|ein|einem) )?(?:blue |blaues )?portal(?:,\s*(?:(?:and|und) )?| (?:and|und|to) )/;
+  const member = /(?:, ?(?:and |und )?| (?:and|und|plus) )(?:(?:a|one|ein|einem) )?(?:blue |blaues )?portal(?=$|[,.;]| (?:and|und|plus) )/;
+  const rest=input.replace(link,(_,word)=>word==='mit'||word==='by'?word+' ':'with ').replace(member,'')
+    .replace(/\b(island|platform) (?:to|beside|next to) (?:my|the|this) (?:room|room scan|scan|map)(?= with )/,'$1');
+  if(rest===input || (input.match(/\bportal\b/g)||[]).length!==1 || /\bportal\b/.test(rest)) return null;
+  const direct=buildIntent(rest,sceneName);
+  const result=direct ? {intent:direct, commands:[],models:{groups:[],missing:[]}} : parseCombination(rest,sceneName);
+  if(!result || !Object.hasOwn(destination,result.intent.kind)) return null;
+  return {...result,intent:{...result.intent,portal:true}};
 }
 
 function parseCombination(input, sceneName) {

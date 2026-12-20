@@ -250,7 +250,7 @@ export function portableEditor() {
           'scripts/vision/setup.mjs', 'scripts/vision/package.json', 'scripts/vision/package-lock.json',
           'scripts/vision/texture.mjs', 'scripts/vision/texture-glb.mjs', 'scripts/vision/texture-pixels.mjs', 'docs/texture.md',
           'scripts/segmentation/assets.mjs', 'scripts/segmentation/setup.mjs',
-          'LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs',
+          'LICENSE', 'scripts/openai-prompt.mjs', 'scripts/loopback.mjs', 'src/prompt-plan.mjs', 'src/key-checks.mjs',
           'src/asset-catalog.mjs', 'src/cozy-catalog.mjs', 'src/kenney-catalog.mjs',
           'src/tevy-catalog.mjs', 'src/tevy-rows.mjs', 'src/online-catalog.mjs', 'src/online-rows.mjs'].map(name => [name, read(name)]),
         ...assets.map(name => ['agc/' + name, readFileSync(join(dir, name))]),

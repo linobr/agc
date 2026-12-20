@@ -81,7 +81,7 @@ function finish(width, height, metresU, metresV, mobile, pixel) {
 const tau = Math.PI * 2;
 const grainLength = 2.4, grainWidth = .8;
 
-function timber(mobile) {
+export function timber(mobile) {
   const random = sequence(205), n = mobile ? 256 : 512;
   const warp = field(4, 8, random), weather = field(8, 16, random);
   const streak = field(8, 64, random), splits = field(8, n / 2, random), pores = field(128, n / 2, random);
@@ -142,7 +142,7 @@ function tint(geometry, color) {
 
 // Visual replacement only. All surfaces and fittings stay inside the
 // existing box colliders. The bridge runs along the island's local Z axis.
-export function coastalBridge({ pieces, mobile = false }) {
+export function coastalBridge({ pieces, mobile = false, finish = 'wood' }) {
   const group = new Group(), wood = [], iron = [], rope = [];
   const random = sequence(57);
   const posts = pieces.filter(p => p.name === 'Post');
@@ -255,7 +255,11 @@ export function coastalBridge({ pieces, mobile = false }) {
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   }
-  if (wood.length) batch('Weathered timber', wood, { vertexColors:true, ...timber(mobile) });
+  if (wood.length) {
+    const surface=finish==='stone'?{color:0x858c98,roughness:.9}:
+      finish==='metal'?{color:0x91acbf,metalness:.62,roughness:.36}:{vertexColors:true,...timber(mobile)};
+    batch(finish==='wood'?'Weathered timber':finish, wood, surface);
+  }
   if (iron.length) batch('Iron fittings', iron, { vertexColors:true, ...ironFinish(mobile) });
   if (rope.length) batch('Hemp lashings', rope, hemp(mobile));
   return group;

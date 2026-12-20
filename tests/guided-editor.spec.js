@@ -64,7 +64,10 @@ test('manual changes cannot be discarded by starter undo, and a new scene asks f
   await expect(page.locator('#emptyState')).toBeVisible();
   await expect(page.locator('#gameCount')).toHaveText('0/100');
   await expect(page.locator('#objectCount')).toHaveText('0');
-  await expect(page.locator('#importEmptyBtn')).toBeFocused();
+  await expect(page.locator('#importEmptyBtn')).toBeVisible();
+  await expect(page.locator('#firstIdea')).toBeFocused();
+  await page.keyboard.type('Forest race');
+  await expect(page.locator('#firstIdea')).toHaveValue('Forest race');
 });
 
 test('a short floor keeps the editor intact and explains why no game was made', async ({ page }) => {
@@ -87,9 +90,21 @@ test('rotated physics uses local body offsets and leaves walk data available aft
   const rotation = page.locator('[data-vector=rotation][data-axis=z]');
   await rotation.fill('10');
   await rotation.press('Tab');
+  await expect(page.locator('#walkStatus')).toContainText('Scene changed');
   await page.click('#promptTab');
-  await page.locator('#repairBtn').click();
+  // Returning to the prompt rebuilds the rotated surfaces automatically.
+  await expect(page.locator('#repairBtn')).toBeHidden();
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
   await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  // Ground changes the tilted scan in place, without navigating back through the tab.
+  await page.click('#groundBtn');
+  await expect(page.locator('#walkStatus')).toContainText('Scene changed');
+  const repair = page.locator('#repairBtn');
+  await expect(repair).toHaveText('Recalculate surfaces');
+  await expect(repair).toBeInViewport();
+  await repair.click();
+  await expect(page.locator('#walkStatus')).toContainText('Spawn found');
+  await expect(repair).toBeHidden();
   await advanced(page, 'objectPanel');
   await page.locator('[data-body=dynamic]').click();
   await page.locator('#testBtn').click();
@@ -156,4 +171,33 @@ test('replacing the island keeps, clears or cancels only as chosen, including fa
   await expect(page.locator('#projectName')).toHaveText('new');
   await expect(page.locator('#starterBtn')).toBeVisible();
   await expect(page.locator('#gameCount')).toHaveText('0/100');
+});
+
+test('a manual change that breaks a generated route exposes the repair action', async ({ page }) => {
+  await page.goto('./');
+  await page.fill('#firstIdea', 'A forest race with two checkpoints and a 45 second timer.');
+  await page.click('#sendIdea');
+  await expect(page.locator('#playCreated')).toBeFocused();
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await advanced(page, 'gamePanel');
+  await page.selectOption('#gameObjectSelect', { index: 1 });
+  const x = page.locator('#game-position-x');
+  const original = await x.inputValue();
+  await x.fill('200');
+  await x.press('Tab');
+  await expect(page.locator('#playState')).toHaveText('Review game');
+  await page.click('#promptTab');
+  const repair = page.locator('#repairBtn');
+  await expect(page.locator('#createdGame')).toBeHidden();
+  await expect(page.locator('#stepHint')).toContainText('Checkpoint 1');
+  await expect(repair).toHaveText('Review gameplay');
+  await expect(repair).toBeInViewport();
+  await repair.click();
+  await expect(page.locator('#gamePanel')).toBeVisible();
+  await expect(x).toHaveValue('200');
+  await x.fill(original);
+  await x.press('Tab');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#promptTab');
+  await expect(repair).toBeHidden();
 });

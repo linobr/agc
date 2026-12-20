@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPortalGame } from './starter-game.js';
 import { portalBuild } from './portal-build.js';
 import { propAction } from './prop-actions.js';
 import { resolveScenery, sceneryName } from './scenery-reference.js';
@@ -9,6 +10,7 @@ import { findBuildStart } from './build-start.js';
 async function routePlan(intent, state, options) {
   let failure;
   function tryPlan(request, current, retry) {
+    if (request.portal) return portalBuild(request, current, retry);
     try { return planWalkBuild(request, current, retry); }
     catch (error) {
       if (error.code !== 'NO_OPEN_EDGE') throw error;
@@ -68,6 +70,16 @@ export async function prepareBuild(intent, state, options) {
     change.additions = additions;
     change.scenery = [...(state.scenery || []), ...additions];
   }
+  if (intent.portal && !state.route?.length && !state.timeLimit &&
+      (state.definitions || []).every(o=>o.type==='launchpad')) {
+    const pads=state.definitions || [];
+    const verified={...plan.checkedWalk,bridgePath:waypoints};
+    const game=createPortalGame(verified,change.scenery || state.scenery,pads,{compactGoal:true});
+    if (!game) throw Error('The gem and return path could not be verified. Try a clearer start or fewer decorations.');
+    change.definitions=[...game.definitions,...pads];
+    change.portalQuest=true;
+    change.summary+=' '+game.hint;
+  } else if (intent.portal) change.summary+=' Existing game rules kept.';
   return change;
 }
 
@@ -75,6 +87,9 @@ export async function prepareBuild(intent, state, options) {
 // editor's pick list, walk data, drafts, export or physics world.
 export function buildPreview(scene, camera, controls, dispose) {
   let preview, previous;
+  function currentView() {
+    return { position: camera.position.clone(), target: controls.target.clone() };
+  }
   function restore(view) {
     controls.enableDamping = false;
     controls.update();
@@ -121,10 +136,16 @@ export function buildPreview(scene, camera, controls, dispose) {
         preview.add(mesh);
       }
       scene.add(preview);
-      previous = { position: camera.position.clone(), target: controls.target.clone() };
+      previous = currentView();
       frame(new THREE.Box3().setFromObject(preview).expandByPoint(spawn).expandByScalar(1));
     },
-    keepView() { previous = null; },
+    // Capture the room before the preview and the new framing after Apply.
+    // History holds these two vectors only, never the orbit controls or scene.
+    captureView() { return previous || currentView(); },
+    keepView(view) {
+      previous = null;
+      if (view) restore(view);
+    },
     get savedView() { return previous; },
   };
 }

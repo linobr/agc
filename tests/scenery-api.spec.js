@@ -1,3 +1,4 @@
+import { isPreviewModule } from './preview-modules.js';
 import { openPromptMenu } from './fixture.js';
 import { test, expect } from '@playwright/test';
 import { EventEmitter } from 'node:events';
@@ -123,8 +124,8 @@ async function setup({ context, request, baseURL }, replies) {
       if (body.disconnect) return route.fulfill({ json: {} });
       return route.fulfill(await replies.shift());
     }
+    if (!isPreviewModule(url.pathname)) return route.abort();
     if (url.pathname.endsWith('/local-preview.css')) return route.fulfill({ contentType: 'text/javascript', body: '' });
-    if (!/^\/agc\/src\/(openai-settings\.js|local-preview\.js|prompt-plan\.mjs|(?:asset|cozy|kenney|online|tevy)-catalog\.mjs|(?:online|tevy)-rows\.mjs)$/.test(url.pathname)) return route.abort();
     const response = await request.get(new URL(url.pathname, baseURL).href, { maxRedirects: 0 });
     return route.fulfill({ response });
   });

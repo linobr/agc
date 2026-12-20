@@ -156,11 +156,11 @@ export function initGameAudio(button, canvas) {
     }
   }
 
-  function motion(dt, { moving, grounded, surface, sprinting }) {
+  function motion(dt, { moving, grounded, surface, sprinting, seaside = true }) {
     paused = false;
     if (context?.state !== 'running') return;
     const ground = Object.hasOwn(surfaces, surface) ? surface : 'room';
-    if (ground === 'room') {
+    if (!seaside || ground === 'room') {
       if (surf) { release(surf); surf = null; }
     } else if (!surf) surf = sample('surf',1,1);
 

@@ -1,10 +1,17 @@
+import { riverScene } from './river-scene.js';
+import { crossingFrom } from './route-layout.js';
+import { buildWorld, bridgeRevision, proveCrossing, rehearse, replaceMissingAsset } from './brief-world.js';
+import { terrainFile } from './brief-terrain.js';
+import { constrainGates } from './gate.js';
 import { bridgeGuide } from './bridge-guide.js';
-import { createCoast } from './coastal-world.js';
+import { createCoast, softwareGraphics } from './coastal-world.js';
+import { coastalFork } from './coastal-fork.js';
+import { detailLevel } from './coastal-climate.js';
 import { attachedTo } from './prop-actions.js';
 import { FrameMeter } from './scan-intelligence.js';
 import { proxyForEntry } from './scan-optimize.js';
 import { ScanEditor, prepareScan, disposeScan } from './scan-editor.js';
-import { DEFAULT_PRESENTATION, validatePresentation } from './scan-cleanup.js';
+import { DEFAULT_PRESENTATION, validatePresentation, coastSettings } from './scan-cleanup.js';
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -19,6 +26,7 @@ import "./prompt-chat.css";
 import "./mobile-editor.css";
 import "./mobile-play.css";
 import "./scan-enhance.css";
+import "./brief.css";
 import { initMobileEditor } from './mobile-editor.js';
 import { initInspector } from "./inspector.js";
 import { analyzeWalk, chaseCamera, WalkPlayer, triangleOverlay } from "./walk.js";
@@ -129,7 +137,7 @@ function applyPresentation(value = presentation) {
   renderLighting(presentation);
   $("lightingMode").value=value.lighting; $("exposure").value=value.exposure; $("backgroundMode").value=value.background;
   $("coastTime").value=presentation.coastTime ?? "fixed";
-  $("coastWeather").value=presentation.coastWeather ?? "clear";
+  $("coastWeather").value=presentation.coastWeather ?? (presentation.coastBoards==="wet" ? "afterRain" : "clear");
   $("coastQuality").value=presentation.coastQuality ?? "auto";
   const off=["neutral","original"].includes(presentation.lighting);
   for(const id of ["coastTime","coastWeather","coastQuality"]) $(id).disabled=off;
@@ -148,6 +156,10 @@ function renderLighting(value) {
   renderer.toneMappingExposure = value.exposure;
   scene.background.set(value.background === "dark" ? "#252b32" : "#eef0ec");
   ground.material.color.set(value.background === "dark" ? "#343c43" : "#e6e8e3");
+  if (value.coastTime === 'sunset') {
+    key.color.set(0xffb76e); fill.color.set(0xffaea0);
+    hemisphere.color.set(0xffdec4); scene.background.set('#ffc4a0');
+  }
   if (value.lighting === 'moonlight') {
     hemisphere.color.set(0x8198fa); hemisphere.groundColor.set(0x54427a); hemisphere.intensity = 0.84;
     key.color.set(0xa4caff); key.intensity = 1.45;
@@ -159,7 +171,7 @@ function renderLighting(value) {
 for (const id of ["lightingMode","exposure","backgroundMode","coastTime","coastWeather","coastQuality"]) $(id).onchange=()=> {
   try {
     applyPresentation({lighting:$("lightingMode").value, exposure:Number($("exposure").value), background:$("backgroundMode").value,
-      coastTime:$("coastTime").value, coastWeather:$("coastWeather").value, coastQuality:$("coastQuality").value});
+      coastTime:$("coastTime").value, coastBoards:presentation.coastBoards, ...coastSettings($("coastWeather").value), coastQuality:$("coastQuality").value});
     prompts?.refresh();
   }
   catch(error) { notify(error.message); applyPresentation(); }
@@ -180,6 +192,7 @@ let drafts, activeExport = null;
 let activeScanAnalysis = null, activeModelDownload = null;
 let walkSettings = { ...DEFAULT_WALK }, spawnMode = false;
 let walkData = null, walkPlayer = null, walkSignature = '', walkView = null, walkAccumulator = 0;
+let savedPickups=[];
 let gameSession = null, gameRespawnVersion = 0, starter = null;
 let trialSeconds = 0, trialLost = false;
 // The editor's selection is the authored default. Players may override it
@@ -220,6 +233,8 @@ const showPanel = initInspector({
   openExample,
   onNavigate(id) {
     requestDraw();
+    if (id==='promptPanel' && !walkData && objects.some(o=>o.kind==='model') &&
+        !gameplayEditor.busy() && !pendingProject) rebuildWalk();
     prompts?.navigate(id === 'promptPanel');
     if (id !== 'walkPanel' && spawnMode) setSpawnMode(false);
     if (id !== 'scanPanel' && scanEditor.preview) {
@@ -239,6 +254,22 @@ const scanner = offlineGame ? null : initScanItems({
 });
 const prompts = offlineGame ? null : initPromptEditor({
   scanner,
+  createGame: createFromBrief,
+  play: () => startWalk(true),
+  save: () => saveProject(),
+  edit: () => showPanel('promptPanel'),
+  revision(changes) {
+    const draft=bridgeRevision(projectData(),changes);
+    if (draft.resizeDeck) checkDeck(draft.resizeDeck,draft.definitions,false,draft.timeLimit);
+    else if(draft.definitions && objects.some(o=>o.generated)) {
+      if (!walkData?.spawn) throw Error('Recalculate the walk surfaces first.');
+      const project=projectData();
+      rehearse({...walkData},{...project,gameplay:draft.definitions,timeLimit:draft.timeLimit??project.timeLimit});
+    }
+    return draft;
+  },
+  captureBuildView: constructionPreview.captureView,
+  captureDeck: edit=>({objects:projectData().objects.filter(o=>edit.objects.some(e=>e.id===o.id))}),
   enhance() {
     showPanel('scanPanel');
     if ($('enhanceScan').disabled) return notify('This model is too large to enhance. Try a smaller scan.');
@@ -268,11 +299,11 @@ const prompts = offlineGame ? null : initPromptEditor({
     renderLighting(proposal?.presentation || presentation);
     gameplayEditor.showPreview(proposal?.definitions ? proposal : null);
     sceneryLayer.preview(proposal?.additions, proposal?.replaceId);
-    constructionPreview.show(proposal?.construction, walkData?.spawn, proposal?.spawnChange?.spawn);
+    constructionPreview.show(proposal?.construction || proposal?.resizeDeck, walkData?.spawn, proposal?.spawnChange?.spawn);
   },
   async planBuild(intent, groups, extra, options) {
     const change = await prepareBuild(intent, { walk: walkData, walkSettings, entries: objects, route: extra?.route || gameRoute,
-      definitions: extra?.definitions || gameplayEditor.definitions, scenery: sceneryLayer.items, groups }, options);
+      definitions: extra?.definitions || gameplayEditor.definitions, timeLimit:Number($('gameMode').value), scenery: sceneryLayer.items, groups }, options);
     options.signal.throwIfAborted();
     const project = projectData();
     if (change.spawnChange) Object.assign(project.walk, change.spawnChange);
@@ -281,6 +312,7 @@ const prompts = offlineGame ? null : initPromptEditor({
     if (change.scenery?.length) project.scenery = change.scenery;
     else if (change.scenery) delete project.scenery;
     if (extra?.presentation) project.presentation = extra.presentation;
+    if (change.definitions) project.gameplay=change.definitions;
     if (extra?.definitions) {
       project.gameplay = extra.definitions;
       project.route = extra.route || undefined;
@@ -291,10 +323,11 @@ const prompts = offlineGame ? null : initPromptEditor({
     return change;
   },
   busy: () => gameplayEditor.busy() || !!pendingProject,
-  read: () => ({ walk: walkData, sceneName: objects.find(entry => entry.kind === 'model')?.name, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
+  read: () => ({ walk: walkData, generated:objects.some(o=>o.generated), sceneName: objects.find(entry => entry.kind === 'model')?.name, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
     spawnChange:{ spawnMode:walkSettings.spawnMode, spawn:walkSettings.spawn?.slice() || null },
     timeLimit: Number($('gameMode').value) }),
   write: state => {
+    if(state.resizeDeck) checkDeck(state.resizeDeck,state.definitions,true,state.timeLimit);
     if (state.construction && state.scenery) requirePreparedAssets(state.scenery);
     if (state.construction) applyConstruction(state.construction, state.spawnChange);
     if (state.scenery) {
@@ -349,6 +382,7 @@ function changeView(toggle = false) {
   if (toggle) look.toggle();
   else {
     look.reset();
+    if(walkView?.firstPerson) look.toggle();
     look.yaw = walkView?.initialYaw ?? 0;
   }
   $('lookView').setAttribute('aria-pressed', String(look.firstPerson));
@@ -382,11 +416,14 @@ const resize = () => {
   const r = viewport.getBoundingClientRect();
   if (!r.width || !r.height) return;
   camera.aspect = r.width / r.height;
+  // Only forks own their framing here. On the coast, changing the pixel
+  // budget also calls resize and must preserve the outdoor field of view.
+  if (walkView?.fork) camera.fov = Math.min(86,Math.max(46,54/camera.aspect));
   camera.updateProjectionMatrix();
   // Limit the backing buffer on high-density tablets and large phones.
   // Text and touch controls stay at native resolution.
   const maxScale = touchInput.matches ? Math.sqrt(800000 / (r.width * r.height)) : 1.6;
-  const budget = walkView?.coast?.pixelBudget ?? Infinity;
+  const budget = walkView?.coast?.pixelBudget ?? walkView?.shorePixels ?? Infinity;
   const scale = Math.min(devicePixelRatio || 1, 1.6, Math.max(1, maxScale), Math.sqrt(budget / (r.width * r.height)));
   renderer.setDrawingBufferSize(r.width, r.height, scale);
   redraw = true;
@@ -818,6 +855,21 @@ function addPrimitive() {
   if (objects.some(entry => entry.kind === 'model')) rebuildWalk();
   notify("Test box added. Select Physics to try it.");
 }
+function resumeItems() {
+  const defs=gameplayEditor.definitions;
+  const extended=defs.some(o=>o.checkpointGate || o.optional);
+  if (offlineGame || Number($('gameMode').value) || !defs.some(o=>o.gate) ||
+      defs.some(o=>o.rules.length || (!extended && o.requireCheckpoints))) return [];
+  const ids=new Set(gameSession ? (gameSession.won?[]:[...gameSession.collected,...gameSession.visited]) : savedPickups);
+  const items=defs.filter(o=>o.enabled && o.type==='collectible' && ids.has(o.id)).map(o=>o.id);
+  if (extended && defs.some(o=>o.requireCheckpoints)) {
+    for(const flag of defs.filter(o=>o.type==='checkpoint' && o.enabled)) {
+      if(!ids.has(flag.id)) break;
+      items.push(flag.id);
+    }
+  }
+  return items;
+}
 function projectData() {
   const savedView = walkView || constructionPreview.savedView;
   const timeLimit = Number($('gameMode').value);
@@ -826,6 +878,7 @@ function projectData() {
     ...(sceneryLayer.items.length && { scenery: structuredClone(sceneryLayer.items) }),
     ...(timeLimit ? { timeLimit } : {}),
     ...(gameRoute ? { route: gameRoute } : {}),
+    ...(resumeItems().length ? {resume:resumeItems()} : {}),
     presentation: { ...presentation },
     gameplay: structuredClone(gameplayEditor.definitions),
     walk: { ...walkSettings },
@@ -838,6 +891,7 @@ function projectData() {
     })),
     editor: {
       selectedId: selected?.id || null, tool, collidersVisible,
+      ...(objects.some(o=>o.firstPerson) && { firstPerson:true }),
       ...(walkData?.bridgePath && { bridgePath: walkData.bridgePath }),
       camera: { position: (savedView?.position || camera.position).toArray(), target: (savedView?.target || orbit.target).toArray(), near: walkView?.near ?? camera.near, far: walkView?.far ?? camera.far },
     },
@@ -875,7 +929,7 @@ function saveProject(duringSwitch = false) {
     download(blob, "scene.agc");
     const backedUp = !duringSwitch && drafts?.exported();
     const model = objects.find(o => o.kind === 'model');
-    const reminder = originalModelName(model?.source?.fileName) ? ' Keep the source file or download its GLB copy.' :
+    const reminder = model?.generated ? ' The terrain will reopen automatically.' : originalModelName(model?.source?.fileName) ? ' Keep the source file or download its GLB copy.' :
       model ? ' Keep the original GLB with it.' : '';
     const previewNote = !$('cancelPrompt').hidden ? ' Only applied changes are saved. The prompt preview is excluded.' : '';
     projectMessage('Check Downloads for scene.agc.' + reminder + previewNote +
@@ -931,12 +985,15 @@ async function exportPlayable() {
     const { blockers } = inspectGameReadiness(gameplayEditor.definitions, {
       hasScan: Boolean(model), hasWalkData: Boolean(walkData), hasSpawn: Boolean(walkData?.spawn),
       walkData, scenery: sceneryLayer.items, route: gameRoute, timeLimit: Number($('gameMode').value),
+      reachedGoal: verifyLanding(), paths:checkPaths(),
     });
     if (blockers.length) throw new Error(blockers[0]);
     const scan = model.exportScanBytes || model.exportScanFile;
     if (!scan) throw new Error("Reopen your original scan to export this game.");
     if (!model.source?.sha256) throw new Error("Reopen your scan over HTTPS or localhost before exporting.");
-    const text = serializeProject();
+    const portable=projectData();
+    delete portable.resume;
+    const text = serializeProject(portable);
     // Camera moves and tool selection do not change the playable game.
     const original = drafts.fingerprint();
     const stillCurrent = () => {
@@ -984,6 +1041,15 @@ async function openProject(file, recovered = null, approval = null) {
     const project = parseProject(await file.text());
     if (token !== loadToken) return;
     const model = project.objects.find((o) => o.kind === "model");
+    if (model && !offlineGame && model.source.sha256) {
+      const generated = terrainFile(model.source.fileName);
+      if (generated && generated.size===model.source.byteLength) {
+        const bytes=await generated.arrayBuffer();
+        if ((await scanMetadata(generated,bytes)).sha256===model.source.sha256 && token===loadToken)
+          return await applyProject(project,{token,recovered,approval,file:generated,modelBytes:bytes,
+            modelRoot:await decodeGLB(bytes),generated:true});
+      }
+    }
     if (model) {
       pendingProject = project;
       pendingDraft = recovered;
@@ -1086,7 +1152,72 @@ async function openProjectScan(file) {
     if (token === loadToken) finishLoading();
   }
 }
+async function createFromBrief(plan, signal, stage, replace=false) {
+  if (pendingProject || walkPlayer || testMode || !replace && objects.some(o=>o.kind==='model'))
+    throw Error('Finish opening your scene first. Your idea is still here.');
+  const token=++loadToken, de=plan.language==='de';
+  const cancel=()=>activeScanAnalysis?.abort();
+  signal.addEventListener('abort',cancel,{once:true});
+  const initial=drafts?.fingerprint();
+  try {
+    const {project,bytes,file}=await buildWorld(plan);
+    stage(de?'Modelle laden…':'Preparing models…');
+    for (const assetId of new Set(project.scenery?.filter(o=>o.kind==='asset').map(o=>o.assetId))) {
+      const group=project.scenery.filter(o=>o.assetId===assetId);
+      try { await prepareAssets(group,{signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])}); }
+      catch {
+        signal.throwIfAborted();
+        group.forEach(replaceMissingAsset);
+        plan.approximated.push(assetId==='lighthouse-small-v1' ?
+          (de?'Lokaler Leuchtturm aus Grundformen.':'Built a simple lighthouse from shapes.') :
+          (de?'Bäume ersetzen fehlende Palmen.':'Trees replace unavailable palms.'));
+      }
+    }
+    const refreshVersion=()=>{project.version=projectVersion(project.gameplay,project.route,project.presentation,project.timeLimit,project.scenery,project.objects);};
+    refreshVersion();
+    serializeProject(project);
+    stage(de?'Weg und Ziele prüfen…':'Testing the route and goals…');
+    const modelRoot=await decodeGLB(bytes);
+    const ok=await applyProject(project,{token,file,modelRoot,modelBytes:bytes,generated:true,signal,
+      verify(prepared) {
+        if(initial!==drafts?.fingerprint()) throw Error('Scene changed. Please try again.');
+        stage(de?'Spiel bis zum Ziel testen…':'Playing through to the finish…');
+        for (let attempt=0;attempt<3;attempt++) {
+          try {
+            const staged=prepared.map(({data,root,scan})=>({...data,root,scan}));
+            rehearse(analyzeWalk(staged,project.walk),project);
+            return;
+          } catch(error) {
+            // Move only problem obstacles. Never weaken the objective or
+            // delete a required interaction to make the check succeed.
+            const hurdles=prepared.filter(e=>e.data.name==='Hurdle');
+            if (attempt===0 && hurdles.length) {
+              for(const {data,root} of hurdles) {
+                data.transform.position[0]=3;
+                data.initial=structuredClone(data.transform);
+                restorePose(root,data.transform);
+              }
+              plan.approximated.push(de?'Hürden auf eine Nebenspur verschoben.':'Moved hurdles to a side lane.');
+            } else if(attempt<2 && project.gameplay.some(o=>o.type==='enemy'&&o.radius>1)) {
+              for(const o of project.gameplay) if(o.type==='enemy') o.radius=.7;
+              plan.approximated.push(de?'Patrouillenradius reduziert.':'Reduced patrol radius.');
+            } else throw error;
+          }
+        }
+      }});
+    if (!ok) return;
+    drafts?.beginEditedScene();
+    $('gamePrompt').value='';
+    $('gamePrompt').oninput();
+    projectMessage(de?'Spiel erstellt. Speichern sichert den Entwurf.':'Game created. Save to keep your game.');
+    return project;
+  } finally {
+    signal.removeEventListener('abort',cancel);
+    finishLoading();
+  }
+}
 async function applyProject(project, {
+  generated=false, verify, signal,
   modelRoot = null, token = loadToken, modelBytes = null, file = null, recovered = null, approval = null,
 } = {}) {
   const prepared = [];
@@ -1104,6 +1235,8 @@ async function applyProject(project, {
       boundsFor(root);
       localBoundsFor(root);
     }
+    signal?.throwIfAborted();
+    verify?.(prepared);
     // Reconstruct scan copies before discarding the old scene. The new scan
     // is available here and has already passed the project checksum check.
     const copies = project.gameplay.filter(o => o.scanCopy);
@@ -1138,7 +1271,7 @@ async function applyProject(project, {
   // Wait until both the project and its scan have validated. A failed import
   // should not cost the current scene, or even ask whether to replace it.
   // The source may have changed while choosing a GLB or reviewing a prior scene.
-  const current = () => token === loadToken && (!drafts || drafts.isCurrent(recovered));
+  const current = () => !signal?.aborted && token === loadToken && (!drafts || drafts.isCurrent(recovered));
   const confirmed = approved && current() && (!drafts || approval === drafts.fingerprint() || await drafts.confirmReplacement());
   if (!confirmed || !current()) {
     for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); }
@@ -1153,7 +1286,7 @@ async function applyProject(project, {
   resetTest();
   starter = null;
   mapFit = null;
-  prompts?.reset(!!modelRoot && !objects.some(o => o.kind === 'model'));
+  prompts?.reset(!generated && !!modelRoot && !objects.some(o => o.kind === 'model'));
   for (const entry of [...objects]) removeEntry(entry);
   sceneryLayer.load(project.scenery || []);
   releaseUnusedAssets(sceneryLayer.items);
@@ -1165,6 +1298,8 @@ async function applyProject(project, {
     entry.id = data.id;
     entry.portal = data.portal;
     entry.source = data.source;
+    entry.firstPerson = project.editor.firstPerson && data.kind === "model";
+    entry.generated = generated && data.kind === "model";
     entry.scan = scan;
     if (!offlineGame && data.kind === "model") {
       if (modelBytes?.byteLength <= MAX_EMBEDDED_SCAN_BYTES) entry.exportScanBytes = modelBytes;
@@ -1180,6 +1315,7 @@ async function applyProject(project, {
     restorePose(root, data.transform);
     refreshCollider(entry);
   }
+  savedPickups=offlineGame?[]:project.resume||[];
   gameplayEditor.load(project.gameplay);
   applyPresentation(project.presentation);
   scanEditor.cropping=false; scanEditor.update();
@@ -1206,6 +1342,7 @@ async function applyProject(project, {
   showPanel('promptPanel', false);
   drafts?.beginScene(recovered);
   projectMessage(recovered ? "Draft restored. Save Project to keep a copy."
+    : generated ? "Generated world opened. Save Project keeps your edits."
     : originalModelName(project.objects.find(o => o.kind === 'model')?.source?.fileName)
       ? "Project opened. Keep your original model or its GLB copy."
       : "Project opened. Keep the original GLB and save your changes before leaving.");
@@ -1663,12 +1800,20 @@ function updateGuide(blockers, notes) {
   title.textContent = !hasScan ? 'No scan' : !walkData?.spawn ? 'Check spawn' :
     issue ? 'Review objects' : !hasRules ? 'Walk ready' : ready ? 'Ready to play' : 'Review game';
   title.dataset.ready = String(!issue && (ready || (!hasRules && !!walkData?.spawn)));
+  const picked=playing?0:resumeItems().length;
+  $('resumeGame').hidden=!picked;
+  if(picked && gameplayEditor.definitions.some(o=>o.checkpointGate || o.optional)) {
+    const flags=gameplayEditor.definitions.filter(o=>o.type==='checkpoint' && resumeItems().includes(o.id)).length;
+    $('resumeGame').textContent='Resume · '+flags+' flags · '+(picked-flags)+' pickups';
+  } else if(picked) $('resumeGame').textContent='Resume · '+picked+' / '+gameplayEditor.definitions.filter(o=>o.type==='collectible').length+' collected';
   $('gameBtn').disabled = playing || !hasScan || !hasRules;
   $('testBtn').disabled = !!walkPlayer || !objects.length;
   $('gameModeRow').hidden = !hasScan || (!hasRules && $('gameMode').value === '0') || playing;
   $('exportPlayableBtn').hidden = !!activeExport || !hasScan || !hasRules;
   $('cancelExport').hidden = !activeExport;
   $('welcomeGuide').hidden = hasScan || playing;
+  // A stale success card hides the repair controls after a manual edit.
+  if (!hasScan || playing || !hasRules || !ready) $('createdGame').hidden = true;
   $('promptPaused').hidden = !playing;
   $('openExampleBtn').hidden = empty;
   $('newSceneBtn').hidden = empty;
@@ -1737,7 +1882,20 @@ function updateGuide(blockers, notes) {
   } else if (hasRules && !ready) {
     hint = blockers[0] || notes[0]?.message || 'Check the placement of gameplay objects before exporting.';
     repair.textContent = 'Review gameplay';
-    repair.onclick = () => showPanel('gamePanel');
+    repair.onclick = () => {
+      const target=checkPaths()?.target;
+      const part=target && objects.find(o=>o.id===target);
+      if(part) {
+        select(part); showPanel('objectPanel'); focus(part);
+      } else {
+        showPanel('gamePanel');
+        if(target && gameplayEditor.nodes.has(target)) {
+          gameplayEditor.select(target);
+          focus({root:gameplayEditor.nodes.get(target)});
+          $('gameObjectSelect').focus();
+        }
+      }
+    };
   } else {
     repair.hidden = true;
     hint = canCreate ? ($('portalGameBtn').hidden ? 'Or try a gem hunt with a return goal.' :
@@ -1886,6 +2044,48 @@ $('undoStarterBtn').onclick = () => {
   $('starterBtn').focus();
 };
 
+// Landing platforms are physical surfaces outside the scan's walk regions.
+// Use a successful replay for this exact goal instead of a scan-only probe.
+const crossings=new WeakMap();
+function currentCrossing() {
+  return crossingFrom(objects.find(o=>o.generated && o.kind==='model')?.source.fileName);
+}
+// Proofs belong to one collision mesh, spawn and rule set. A changed
+// transform replaces walkData, so a previously valid route cannot leak.
+const checkedPaths=new WeakMap();
+function checkPaths() {
+  const layout=currentCrossing();
+  if(!layout || !walkData?.spawn) return;
+  const key=JSON.stringify([walkData.spawn,gameplayEditor.definitions,$('gameMode').value]);
+  const cached=checkedPaths.get(walkData);
+  if(cached?.key===key) return cached.result;
+  let result;
+  try {
+    const outcomes=proveCrossing(walkData,projectData(),layout);
+    result={contacts:new Set(outcomes.flatMap(o=>[o.goal,...o.flags,...o.items]))};
+  } catch(error) {
+    result={failure:error.message,target:error.target};
+  }
+  checkedPaths.set(walkData,{key,result});
+  return result;
+}
+function verifyLanding() {
+  if(!walkData?.bridgePath || !walkData.spawn || !objects.some(o=>o.generated)) return;
+  const key=JSON.stringify([walkData.spawn,gameplayEditor.definitions,$('gameMode').value]);
+  if(crossings.get(walkData)?.key!==key) {
+    let goal;
+    try {
+      const project=projectData();
+      if(project.gameplay.filter(o=>o.type==='goal').length===1 &&
+         !project.gameplay.some(o=>o.rules.some(r=>r.action.type==='finishGame'))) {
+        rehearse({...walkData},project);
+        goal=project.gameplay.find(o=>o.type==='goal').id;
+      }
+    } catch { /* Keep the original placement warning on a changed route. */ }
+    crossings.set(walkData,{key,goal});
+  }
+  return crossings.get(walkData).goal;
+}
 function updateGameReadiness() {
   if (gameRoute && routeKey !== routeFingerprint()) setGameRoute(null);
   drafts?.schedule();
@@ -1894,6 +2094,7 @@ function updateGameReadiness() {
     hasWalkData: Boolean(walkData),
     hasSpawn: Boolean(walkData?.spawn),
     walkData, scenery: sceneryLayer.items, route: gameRoute, timeLimit: Number($('gameMode').value),
+    reachedGoal: verifyLanding(), paths:checkPaths(),
   });
   updateGuide(blockers, notes);
   const summary = $('gameReadinessSummary');
@@ -1947,7 +2148,7 @@ function invalidateWalk() {
 }
 // Validate the complete collision set before adding or removing any parts.
 // Rebuild once per operation, even for bridges with many rails and supports.
-function applyConstruction({ objects: parts, present, waypoints }, spawnChange) {
+function applyConstruction({ objects: parts, present, waypoints, view }, spawnChange) {
   const ids = new Set(parts.map(o => o.id));
   const existing = objects.filter(o => ids.has(o.id));
   if ((present && (existing.length || objects.length + parts.length > 500)) ||
@@ -1976,7 +2177,7 @@ function applyConstruction({ objects: parts, present, waypoints }, spawnChange) 
     throw error;
   }
   const route = gameRoute;
-  constructionPreview.keepView();
+  constructionPreview.keepView(view);
   setSpawnMode(false);
   disposeWalk();
   for (const entry of existing) detachEntry(entry);
@@ -1988,6 +2189,44 @@ function applyConstruction({ objects: parts, present, waypoints }, spawnChange) 
   if (spawnChange) Object.assign(walkSettings, structuredClone(spawnChange));
   installWalk(checked);
   if (waypoints) checked.bridgePath = waypoints;
+  setGameRoute(route);
+  syncInspector();
+  updateStats();
+}
+function checkDeck(edit,definitions,commit=false,timeLimit) {
+  const staged=objects.map(entry=>{
+    const data=edit.objects.find(d=>d.id===entry.id);
+    if (!data) return entry;
+    const root=entry.root.clone();
+    restorePose(root,data.transform);
+    return {...entry,root};
+  });
+  const checked=analyzeWalk(staged,walkSettings);
+  const spawn=walkData?.spawn;
+  if(!spawn || !checked.validateSpawn(spawn).valid) throw Error('This change would block the start.');
+  const project=projectData();
+  if (definitions) project.gameplay=definitions;
+  if(timeLimit!==undefined) project.timeLimit=timeLimit;
+  if(verifiedPortalGame(walkData,gameplayEditor.definitions)) {
+    const replay={...checked,spawn,bridgePath:walkData.bridgePath};
+    if(!verifiedPortalGame(replay,project.gameplay))
+      throw Error('This change blocks the portal round trip. The previous crossing is unchanged.');
+  }
+  if(objects.some(e=>e.generated) && (project.editor.bridgePath || currentCrossing())) {
+    project.objects=project.objects.map(o=>edit.objects.find(item=>item.id===o.id) || o);
+    rehearse(checked,project);
+  }
+  if(!commit) return;
+  const route=gameRoute, path=walkData.bridgePath;
+  for (const data of edit.objects) {
+    const entry=objects.find(o=>o.id===data.id);
+    restorePose(entry.root,data.transform);
+    entry.root.children[0].material.color.set(data.color);
+    refreshCollider(entry);
+  }
+  disposeWalk();
+  installWalk(checked);
+  if(path) checked.bridgePath=path;
   setGameRoute(route);
   syncInspector();
   updateStats();
@@ -2005,6 +2244,15 @@ function rebuildWalk() {
     Object.assign(walkSettings,{slope,minArea,stepHeight});
     if (!objects.some(e => e.kind === 'model')) throw new Error('Import a 3D model first.');
     const valid = installWalk(analyzeWalk(objects, { slope, minArea, stepHeight }));
+    if (valid && objects.some(o=>o.generated) && objects.some(o=>o.name==='Bridge deck') &&
+        walkData.spawn.x===0 && walkData.spawn.z===0) {
+      const landing=objects.find(o=>o.name==='Island meadow');
+      if(landing && landing.root.position.x===walkData.spawn.x && landing.root.position.z<walkData.spawn.z) {
+        const {position,scale}=landing.root;
+        walkData.bridgePath=[walkData.spawn.toArray(),[position.x,position.y+scale.y/2+.04,position.z]];
+        if(!verifyLanding()) delete walkData.bridgePath;
+      }
+    }
     if (unchanged && previousRoute) setGameRoute(previousRoute);
     return valid;
   } catch (error) { disposeWalk(); $("walkStatus").textContent = error.message; scanEditor.updateProxyStatus(); return false; }
@@ -2139,9 +2387,15 @@ follow.onclick = () => {
   }
   canvas.focus({ preventScroll: true });
 };
-function startWalk(withGame = false) {
+$('resumeGame').onclick=()=>startWalk(true,resumeItems());
+function startWalk(withGame = false, collected=[]) {
   scanner?.stopSuggestions();
   if (withGame && reviewBeforePlay()) return;
+  if (withGame && checkPaths()?.failure) {
+    showPanel('promptPanel');
+    $('repairBtn').focus();
+    return;
+  }
   scanEditor.cancelPreview();
   if (!$("loadingOverlay").hidden || pendingProject) {
     if (pendingProject) projectMessage("Choose the requested model or cancel opening before testing.");
@@ -2158,8 +2412,39 @@ function startWalk(withGame = false) {
   }
   setSpawnMode(false);
   walkView = { position: camera.position.clone(), target: orbit.target.clone(), near: camera.near, far: camera.far, follow: chaseCamera(walkData) };
+  walkView.firstPerson=objects.some(o=>o.firstPerson);
   walkView.portal = portalRoute(walkData);
+  const source=objects.find(o=>o.generated || offlineGame && o.kind==='model')?.source?.fileName;
+  walkView.fork=crossingFrom(source);
+  if (walkView.fork) {
+    if(source.startsWith('agc-v3-island-') && !['original','neutral'].includes(presentation.lighting)) {
+      const quality=detailLevel(presentation.coastQuality,touchInput.matches,softwareGraphics(renderer.getContext()));
+      walkView.shorePixels=quality.pixels;
+      walkView.river=coastalFork({layout:walkView.fork,objects,scene,presentation,quality,
+        camera,scenery:sceneryLayer,tasks:gameplayEditor.definitions});
+    } else walkView.river=riverScene(walkView.fork,source);
+    scene.add(walkView.river);
+    resize();
+  }
+  walkView.seaside=/^agc-v[123]-island-/.test(source);
+  walkView.surface=/^agc-v[123]-(desert|island)-/.test(source)?'sand':/^agc-v[123]-mountain-/.test(source)?'stone':'room';
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
+  if (withGame) for (const id of collected) {
+    const flag=gameSession.checkpoints.find(o=>o.id===id);
+    if (flag) {
+      const point=new THREE.Vector3(flag.position[0],flag.position[1]-flag.size[1]/2+.04,flag.position[2]);
+      if (gameSession.nextCheckpoint!==flag || !walkData.validateSpawn(point).valid) {
+        notify('Checkpoint moved. Resuming at the last safe start.');
+        break;
+      }
+      gameSession.visited.add(id);
+      gameSession.checkpoint=point;
+      gameSession.checkpointId=id;
+    } else {
+      gameSession.collected.add(id);
+      gameSession.enabled.set(id,false);
+    }
+  }
   if (withGame && walkView.portal && verifiedPortalGame(walkData, gameplayEditor.definitions)) {
     const { home, end } = walkView.portal;
     walkView.initialYaw = Math.atan2(end.x - home.x, home.z - end.z);
@@ -2168,6 +2453,7 @@ function startWalk(withGame = false) {
   trialLost = false;
   walkPlayer = new WalkPlayer(walkData, gameplayEditor.definitions,
     pad => gameSession ? gameSession.enabled.get(pad.id) : pad.enabled);
+  if (gameSession?.checkpoint) walkPlayer.respawn(gameSession.checkpoint);
   changeView();
   canvas.style.cursor = 'grab';
   walkAccumulator = 0; clearWalkInput();
@@ -2202,6 +2488,7 @@ function startWalk(withGame = false) {
 function stopWalk() {
   if (!walkPlayer) return;
   const returnFocus = viewport.contains(document.activeElement) && (gameSession ? $('gameBtn') : $('walkBtn'));
+  if(gameSession) savedPickups=resumeItems();
   gameAudio.stop();
   walkPlayer = null; clearWalkInput(); gameSession = null;
   gameplayEditor.lock(false); gameplayEditor.sync();
@@ -2209,9 +2496,18 @@ function stopWalk() {
   $('routeCue').hidden = true;
   const visual = walkHelpers.getObjectByName('player'); walkHelpers.remove(visual); cleanNode(visual);
   walkView.coast?.dispose(cleanNode);
+  if(walkView.river) {
+    walkView.river.userData.restore?.();
+    scene.remove(walkView.river);
+    cleanNode(walkView.river);
+    camera.fov=42;
+  }
   camera.position.copy(walkView.position); orbit.target.copy(walkView.target);
   camera.near = walkView.near; camera.far = walkView.far; camera.updateProjectionMatrix();
-  walkView = null; orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
+  const restorePixels=walkView.shorePixels!==undefined;
+  walkView = null;
+  if (restorePixels) resize();
+  orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
   stopFollowing();
   $('playControls').hidden = true;
   positionWalkActions();
@@ -2253,6 +2549,7 @@ function pauseGame() {
 $('gamePause').onclick = pauseGame;
 $('gameResume').onclick = () => pauseDialog.close();
 pauseDialog.addEventListener('close', () => { if (gameSession) canvas.focus({ preventScroll: true }); });
+const gateFoot=new THREE.Vector3();
 function updateWalk(dt) {
   if (!walkPlayer || gameSession?.won || trialLost || document.hidden || document.querySelector('dialog[open]')) return;
   if (gameSession && trialSeconds && gameSession.time() >= trialSeconds) {
@@ -2280,7 +2577,10 @@ function updateWalk(dt) {
     const jump = walkKeys.delete('jump');
     if (jump && walkPlayer.grounded && gameSession) gameAudio.jump();
     const launches = walkPlayer.launchVersion, portals = walkPlayer.portalVersion;
+    if (gameSession?.gates.length) gateFoot.copy(walkPlayer.position);
     walkPlayer.step(1/120,x,z,jump,sprinting); walkAccumulator -= 1/120;
+    if (gameSession?.gates.length && portals===walkPlayer.portalVersion && gameRespawnVersion===walkPlayer.respawnVersion)
+      constrainGates(gameSession,walkPlayer,gateFoot);
     if (portals !== walkPlayer.portalVersion) {
       if (gameSession) gameAudio.portal();
       walkView.follow = chaseCamera(walkData);
@@ -2294,7 +2594,18 @@ function updateWalk(dt) {
           walkPlayer.respawn(gameSession.checkpoint);
           clearWalkInput();
           walkAccumulator = 0;
-        } else gameSession.restart();
+        } else {
+          // On a fork the side pickup is before the first flag. Falling into
+          // the river is a route change, not an explicit restart. Keep only
+          // passive bonus items. Rules, mandatory items and timers reset as before.
+          const keep = walkView.fork ? gameSession.definitions.filter(o =>
+            o.type === 'collectible' && o.optional && !o.rules.length && gameSession.collected.has(o.id)) : [];
+          gameSession.restart();
+          for (const { id } of keep) {
+            gameSession.collected.add(id);
+            gameSession.enabled.set(id, false);
+          }
+        }
         gameRespawnVersion = walkPlayer.respawnVersion;
         if (gameSession.checkpoint) break;
       }
@@ -2315,11 +2626,13 @@ function updateWalk(dt) {
   const onCoast = walkView.coast?.update(walkPlayer,dt);
   if (gameSession && !gameSession.won) gameAudio.motion(dt,{
     moving: Math.hypot(p.x-startX,p.z-startZ)>.001 && !!(x||z),
-    grounded:walkPlayer.grounded, surface:walkView.coast?.surface ?? 'room', sprinting,
+    seaside:!!walkView.coast || walkView.seaside,
+    grounded:walkPlayer.grounded, surface:walkView.coast?.surface ?? walkView.surface, sprinting,
   });
-  const view = onCoast && !look.firstPerson
+  const view = (onCoast || walkView.fork) && !look.firstPerson
     ? {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.385)} : look;
   const avatarInView = walkView.follow(camera, p, dt, view);
+  walkView.river?.userData.update?.(dt,walkPlayer,gameSession);
   visual.visible = avatarInView && $('walkMarkers').checked;
   // Keep indoor objectives from floating over the ocean when looking back.
   if (gameSession || (walkView.portal && onCoast !== walkView.onCoast)) {
@@ -2364,7 +2677,10 @@ function updateRouteCue(guide, avatarInView) {
 function updateGameHud(avatarInView = true) {
   if (!gameSession) return;
   gameAudio.sync(gameSession);
+  setHudHidden($('gameHudCount'),!gameSession.total && gameSession.requiresCheckpoints);
+  const bonusOnly=gameSession.total>0 && !gameSession.requiredItems.length;
   const score = `${gameSession.collected.size} / ${gameSession.total}`;
+  setHudText('gameScoreLabel',bonusOnly?'Bonus: ':'Collectibles: ');
   const elapsed = `${gameSession.elapsed.toFixed(1)} s`;
   setHudText('gameScore', score);
   const remaining = Math.max(0, trialSeconds - gameSession.elapsed);
@@ -2373,12 +2689,30 @@ function updateGameHud(avatarInView = true) {
   setHudText('gameHudObjectives', `Objectives complete: ${[...gameSession.objectives].join(' · ')}`);
   setHudHidden($('gameHudObjectives'), !gameSession.objectives.size);
   const checkpoint = gameSession.checkpointId && gameSession.definitions.find(o => o.id === gameSession.checkpointId);
-  setHudHidden($('gameCheckpoint'), !checkpoint);
-  if (checkpoint) setHudText('gameCheckpoint', '⚑ Saved · ' + checkpoint.name);
+  setHudHidden($('gameCheckpoint'), !checkpoint && !gameSession.requiresCheckpoints);
+  if(gameSession.requiresCheckpoints) {
+    const {count,total}=gameSession.checkpointProgress;
+    setHudText('gameCheckpoint','⚑ '+count+' / '+total+' · '+(gameSession.nextCheckpoint?.name || 'Finish'));
+  }
+  else if (checkpoint) setHudText('gameCheckpoint', '⚑ Saved · ' + checkpoint.name);
   const guide = trialLost ? null : gameGuidance(gameRoute, gameSession, walkPlayer.position, look.yaw, walkView.portal, walkPlayer.lastPortal);
   const hint = guide?.text || '';
   const direction = touchInput.matches ? hint.replace(/^Press [WASD] ([↑↓←→]) /, 'Hold $1 ') : hint;
-  setHudText('gameMessage', direction || gameSession.message);
+  const gateHelp=gameSession.gates.length && !gameSession.won ? gameSession.gates.every(g=>gameSession.gateOpen(g)) ?
+    'Gate open · '+(gameSession.definitions.find(o=>o.type==='goal')?.name || 'Finish') :
+    gameSession.nextCheckpoint && gameSession.gates.some(o=>o.checkpointGate) ?
+      'Exit locked · Reach '+gameSession.nextCheckpoint.name : (walkView.fork?'Collect every required item to open the gate.':'Collect every item to open the gate.') : '';
+  let forkHelp='';
+  if(walkView.fork && !gameSession.won) {
+    const {side,entry,exit,merge,branches}=walkView.fork;
+    const {x,z}=walkPlayer.position;
+    if(z>entry+.35 && touchInput.matches && walkView.shorePixels && z>walkView.fork.split) forkHelp=gateHelp;
+    else if(z>entry+.35) forkHelp=side==='left'?'← Bridge   ·   Stones →  Jump twice':'← Stones  Jump twice   ·   Bridge →';
+    else if(z>exit-.6) forkHelp=Math.abs(x-branches[1].x)<1.5 ?
+      'Jump from each turquoise stone · Space / Jump' : 'Cross the bridge';
+    else if(z>merge-1 && Math.abs(x)>.9) forkHelp=x>0?'← Rejoin the trail':'Rejoin the trail →';
+  }
+  setHudText('gameMessage', walkView.fork ? gameSession.message || forkHelp || gateHelp : direction || gameSession.message || gateHelp);
   const rule = direction ? gameSession.ruleMessage : '';
   setHudText('gameRuleMessage', rule);
   setHudHidden($('gameRuleMessage'), !rule);
@@ -2387,7 +2721,7 @@ function updateGameHud(avatarInView = true) {
   setHudHidden($('gameWin'), !gameSession.won && !trialLost);
   if (trialLost || gameSession.won) {
     setHudText('gameResult', trialLost ? 'Time’s up!' : 'Game complete!');
-    setHudText('gameWinStats', (trialLost ? trialSeconds + ' s' : elapsed) + ' · Collectibles: ' + score);
+    setHudText('gameWinStats', (trialLost ? trialSeconds + ' s' : elapsed) + (bonusOnly?' · Bonus: ':' · Collectibles: ') + score);
     if (wasHidden) $('gameWinRestart').focus({ preventScroll: true });
   }
 }
@@ -2611,7 +2945,7 @@ $("newSceneBtn").onclick = async () => {
       !window.confirm("Discard unsaved changes and start a new scene? Cancel to save the current project first."))) return;
   await resetScene();
   projectMessage("New scene. Files stay on this device. Save your project before leaving.");
-  $("importEmptyBtn").focus();
+  $("firstIdea").focus();
 };
 function resetScene() {
   cancelExport();

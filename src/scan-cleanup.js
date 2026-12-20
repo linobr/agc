@@ -22,6 +22,13 @@ export function validateCleanup(c) {
   return { algorithm:c.algorithm, ...(c.enhance && { enhance: { ...c.enhance } }), preset:c.preset ?? null, autoTune:c.autoTune ?? false, mode:c.mode, auto:c.auto, offset:[...c.offset], crop:c.crop && box(c.crop), crops:c.crops.map(box),
     optimization:{target:c.optimization.target,error:c.optimization.error}, proxy:{enabled:c.proxy.enabled,target:c.proxy.target,error:c.proxy.error} };
 }
+// Keep the weather enum readable by older players. They ignore the
+// optional surface finish but still load the same terrain and game rules.
+export function coastSettings(weather) {
+  if (weather==='afterRain') return {coastWeather:'clear',coastBoards:'wet'};
+  return weather==='clear' ? {coastWeather:weather,coastBoards:'dry'} : {coastWeather:weather};
+}
+
 export function validatePresentation(p) {
   if (!p || !['studio','neutral','original','moonlight'].includes(p.lighting) || !['light','dark'].includes(p.background) ||
       typeof p.exposure !== 'number' || !Number.isFinite(p.exposure) || p.exposure < 0.2 || p.exposure > 3)
@@ -31,6 +38,7 @@ export function validatePresentation(p) {
   for (const [key, choices] of Object.entries({
     coastTime:['fixed','sunset','cycle'],
     coastWeather:['clear','mist','rain'],
+    coastBoards:['dry','wet'],
     coastQuality:['auto','low','medium','high','ultra'],
   })) {
     if (p[key]===undefined || p[key]===choices[0]) continue;

@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="Status des GitHub-Pages-Workflows" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Entwicklungsstand MVP" />
-  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v13-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v13" />
+  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v15-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v15" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Lokale Entwicklung mit Node.js ab Version 22" />
 </p>
 
@@ -138,6 +138,18 @@ Die Daten stehen im [Messprotokoll](AGC_PROGRESS.md) und in der [JSON-Datei mit 
 
 ## Dein erstes Minispiel
 
+### Mit einer Idee starten
+
+Schreibe in der leeren Szene «Ein Waldlauf mit vier Kontrollpunkten und einem Zeitlimit von 45 Sekunden.» Wähle **Spiel erstellen** und **Jetzt spielen**. Mit **W** läufst du, mit **Space** springst du, mit **V** wechselst du die Kamera und mit **Esc** kehrst du zurück.
+
+Versuche «Weggabelung im Wald mit einer sicheren Brücke, Trittsteinen als Abkürzung und einem Bonuskristall. Der Kontrollpunkt öffnet den Ausgang.» Folge der goldenen Spur zur Brücke oder springe von den ersten beiden türkisen Steinen ab. Geh auf der anderen Seite zur Flagge in der Mitte. AGC prüft beide Wege bis zum Sieg. Blockiert eine Änderung einen Weg, führt **Review gameplay** zum betroffenen Objekt. Nach einem Sturz vor der ersten Flagge bleibt der Bonuskristall erhalten. Er zählt nur einmal. Für das Tor brauchst du die Flagge. **Restart** setzt den Zähler zurück.
+
+Die eingebauten Regeln verarbeiten bis zu 8’000 Zeichen auf Deutsch oder Englisch und prüfen den Weg bis zum Ziel mit der Spielfigur. Das Ergebnis nennt Abweichungen. Unter **Weiter bearbeiten** kannst du «Night» ausprobieren. Prüfe die Vorschau und übernimm die Änderung. **Speichern** sichert die generierte Welt ohne separate Modelldatei. **Export playable ZIP** liefert ein eigenständig spielbares Spiel.
+
+Die Standardversion funktioniert ohne Installation. Die [optionale Web-KI](docs/web-planner.md) ist eine getrennte Konfiguration. AGC Local bleibt verfügbar.
+
+Am Eingabefeld siehst du den Modus und die Textgrenze. Für eine neue Spielidee erlauben die eingebauten Regeln und die Web-KI 8’000 Zeichen. Der Chat über AGC Local erlaubt 400. Bei Überlänge bleibt der Entwurf im Feld und AGC sendet nichts.
+
 ### Automatisch starten
 
 1. Importiere einen Scan mit begehbarem Boden. AGC prüft die Oberflächen und sucht einen Startpunkt.
@@ -151,7 +163,7 @@ Du brauchst einen gültigen Startpunkt. Die Gameplay-Liste darf leer sein oder n
 
 Auf dem Handy kannst du direkt auf der Startseite tippen. Der Pfeil öffnet Pine Island für die Vorschau. Du kannst auch dein eigenes Modell importieren. Der Chat steht im Hochformat unter der Szene und auf breiten Querformaten daneben. **AI Prompt** bringt dich zurück zum Eingabefeld. Im Menü oben rechts findest du **Save Project**, **Drafts** und **Advanced tools**.
 
-Schreibe im Chat **AI Prompt** einen Wunsch mit bis zu 400 Zeichen. Du kannst schon vor dem ersten Import beginnen. Dein Text bleibt beim Öffnen der ersten Szene erhalten. Fehlt ein Startpunkt, zeigt AGC im Chat, was zu tun ist.
+Kurze Editorbefehle im Chat **AI Prompt** dürfen bis zu 400 Zeichen lang sein. Du kannst schon vor dem ersten Import beginnen. Dein Text bleibt beim Öffnen der ersten Szene erhalten. Fehlt ein Startpunkt, zeigt AGC im Chat, was zu tun ist.
 
 - Über **+** findest du **Edit game**, **AI chat**, **Objects**, **Mission** und die **3D library**. Eine Vorlage füllt das Eingabefeld. Du kannst den Text vor der Vorschau ändern.
 - **Enter** startet eine verfügbare lokale Vorschau. **Umschalt+Enter** fügt eine neue Zeile ein. Bei einer kostenpflichtigen Vorschau fordert AGC einen Klick auf **Preview with OpenAI** an.
@@ -175,6 +187,8 @@ Probiere «Füge eine Insel mit einer Brücke und einen Baum hinzu» oder «Make
 Du kannst den Wunsch auf mehrere Sätze verteilen, etwa «Build a large island with a bridge. On it, add a small lighthouse and a palm tree. Set the scene to night.» Falls du die Inselgrösse offenlässt und die Modelle den Weg versperren würden, prüft AGC eine grössere Insel mit 12 × 12 m.
 
 Wenn AGC in einem geschlossenen Raum Platz für einen alternativen Zugang findet, bietet die Vorschau **Use portal and bridge** an. Betritt die blaue Bodenplatte, um zur Aussenplattform mit Brücke zu gelangen. Verlasse die Platte, bevor du sie für den Rückweg erneut betrittst. AGC prüft beide Richtungen und lässt die Wände des Scans intakt.
+
+Für einen Zugang per Portal versuche «Baue eine zweite Insel mit einem Portal, einer Holzbrücke, einem Leuchtturm und einer Palme.» In einem Raum ohne Mission oder Zeitlimit enthält die Vorschau auch einen goldenen Edelstein und ein Rückkehrziel. Wähle **Use portal and bridge** und dann **Game Test**. Hole den Edelstein auf der Insel und kehre durch das Portal zum Ziel im Raum zurück. Eine bestehende Mission bleibt erhalten.
 
 **Küstenansicht.** Bei Inseln mit intakter Brücke und Wegführung erscheinen Sandweg, Felsbuchten, Wildblumen, Brandung und Holzplanken in **Walk Test**, **Game Test** und neu exportierten Spielen. Die fernen Inseln sind Kulisse. Der Weg und die Kollisionsflächen bleiben erhalten.
 
@@ -430,7 +444,7 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 Die Projektdatei speichert Modellkennungen samt Version. Muss AGC beim Öffnen Online-Modelle nachladen, bestätige den Download von GitHub oder tevy.dev. **Export playable ZIP** bettet jedes verwendete Modell einmal ein, einschliesslich der Online-Modelle. So läuft das Spiel auch offline.
 
-- AGC öffnet [Projektversionen 1–13](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Drehende Scan-Kopien erfordern **v13**, Portalpaare **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
+- AGC öffnet [Projektversionen 1–15](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Bonusobjekte und Tore mit Kontrollpunktbedingung verwenden **v15**. Andere Tore und verpflichtende Kontrollpunkte verwenden **v14**. Einfache Tormissionen ohne Zeitlimit können gesammelte Objekte zum Fortsetzen speichern. Exporte starten frisch. Drehende Scan-Kopien erfordern **v13**, Portalpaare **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
 - **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Bei Scan-Kopien speichern Entwürfe und Projekte auch den Auswahlrahmen und gegebenenfalls eine binäre Kontur von 96 × 96 Pixeln. Die ursprüngliche Geometrie, Texturen, Prompts und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und dem Originalmodell oder seiner GLB-Kopie kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
 - Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
 - Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.
@@ -469,7 +483,9 @@ npm run preview
 
 Die [lokale Vorschau](http://127.0.0.1:4173/agc/) verwendet standardmässig Port 4173. Die Bibliotheksprüfungen vergleichen alle Modellprüfsummen und Katalogeinträge. Für die ursprüngliche Auswahl prüfen sie zusätzlich die Vorschaubilder. Die Prüfung des portablen ZIP verwendet simulierte OpenAI-Antworten und benötigt keinen API-Schlüssel.
 
-Der [Pages-Workflow](.github/workflows/pages.yml) verteilt die Tests auf acht Gruppen. Er prüft auch das portable ZIP, die Beispielszene und den Spieleexport. Nach erfolgreichen Prüfungen veröffentlicht er den Build von `main` auf GitHub Pages.
+Der [Pages-Workflow](.github/workflows/pages.yml) verteilt die Tests auf acht Gruppen. Er prüft auch das portable ZIP, die Beispielszene und den Spieleexport. Bei Pull Requests und beim Push auf `main`, auch nach einem Merge, führt er nur die Prüfungen aus.
+
+Zum Veröffentlichen unter **Actions → Verify AGC and optionally publish Pages → Run workflow** den Branch `main` auswählen und **Publish the tested site to GitHub Pages (main only)** aktivieren. Das Kästchen ist standardmässig leer. Nur dieser manuelle Lauf kann `dist/` veröffentlichen, sobald der Build und alle acht Browser-Testgruppen bestanden sind.
 
 <details>
 <summary>Quellcode und weitere Prüfungen</summary>
@@ -520,7 +536,8 @@ AGC ist ein **MVP für spielbare 3D-Scans**. Die folgenden Grenzen gelten für d
 | Ein Scan pro Projekt | GLB bis 250 MiB. Eingebettetes glTF, OBJ, STL, PLY oder OFF bis 32 MiB. Für OBJ, STL, PLY und OFF gelten maximal 600’000 Dreiecke. |
 | Cleanup bis 600’000 Dreiecke | Für unterstützte statische Meshes. Dichtere Scans können die Bearbeitung einschränken. |
 | Walk-Eingabe bis 100’000 Dreiecke | Weitere Dichte-, Regions- und Spawn-Grenzen gelten zusätzlich |
-| Chat | 400 Zeichen pro Nachricht, bis zu 2’400 mit sichtbarem Kontext, bis zu vier unterstützte Aktionen plus Dekorationen pro KI-Vorschlag |
+| Spiel erstellen | Bis zu 8’000 Zeichen für lokale Regeln und die optionale Web-KI |
+| Kurzer Chat | 400 Zeichen pro Nachricht, bis zu 2’400 mit sichtbarem Kontext, bis zu vier unterstützte Aktionen plus Dekorationen pro KI-Vorschlag |
 | Dekorationen | 833 mitgelieferte Modelle, 3’069 optionale Online-Modelle und 16 Vorlagen. Bis zu 8 Objekte pro Anfrage und 48 pro Szene. |
 | Eigene 3D-Entwürfe | 1–16 einfache Formen je Entwurf, maximal 32 Formen pro Vorschlag vor der Vervielfältigung |
 | Spielobjekte | Bis zu 100 pro Spiel, davon maximal 8 Gegner. Eine zugewiesene Spielaktion zählt als eigenes Spielobjekt. |

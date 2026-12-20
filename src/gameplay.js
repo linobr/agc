@@ -18,7 +18,8 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
   const ids = new Set(sceneIds), gameplayIds = new Set();
   for (const o of definitions) {
     const fields = o?.type === 'enemy' ? ['behavior','speed','radius','axis']
-      : o?.type === 'launchpad' ? ['surface'] : o?.type === 'goal' ? ['requireAll'] : o?.type === 'collectible' ? ['shape'] : [];
+      : o?.type === 'launchpad' ? ['surface'] : o?.type === 'goal' ? ['requireAll', 'requireCheckpoints']
+      : o?.type === 'trigger' ? ['gate','checkpointGate'] : o?.type === 'collectible' ? ['shape','optional'] : [];
     if (o?.type === 'collectible' || o?.type === 'launchpad') fields.push('scanCopy');
     keys(o, ['id','name','type','position','size','enabled','rules', ...fields]);
     if (Object.hasOwn(o, 'scanCopy')) {
@@ -43,7 +44,17 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
     check(Array.isArray(o.rules) && o.rules.length <= GAME_LIMITS.rules, 'at most eight rules per object');
     if (o.type === 'collectible' && Object.hasOwn(o, 'shape'))
       check(typeof o.shape === 'string' && Object.hasOwn(COLLECTIBLE_SHAPES, o.shape), 'collectible shape');
-    if (o.type === 'goal') { check(typeof o.requireAll === 'boolean', 'goal requireAll flag'); check(o.rules.length === 0, 'goals use the built-in win condition'); }
+    if (Object.hasOwn(o,'optional')) check(typeof o.optional === 'boolean', 'optional pickup');
+    if (Object.hasOwn(o,'checkpointGate')) check(o.gate && typeof o.checkpointGate === 'boolean', 'checkpoint gate');
+    if (o.type === 'goal') {
+      check(typeof o.requireAll === 'boolean', 'goal requireAll flag');
+      check(!Object.hasOwn(o, 'requireCheckpoints') || typeof o.requireCheckpoints === 'boolean', 'goal requireCheckpoints flag');
+      check(o.rules.length === 0, 'goals use the built-in win condition');
+    }
+    if (o.type === 'trigger' && Object.hasOwn(o, 'gate')) {
+      check(typeof o.gate === 'boolean', 'gate flag');
+      check(!o.gate || !o.rules.length, 'gates open automatically once all items are collected');
+    }
     if (o.type === 'launchpad') {
       check(!o.rules.length, 'jump pads use built-in launch behavior');
       check(!Object.hasOwn(o, 'surface') || typeof o.surface === 'boolean', 'jump pad surface');
@@ -81,7 +92,13 @@ function touching(o, p) {
 export class GameSession {
   constructor(definitions, clock = () => performance.now()) {
     validateGameplay(definitions);
-    this.definitions = structuredClone(definitions); this.clock = clock; this.restart();
+    this.definitions = structuredClone(definitions);
+    this.gates = this.definitions.filter(o => o.gate);
+    this.checkpoints = this.definitions.filter(o => o.type === 'checkpoint');
+    this.checkpointGoals = this.definitions.filter(o => o.requireCheckpoints);
+    this.requiredItems = this.definitions.filter(o => o.type==='collectible' && !o.optional);
+    this.clock = clock;
+    this.restart();
   }
   restart() {
     this.enabled = new Map(this.definitions.map(o => [o.id,o.enabled]));
@@ -90,6 +107,7 @@ export class GameSession {
     this.enemies = new Map(this.definitions.filter(o => o.type === 'enemy').map(o => [o.id, enemyState(o)]));
     this.grace = 0; this.respawnPoint = null;
     this.checkpoint = null; this.checkpointId = null; this.fell = false;
+    this.visited = new Set(); this.checkpointLocked = false; this.gateBlocked = false;
     this.unsafeFoot = null;
     this.spawnGoals = new Set(); this.mustReenter = false;
     this.ruleMessage = ''; this.goalLocked = false;
@@ -97,6 +115,26 @@ export class GameSession {
     this.pausedAt = null;
   }
   get paused() { return this.pausedAt !== null; }
+  get hasRequiredItems() { return this.requiredItems.every(o => this.collected.has(o.id)); }
+  gateOpen(gate) {
+    return this.hasRequiredItems && (!gate.checkpointGate ||
+      (this.checkpointProgress.total>0 && !this.nextCheckpoint));
+  }
+  get requiresCheckpoints() { return this.checkpointGoals.some(o => this.enabled.get(o.id)); }
+  get nextCheckpoint() {
+    return this.checkpoints.find(o => this.enabled.get(o.id) && !this.visited.has(o.id));
+  }
+  get checkpointProgress() {
+    let count = 0, total = 0;
+    for (const o of this.checkpoints) if (this.enabled.get(o.id)) {
+      total++;
+      if (this.visited.has(o.id)) count++;
+    }
+    return { count, total };
+  }
+  isGoalLocked(o) {
+    return (o.requireAll && !this.hasRequiredItems) || !!(o.requireCheckpoints && this.nextCheckpoint);
+  }
   time() { return Math.max(0, ((this.pausedAt ?? this.clock()) - this.started) / 1000); }
   setPaused(value) {
     if (this.won || this.paused === value) return;
@@ -106,13 +144,24 @@ export class GameSession {
       this.pausedAt = null;
     }
   }
+  get requiredScore() {
+    return this.requiredItems.filter(o=>this.collected.has(o.id)).length+'/'+this.requiredItems.length;
+  }
   get showingGoalHint() { return this.goalLocked && !this.grace && !this.won && !this.mustReenter; }
   get message() {
     if (this.grace && !this.won && this.checkpoint)
       return (this.fell ? 'You fell!' : 'Caught!') + ' Back at the checkpoint. Progress kept.';
     if (this.grace && !this.won) return 'Caught! Back at the start. Progress kept.';
     if (this.mustReenter && !this.won) return 'Leave the goal and step back in to finish.';
-    if (this.showingGoalHint) return `Collect all items first (${this.collected.size}/${this.total}).`;
+    if (this.checkpointLocked && !this.won && this.nextCheckpoint) {
+      const { count, total } = this.checkpointProgress;
+      return `Reach ${this.nextCheckpoint.name} next (${count}/${total} checkpoints).`;
+    }
+    if (this.gateBlocked && !this.won && this.nextCheckpoint && this.gates.some(o=>o.checkpointGate))
+      return 'Reach '+this.nextCheckpoint.name+' to open the gate.';
+    if (this.gateBlocked && !this.won && !this.hasRequiredItems)
+      return `Collect all ${this.total>this.requiredItems.length?'required ':''}items to open the gate (${this.requiredScore}).`;
+    if (this.showingGoalHint) return `Collect all ${this.total>this.requiredItems.length?'required ':''}items first (${this.requiredScore}).`;
     return this.ruleMessage;
   }
   finish(sourceId) { this.won = true; this.finishedBy = sourceId; this.elapsed = this.time(); }
@@ -141,7 +190,7 @@ export class GameSession {
   }
   tick(position, dt = 1 / 120, walkData = null, grounded = true) {
     if (this.won || this.paused) return;
-    this.goalLocked = false; this.mustReenter = false;
+    this.goalLocked = false; this.checkpointLocked = false; this.mustReenter = false;
     this.elapsed = this.time();
     dt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 10)) : 0;
     this.grace = Math.max(0, this.grace - dt);
@@ -162,14 +211,21 @@ export class GameSession {
       }
     }
     const events = [], active = new Map(this.enabled);
+    // A rule may enable the finish later. Keep the authored order from the start.
+    const ordered = this.checkpointGoals.length > 0;
+    const next = ordered && this.nextCheckpoint;
     // All contacts are sampled before actions. Enabling an occupied zone does not synthesize enter.
     for (const o of this.definitions) {
-      if (o.type === 'enemy' || o.type === 'launchpad') continue;
+      if (o.type === 'enemy' || o.type === 'launchpad' || o.gate) continue;
       const inside = touching(o,position), wasInside = this.inside.get(o.id) || false;
       if (o.type === 'checkpoint') {
         // Store the player's actual supported foot position. Never teleport
         // to an authored marker that might be in a wall or over a void.
         const touchingGround = inside && grounded && active.get(o.id);
+        if (ordered && touchingGround && next !== o) {
+          if (!this.visited.has(o.id)) this.checkpointLocked = true;
+          continue;
+        }
         if (touchingGround && !wasInside && this.checkpointId !== o.id) {
           // Recheck when moving from an unsafe edge onto solid ground.
           if (this.unsafeFoot?.equals(position)) continue;
@@ -179,6 +235,7 @@ export class GameSession {
           }
           this.checkpoint = position.clone();
           this.checkpointId = o.id;
+          this.visited.add(o.id);
         }
         this.inside.set(o.id, touchingGround);
         continue;
@@ -206,7 +263,10 @@ export class GameSession {
     }
     // Check goals after pickups/actions so a final pickup inside a goal can unlock it.
     for (const o of this.definitions) if (!this.won && o.type === 'goal' && this.enabled.get(o.id) && this.inside.get(o.id)) {
-      if (o.requireAll && this.collected.size < this.total) this.goalLocked = true;
+      if (this.isGoalLocked(o)) {
+        this.goalLocked = true;
+        if (o.requireCheckpoints && this.nextCheckpoint) this.checkpointLocked = true;
+      }
       else if (this.spawnGoals.has(o.id)) this.mustReenter = true;
       else this.finish(o.id);
     }
@@ -227,6 +287,7 @@ export function simpleGameHint(session, player) {
   const goal = session.definitions.find(o => o.type === 'goal');
   if (!goal?.requireAll || !session.enabled.get(goal.id)) return '';
   const returning = session.collected.size > 0;
+  if (returning && goal.requireCheckpoints && session.nextCheckpoint) return '';
   const target = returning ? goal : session.definitions.find(o => o.type === 'collectible');
   if (!session.enabled.get(target.id)) return '';
   const dx = target.position[0] - player.x, dz = target.position[2] - player.z;

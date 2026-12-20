@@ -114,6 +114,8 @@
   & .inspector { min-width: 0; }
   & .workspace-modes { padding: 4px 10px 0; }
   & .workspace-modes button { min-height: 44px; }
+  /* The sticky tabs would cover the first line and mode when typing sideways. */
+  &:has(#gamePrompt:focus) .workspace-modes { position: static; }
   & #collapseChat { flex-basis: 44px; }
   & .panel-nav { top: 50px; }
   & .panel-nav button { min-height: 40px; }
@@ -135,9 +137,12 @@
   & .chat-composer textarea {
     padding: 0 7px;
     line-height: 1.4;
-    min-height: 45px;
-    max-height: max(45px, calc(var(--visible-height, 100dvh) - 100px));
+    min-height: min(var(--prompt-height, 124px), 45px);
   }
+  & #welcomeGuide #firstIdea, & #composer #gamePrompt {
+    max-height: var(--prompt-height, 124px);
+  }
+  & #welcomeGuide #firstIdea { min-height: min(var(--prompt-height, 124px), 62px); }
   & .chat-composer textarea::placeholder { color: #d0d5d5; }
   & .composer-tools { margin-top: 4px; flex-wrap: wrap; }
   & .composer-tools button { min-height: 44px; font-size: 13px; }

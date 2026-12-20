@@ -1,4 +1,4 @@
-name: Deploy GitHub Pages
+name: Verify AGC and optionally publish Pages
 
 on:
   push:
@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_pages:
+        description: 'Publish the tested site to GitHub Pages (main only)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -68,10 +74,10 @@ jobs:
           node scripts/verify-playable-example.js http://127.0.0.1:4189/agc/
           node scripts/verify-playable-export.js http://127.0.0.1:4189/agc/
       - name: Configure Pages
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_pages
         uses: actions/configure-pages@v6
       - name: Upload Pages artifact
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_pages
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
@@ -104,7 +110,7 @@ jobs:
 
   deploy:
     needs: [build, test]
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_pages
     runs-on: ubuntu-latest
     permissions:
       pages: write
