@@ -504,7 +504,9 @@ node scripts/verify-portable.js
 npm run preview
 ```
 
-The preview normally runs at [127.0.0.1:4173/agc/](http://127.0.0.1:4173/agc/). The library checks verify model hashes, catalog entries and the original thumbnails offline. The portable check uses a simulated provider and unpacks the editor from `dist/agc-local.zip`. The [Pages workflow](.github/workflows/pages.yml) builds and tests the app and publishes `dist/` from `main`.
+The preview normally runs at [127.0.0.1:4173/agc/](http://127.0.0.1:4173/agc/). The library checks verify model hashes, catalog entries and the original thumbnails offline. The portable check uses a simulated provider and unpacks the editor from `dist/agc-local.zip`. The [Pages workflow](.github/workflows/pages.yml) builds and tests pull requests to `main` and pushes to `main`, including merges. These runs never publish the site.
+
+To publish `dist/`, open **Actions → Verify AGC and optionally publish Pages → Run workflow**. Select `main` and tick **Publish the tested site to GitHub Pages (main only)**. The box is off by default. Only a manual run on `main` with this option enabled can publish, and the build and all eight browser test groups must pass first.
 
 <details>
 <summary>Source map and additional verification</summary>
