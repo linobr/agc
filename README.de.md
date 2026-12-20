@@ -483,7 +483,9 @@ npm run preview
 
 Die [lokale Vorschau](http://127.0.0.1:4173/agc/) verwendet standardmässig Port 4173. Die Bibliotheksprüfungen vergleichen alle Modellprüfsummen und Katalogeinträge. Für die ursprüngliche Auswahl prüfen sie zusätzlich die Vorschaubilder. Die Prüfung des portablen ZIP verwendet simulierte OpenAI-Antworten und benötigt keinen API-Schlüssel.
 
-Der [Pages-Workflow](.github/workflows/pages.yml) verteilt die Tests auf acht Gruppen. Er prüft auch das portable ZIP, die Beispielszene und den Spieleexport. Nach erfolgreichen Prüfungen veröffentlicht er den Build von `main` auf GitHub Pages.
+Der [Pages-Workflow](.github/workflows/pages.yml) verteilt die Tests auf acht Gruppen. Er prüft auch das portable ZIP, die Beispielszene und den Spieleexport. Bei Pull Requests und beim Push auf `main`, auch nach einem Merge, führt er nur die Prüfungen aus.
+
+Zum Veröffentlichen unter **Actions → Verify AGC and optionally publish Pages → Run workflow** den Branch `main` auswählen und **Publish the tested site to GitHub Pages (main only)** aktivieren. Das Kästchen ist standardmässig leer. Nur dieser manuelle Lauf kann `dist/` veröffentlichen, sobald der Build und alle acht Browser-Testgruppen bestanden sind.
 
 <details>
 <summary>Quellcode und weitere Prüfungen</summary>
