@@ -1,5 +1,33 @@
 const $ = id => document.getElementById(id);
 
+// A textarea can keep its old internal scroll position when it shrinks.
+// Measure the caret in a temporary wrapping copy without changing selection.
+function revealCaret(field) {
+  if (field.scrollHeight <= field.clientHeight || field.selectionStart !== field.selectionEnd) return;
+  const at = field.selectionStart;
+  if (at === field.value.length) {
+    field.scrollTop = field.scrollHeight;
+    return;
+  }
+  const style = getComputedStyle(field);
+  const copy = document.createElement('div');
+  Object.assign(copy.style, {
+    position: 'fixed', visibility: 'hidden', top: '0', left: '0',
+    width: field.clientWidth + 'px', boxSizing: 'border-box', padding: style.padding,
+    font: style.font, letterSpacing: style.letterSpacing, lineHeight: style.lineHeight,
+    whiteSpace: 'pre-wrap', overflowWrap: 'break-word', tabSize: style.tabSize,
+  });
+  const cursor = document.createElement('span');
+  cursor.textContent = field.value.slice(at);
+  copy.append(field.value.slice(0, at), cursor);
+  document.body.append(copy);
+  const line = parseFloat(style.lineHeight);
+  const y = cursor.offsetTop + (cursor.getClientRects()[0]?.height ?? line) / 2;
+  copy.remove();
+  if (y - line / 2 < field.scrollTop || y + line / 2 > field.scrollTop + field.clientHeight)
+    field.scrollTop = Math.round(y - field.clientHeight / 2);
+}
+
 export function initMobileEditor(showPanel) {
   const mobile = matchMedia('(max-width: 980px)');
   const shell = document.querySelector('.shell');
@@ -23,7 +51,7 @@ export function initMobileEditor(showPanel) {
   function layout() {
     sheet.close();
     shell.style.removeProperty('--keyboard-space');
-    shell.style.removeProperty('--visible-height');
+    shell.style.removeProperty('--prompt-height');
     shell.classList.toggle('mobile-editor', mobile.matches);
     for (const { node, home, destination } of moves) {
       if (mobile.matches) destination.append(node);
@@ -55,18 +83,24 @@ export function initMobileEditor(showPanel) {
       const field = document.activeElement;
       const height = view?.height ?? innerHeight;
       const gap = Math.max(0, innerHeight - height);
-      if (gap < 80 || view?.scale !== 1) {
+      const keyboard = gap >= 80 && view?.scale === 1;
+      if (!keyboard) {
         shell.style.removeProperty('--keyboard-space');
-        shell.style.removeProperty('--visible-height');
+        shell.style.removeProperty('--prompt-height');
       }
       if (field !== $('firstIdea') && field !== $('gamePrompt')) return;
-      if (gap >= 80 && view?.scale === 1) {
-        shell.style.setProperty('--keyboard-space', gap + 'px');
-        shell.style.setProperty('--visible-height', height + 'px');
+      const composer = field.closest('.chat-composer');
+      if (keyboard) shell.style.setProperty('--keyboard-space', gap + 'px');
+      if (keyboard || height < 240 && view?.scale === 1) {
+        // The editor has a mode label and the buttons may wrap to two rows.
+        const tools = composer.offsetHeight - field.offsetHeight;
+        shell.style.setProperty('--prompt-height', Math.max(26, height - tools - 18) + 'px');
       }
-      const rect = field.closest('.chat-composer').getBoundingClientRect();
-      const top = (view?.offsetTop ?? 0) + 8;
-      const bottom = top + (view?.height ?? innerHeight) - 16;
+      revealCaret(field);
+      const rect = composer.getBoundingClientRect();
+      const margin = Math.max(0, Math.min(8, (height - rect.height) / 2));
+      const top = (view?.offsetTop ?? 0) + margin;
+      const bottom = top + height - 2 * margin;
       if (rect.bottom > bottom) window.scrollBy(0, rect.bottom - bottom);
       else if (rect.top < top) window.scrollBy(0, rect.top - top);
     });
@@ -76,4 +110,5 @@ export function initMobileEditor(showPanel) {
     field.addEventListener('input', revealComposer);
   }
   view?.addEventListener('resize', revealComposer);
+  window.addEventListener('resize', revealComposer);
 }

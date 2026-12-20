@@ -99,3 +99,14 @@ test('a smaller visual viewport keeps the complete composer above a simulated ph
     await expect(page.locator('.shell')).not.toHaveAttribute('style', /keyboard-space/);
   }
 });
+
+import { ideaLines, rotateDraft } from './mobile-typing.js';
+
+test('keep the edited middle line and the final marker when a keyboard rotates',async({page},info)=>{
+  const field=page.locator('#firstIdea');
+  const draft=await rotateDraft(page,info,field,page.locator('#sendIdea'),ideaLines,'two','three');
+  await page.tap('#projectMore');
+  await page.tap('#closeProjectSheet');
+  await expect(field).toHaveValue(draft);
+  await expect(page.locator('#createdGame')).toBeHidden();
+});

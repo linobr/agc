@@ -1126,3 +1126,96 @@ test('room extras · keep existing mission, state the missing prop and preview o
   expect(after.objects.filter(o=>o.portal)).toHaveLength(2);
   expect(after.scenery.map(o=>o.assetId)).toEqual(['palm-tree-v1']);
 });
+
+import { ideaLines, reachable, rotateDraft } from './mobile-typing.js';
+
+test.describe('keyboard and rotation',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667}});
+  test('private · edit a long idea, close the keyboard, play once and revise the same project',async({page,context,browserName},info)=>{
+    const web=await page.locator('#plannerMode').inputValue()==='web';
+    const calls=[],unexpected=[];
+    await page.evaluate(()=>{
+      window.mobileActions=[];
+      for(const id of ['sendIdea','playCreated','previewPrompt','applyPrompt'])
+        document.getElementById(id).addEventListener('click',()=>window.mobileActions.push(id));
+    });
+    await page.route('**/v1/plan',route=>{
+      calls.push(route.request().postDataJSON());
+      return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{brief:'Forest trail. Three crystals unlock the exit gate.'}});
+    });
+    page.on('request',r=>{
+      const u=new URL(r.url());
+      if (u.origin!==origin && /^https?:$/.test(u.protocol) || r.method()==='POST' && u.pathname!=='/v1/plan')
+        unexpected.push(u.pathname);
+    });
+    const idea=page.locator('#firstIdea'), send=page.locator('#sendIdea');
+    const draft=await rotateDraft(page,info,idea,send,ideaLines,'two','three');
+    expect(draft.length).toBeGreaterThan(400);
+    await idea.press('Escape');
+    await expect(idea).toHaveValue(draft);
+    await page.tap('#projectMore');
+    await page.tap('#closeProjectSheet');
+    await expect(idea).toHaveValue(draft);
+    await expect(page.locator('#createdGame')).toBeHidden();
+    expect(await page.evaluate(()=>window.mobileActions)).toEqual([]);
+    expect(calls).toEqual([]);
+    await page.setViewportSize({width:375,height:667});
+    await reachable(send);
+    await send.tap();
+    const play=page.locator('#playCreated');
+    await expect(play).toBeFocused();
+    await reachable(play);
+    if (web) await expect(page.locator('#createdNotes')).toContainText('Simulation');
+    await page.screenshot({path:info.outputPath('ready.png')});
+    await play.tap();
+    await expect(page.locator('#gameScore')).toHaveText('0 / 3');
+    const forward=page.locator('[data-key="w"]');
+    await reachable(forward);
+    if(browserName==='chromium'){
+      const c=await context.newCDPSession(page);
+      try {
+        const {x,y,width,height}=await forward.boundingBox();
+        await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+width/2,y:y+height/2}]});
+        await move(page,'',380);
+        await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      } finally { await c.detach(); }
+    } else await move(page,'w',380);
+    await expect(page.locator('#gameScore')).toHaveText('3 / 3');
+    await expect(page.locator('#gameWin')).toBeVisible();
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+    await reachable(page.locator('#gameWinExit'));
+    await page.screenshot({path:info.outputPath('won.png')});
+    await page.tap('#gameWinExit');
+    await expect(page.locator('#gameHud')).toBeHidden();
+    await page.tap('#advancedTab');
+    await manual(page);
+    const saveMobile=async name=>{
+      await page.tap('#projectMore');
+      return save(page,info,name);
+    };
+    const before=await saveMobile('before');
+    expect(before.objects.at(-1).transform.position[0]).toBe(4);
+    expect(before.gameplay.filter(o=>o.type==='collectible')).toHaveLength(3);
+    expect(before.gameplay.some(o=>o.gate)).toBe(true);
+    await page.tap('#promptShortcut');
+    const input=page.locator('#gamePrompt'),preview=page.locator('#previewPrompt');
+    await expect(input).toBeFocused();
+    const change=await rotateDraft(page,info,input,preview,[
+      'Keep my forest.', 'Keep the same goal.', 'Keep the path.', 'Keep the box.',
+      'Keep the trees.', 'Leave the ground alone.', 'Set the timer to 40 seconds.',
+      'Keep the start.', 'Keep the pickups.', 'Keep the gate.', 'Keep the objects.',
+      'Only change the time.', 'END-TIMER',
+    ],'40','60');
+    await preview.tap();
+    await expect(page.locator('#promptStatus')).toContainText('60 s');
+    await reachable(page.locator('#applyPrompt'));
+    await page.tap('#applyPrompt');
+    const after=await saveMobile('after');
+    expect(after).toEqual({...before,timeLimit:60});
+    await expect(page.locator('#chatHistory')).toContainText('END-TIMER');
+    expect(change).toContain('60 seconds');
+    expect(await page.evaluate(()=>window.mobileActions)).toEqual(['sendIdea','playCreated','previewPrompt','applyPrompt']);
+    expect(calls).toEqual(web?[{prompt:draft}]:[]);
+    expect(unexpected).toEqual([]);
+  });
+});
