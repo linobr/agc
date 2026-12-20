@@ -1,4 +1,6 @@
-import { buildWorld, bridgeRevision, rehearse, replaceMissingAsset } from './brief-world.js';
+import { riverScene } from './river-scene.js';
+import { crossingFrom } from './route-layout.js';
+import { buildWorld, bridgeRevision, proveCrossing, rehearse, replaceMissingAsset } from './brief-world.js';
 import { terrainFile } from './brief-terrain.js';
 import { constrainGates } from './gate.js';
 import { bridgeGuide } from './bridge-guide.js';
@@ -264,6 +266,7 @@ const prompts = offlineGame ? null : initPromptEditor({
     }
     return draft;
   },
+  captureBuildView: constructionPreview.captureView,
   captureDeck: edit=>({objects:projectData().objects.filter(o=>edit.objects.some(e=>e.id===o.id))}),
   enhance() {
     showPanel('scanPanel');
@@ -298,7 +301,7 @@ const prompts = offlineGame ? null : initPromptEditor({
   },
   async planBuild(intent, groups, extra, options) {
     const change = await prepareBuild(intent, { walk: walkData, walkSettings, entries: objects, route: extra?.route || gameRoute,
-      definitions: extra?.definitions || gameplayEditor.definitions, scenery: sceneryLayer.items, groups }, options);
+      definitions: extra?.definitions || gameplayEditor.definitions, timeLimit:Number($('gameMode').value), scenery: sceneryLayer.items, groups }, options);
     options.signal.throwIfAborted();
     const project = projectData();
     if (change.spawnChange) Object.assign(project.walk, change.spawnChange);
@@ -307,6 +310,7 @@ const prompts = offlineGame ? null : initPromptEditor({
     if (change.scenery?.length) project.scenery = change.scenery;
     else if (change.scenery) delete project.scenery;
     if (extra?.presentation) project.presentation = extra.presentation;
+    if (change.definitions) project.gameplay=change.definitions;
     if (extra?.definitions) {
       project.gameplay = extra.definitions;
       project.route = extra.route || undefined;
@@ -410,6 +414,9 @@ const resize = () => {
   const r = viewport.getBoundingClientRect();
   if (!r.width || !r.height) return;
   camera.aspect = r.width / r.height;
+  // Only forks own their framing here. On the coast, changing the pixel
+  // budget also calls resize and must preserve the outdoor field of view.
+  if (walkView?.fork) camera.fov = Math.min(86,Math.max(46,54/camera.aspect));
   camera.updateProjectionMatrix();
   // Limit the backing buffer on high-density tablets and large phones.
   // Text and touch controls stay at native resolution.
@@ -848,10 +855,18 @@ function addPrimitive() {
 }
 function resumeItems() {
   const defs=gameplayEditor.definitions;
+  const extended=defs.some(o=>o.checkpointGate || o.optional);
   if (offlineGame || Number($('gameMode').value) || !defs.some(o=>o.gate) ||
-      defs.some(o=>o.rules.length || o.requireCheckpoints)) return [];
-  const ids=gameSession ? (gameSession.won?[]:[...gameSession.collected]) : savedPickups;
-  return ids.filter(id=>defs.some(o=>o.id===id && o.type==='collectible' && o.enabled));
+      defs.some(o=>o.rules.length || (!extended && o.requireCheckpoints))) return [];
+  const ids=new Set(gameSession ? (gameSession.won?[]:[...gameSession.collected,...gameSession.visited]) : savedPickups);
+  const items=defs.filter(o=>o.enabled && o.type==='collectible' && ids.has(o.id)).map(o=>o.id);
+  if (extended && defs.some(o=>o.requireCheckpoints)) {
+    for(const flag of defs.filter(o=>o.type==='checkpoint' && o.enabled)) {
+      if(!ids.has(flag.id)) break;
+      items.push(flag.id);
+    }
+  }
+  return items;
 }
 function projectData() {
   const savedView = walkView || constructionPreview.savedView;
@@ -968,7 +983,7 @@ async function exportPlayable() {
     const { blockers } = inspectGameReadiness(gameplayEditor.definitions, {
       hasScan: Boolean(model), hasWalkData: Boolean(walkData), hasSpawn: Boolean(walkData?.spawn),
       walkData, scenery: sceneryLayer.items, route: gameRoute, timeLimit: Number($('gameMode').value),
-      reachedGoal: verifyLanding(),
+      reachedGoal: verifyLanding(), paths:checkPaths(),
     });
     if (blockers.length) throw new Error(blockers[0]);
     const scan = model.exportScanBytes || model.exportScanFile;
@@ -1135,8 +1150,8 @@ async function openProjectScan(file) {
     if (token === loadToken) finishLoading();
   }
 }
-async function createFromBrief(plan, signal, stage) {
-  if (pendingProject || walkPlayer || testMode || objects.some(o=>o.kind==='model'))
+async function createFromBrief(plan, signal, stage, replace=false) {
+  if (pendingProject || walkPlayer || testMode || !replace && objects.some(o=>o.kind==='model'))
     throw Error('Finish opening your scene first. Your idea is still here.');
   const token=++loadToken, de=plan.language==='de';
   const cancel=()=>activeScanAnalysis?.abort();
@@ -1785,7 +1800,10 @@ function updateGuide(blockers, notes) {
   title.dataset.ready = String(!issue && (ready || (!hasRules && !!walkData?.spawn)));
   const picked=playing?0:resumeItems().length;
   $('resumeGame').hidden=!picked;
-  if(picked) $('resumeGame').textContent='Resume · '+picked+' / '+gameplayEditor.definitions.filter(o=>o.type==='collectible').length+' collected';
+  if(picked && gameplayEditor.definitions.some(o=>o.checkpointGate || o.optional)) {
+    const flags=gameplayEditor.definitions.filter(o=>o.type==='checkpoint' && resumeItems().includes(o.id)).length;
+    $('resumeGame').textContent='Resume · '+flags+' flags · '+(picked-flags)+' pickups';
+  } else if(picked) $('resumeGame').textContent='Resume · '+picked+' / '+gameplayEditor.definitions.filter(o=>o.type==='collectible').length+' collected';
   $('gameBtn').disabled = playing || !hasScan || !hasRules;
   $('testBtn').disabled = !!walkPlayer || !objects.length;
   $('gameModeRow').hidden = !hasScan || (!hasRules && $('gameMode').value === '0') || playing;
@@ -1862,7 +1880,20 @@ function updateGuide(blockers, notes) {
   } else if (hasRules && !ready) {
     hint = blockers[0] || notes[0]?.message || 'Check the placement of gameplay objects before exporting.';
     repair.textContent = 'Review gameplay';
-    repair.onclick = () => showPanel('gamePanel');
+    repair.onclick = () => {
+      const target=checkPaths()?.target;
+      const part=target && objects.find(o=>o.id===target);
+      if(part) {
+        select(part); showPanel('objectPanel'); focus(part);
+      } else {
+        showPanel('gamePanel');
+        if(target && gameplayEditor.nodes.has(target)) {
+          gameplayEditor.select(target);
+          focus({root:gameplayEditor.nodes.get(target)});
+          $('gameObjectSelect').focus();
+        }
+      }
+    };
   } else {
     repair.hidden = true;
     hint = canCreate ? ($('portalGameBtn').hidden ? 'Or try a gem hunt with a return goal.' :
@@ -2014,6 +2045,28 @@ $('undoStarterBtn').onclick = () => {
 // Landing platforms are physical surfaces outside the scan's walk regions.
 // Use a successful replay for this exact goal instead of a scan-only probe.
 const crossings=new WeakMap();
+function currentCrossing() {
+  return crossingFrom(objects.find(o=>o.generated && o.kind==='model')?.source.fileName);
+}
+// Proofs belong to one collision mesh, spawn and rule set. A changed
+// transform replaces walkData, so a previously valid route cannot leak.
+const checkedPaths=new WeakMap();
+function checkPaths() {
+  const layout=currentCrossing();
+  if(!layout || !walkData?.spawn) return;
+  const key=JSON.stringify([walkData.spawn,gameplayEditor.definitions,$('gameMode').value]);
+  const cached=checkedPaths.get(walkData);
+  if(cached?.key===key) return cached.result;
+  let result;
+  try {
+    const outcomes=proveCrossing(walkData,projectData(),layout);
+    result={contacts:new Set(outcomes.flatMap(o=>[o.goal,...o.flags,...o.items]))};
+  } catch(error) {
+    result={failure:error.message,target:error.target};
+  }
+  checkedPaths.set(walkData,{key,result});
+  return result;
+}
 function verifyLanding() {
   if(!walkData?.bridgePath || !walkData.spawn || !objects.some(o=>o.generated)) return;
   const key=JSON.stringify([walkData.spawn,gameplayEditor.definitions,$('gameMode').value]);
@@ -2039,7 +2092,7 @@ function updateGameReadiness() {
     hasWalkData: Boolean(walkData),
     hasSpawn: Boolean(walkData?.spawn),
     walkData, scenery: sceneryLayer.items, route: gameRoute, timeLimit: Number($('gameMode').value),
-    reachedGoal: verifyLanding(),
+    reachedGoal: verifyLanding(), paths:checkPaths(),
   });
   updateGuide(blockers, notes);
   const summary = $('gameReadinessSummary');
@@ -2093,7 +2146,7 @@ function invalidateWalk() {
 }
 // Validate the complete collision set before adding or removing any parts.
 // Rebuild once per operation, even for bridges with many rails and supports.
-function applyConstruction({ objects: parts, present, waypoints }, spawnChange) {
+function applyConstruction({ objects: parts, present, waypoints, view }, spawnChange) {
   const ids = new Set(parts.map(o => o.id));
   const existing = objects.filter(o => ids.has(o.id));
   if ((present && (existing.length || objects.length + parts.length > 500)) ||
@@ -2122,7 +2175,7 @@ function applyConstruction({ objects: parts, present, waypoints }, spawnChange) 
     throw error;
   }
   const route = gameRoute;
-  constructionPreview.keepView();
+  constructionPreview.keepView(view);
   setSpawnMode(false);
   disposeWalk();
   for (const entry of existing) detachEntry(entry);
@@ -2152,7 +2205,15 @@ function checkDeck(edit,definitions,commit=false,timeLimit) {
   const project=projectData();
   if (definitions) project.gameplay=definitions;
   if(timeLimit!==undefined) project.timeLimit=timeLimit;
-  if(objects.some(e=>e.generated) && project.editor.bridgePath) rehearse(checked,project);
+  if(verifiedPortalGame(walkData,gameplayEditor.definitions)) {
+    const replay={...checked,spawn,bridgePath:walkData.bridgePath};
+    if(!verifiedPortalGame(replay,project.gameplay))
+      throw Error('This change blocks the portal round trip. The previous crossing is unchanged.');
+  }
+  if(objects.some(e=>e.generated) && (project.editor.bridgePath || currentCrossing())) {
+    project.objects=project.objects.map(o=>edit.objects.find(item=>item.id===o.id) || o);
+    rehearse(checked,project);
+  }
   if(!commit) return;
   const route=gameRoute, path=walkData.bridgePath;
   for (const data of edit.objects) {
@@ -2328,6 +2389,11 @@ $('resumeGame').onclick=()=>startWalk(true,resumeItems());
 function startWalk(withGame = false, collected=[]) {
   scanner?.stopSuggestions();
   if (withGame && reviewBeforePlay()) return;
+  if (withGame && checkPaths()?.failure) {
+    showPanel('promptPanel');
+    $('repairBtn').focus();
+    return;
+  }
   scanEditor.cancelPreview();
   if (!$("loadingOverlay").hidden || pendingProject) {
     if (pendingProject) projectMessage("Choose the requested model or cancel opening before testing.");
@@ -2347,12 +2413,30 @@ function startWalk(withGame = false, collected=[]) {
   walkView.firstPerson=objects.some(o=>o.firstPerson);
   walkView.portal = portalRoute(walkData);
   const source=objects.find(o=>o.generated || offlineGame && o.kind==='model')?.source?.fileName;
-  walkView.seaside=/^agc-v[12]-island-/.test(source);
-  walkView.surface=/^agc-v[12]-(desert|island)-/.test(source)?'sand':/^agc-v[12]-mountain-/.test(source)?'stone':'room';
+  walkView.fork=crossingFrom(source);
+  if (walkView.fork) {
+    walkView.river=riverScene(walkView.fork,source);
+    scene.add(walkView.river);
+    resize();
+  }
+  walkView.seaside=/^agc-v[123]-island-/.test(source);
+  walkView.surface=/^agc-v[123]-(desert|island)-/.test(source)?'sand':/^agc-v[123]-mountain-/.test(source)?'stone':'room';
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
   if (withGame) for (const id of collected) {
-    gameSession.collected.add(id);
-    gameSession.enabled.set(id,false);
+    const flag=gameSession.checkpoints.find(o=>o.id===id);
+    if (flag) {
+      const point=new THREE.Vector3(flag.position[0],flag.position[1]-flag.size[1]/2+.04,flag.position[2]);
+      if (gameSession.nextCheckpoint!==flag || !walkData.validateSpawn(point).valid) {
+        notify('Checkpoint moved. Resuming at the last safe start.');
+        break;
+      }
+      gameSession.visited.add(id);
+      gameSession.checkpoint=point;
+      gameSession.checkpointId=id;
+    } else {
+      gameSession.collected.add(id);
+      gameSession.enabled.set(id,false);
+    }
   }
   if (withGame && walkView.portal && verifiedPortalGame(walkData, gameplayEditor.definitions)) {
     const { home, end } = walkView.portal;
@@ -2362,6 +2446,7 @@ function startWalk(withGame = false, collected=[]) {
   trialLost = false;
   walkPlayer = new WalkPlayer(walkData, gameplayEditor.definitions,
     pad => gameSession ? gameSession.enabled.get(pad.id) : pad.enabled);
+  if (gameSession?.checkpoint) walkPlayer.respawn(gameSession.checkpoint);
   changeView();
   canvas.style.cursor = 'grab';
   walkAccumulator = 0; clearWalkInput();
@@ -2404,6 +2489,11 @@ function stopWalk() {
   $('routeCue').hidden = true;
   const visual = walkHelpers.getObjectByName('player'); walkHelpers.remove(visual); cleanNode(visual);
   walkView.coast?.dispose(cleanNode);
+  if(walkView.river) {
+    scene.remove(walkView.river);
+    cleanNode(walkView.river);
+    camera.fov=42;
+  }
   camera.position.copy(walkView.position); orbit.target.copy(walkView.target);
   camera.near = walkView.near; camera.far = walkView.far; camera.updateProjectionMatrix();
   walkView = null; orbit.enabled = true; orbit.update(); ground.visible = true; grid.visible = true;
@@ -2493,7 +2583,18 @@ function updateWalk(dt) {
           walkPlayer.respawn(gameSession.checkpoint);
           clearWalkInput();
           walkAccumulator = 0;
-        } else gameSession.restart();
+        } else {
+          // On a fork the side pickup is before the first flag. Falling into
+          // the river is a route change, not an explicit restart. Keep only
+          // passive bonus items. Rules, mandatory items and timers reset as before.
+          const keep = walkView.fork ? gameSession.definitions.filter(o =>
+            o.type === 'collectible' && o.optional && !o.rules.length && gameSession.collected.has(o.id)) : [];
+          gameSession.restart();
+          for (const { id } of keep) {
+            gameSession.collected.add(id);
+            gameSession.enabled.set(id, false);
+          }
+        }
         gameRespawnVersion = walkPlayer.respawnVersion;
         if (gameSession.checkpoint) break;
       }
@@ -2517,7 +2618,7 @@ function updateWalk(dt) {
     seaside:!!walkView.coast || walkView.seaside,
     grounded:walkPlayer.grounded, surface:walkView.coast?.surface ?? walkView.surface, sprinting,
   });
-  const view = onCoast && !look.firstPerson
+  const view = (onCoast || walkView.fork) && !look.firstPerson
     ? {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.385)} : look;
   const avatarInView = walkView.follow(camera, p, dt, view);
   visual.visible = avatarInView && $('walkMarkers').checked;
@@ -2565,7 +2666,9 @@ function updateGameHud(avatarInView = true) {
   if (!gameSession) return;
   gameAudio.sync(gameSession);
   setHudHidden($('gameHudCount'),!gameSession.total && gameSession.requiresCheckpoints);
+  const bonusOnly=gameSession.total>0 && !gameSession.requiredItems.length;
   const score = `${gameSession.collected.size} / ${gameSession.total}`;
+  setHudText('gameScoreLabel',bonusOnly?'Bonus: ':'Collectibles: ');
   const elapsed = `${gameSession.elapsed.toFixed(1)} s`;
   setHudText('gameScore', score);
   const remaining = Math.max(0, trialSeconds - gameSession.elapsed);
@@ -2583,9 +2686,20 @@ function updateGameHud(avatarInView = true) {
   const guide = trialLost ? null : gameGuidance(gameRoute, gameSession, walkPlayer.position, look.yaw, walkView.portal, walkPlayer.lastPortal);
   const hint = guide?.text || '';
   const direction = touchInput.matches ? hint.replace(/^Press [WASD] ([↑↓←→]) /, 'Hold $1 ') : hint;
-  const gateHelp=gameSession.gates.length && !gameSession.won ? gameSession.collected.size===gameSession.total ?
-    'Gate open · '+(gameSession.definitions.find(o=>o.type==='goal')?.name || 'Finish') : 'Collect every item to open the gate.' : '';
-  setHudText('gameMessage', direction || gameSession.message || gateHelp);
+  const gateHelp=gameSession.gates.length && !gameSession.won ? gameSession.gates.every(g=>gameSession.gateOpen(g)) ?
+    'Gate open · '+(gameSession.definitions.find(o=>o.type==='goal')?.name || 'Finish') :
+    gameSession.nextCheckpoint && gameSession.gates.some(o=>o.checkpointGate) ?
+      'Exit locked · Reach '+gameSession.nextCheckpoint.name : (walkView.fork?'Collect every required item to open the gate.':'Collect every item to open the gate.') : '';
+  let forkHelp='';
+  if(walkView.fork && !gameSession.won) {
+    const {side,entry,exit,merge,branches}=walkView.fork;
+    const {x,z}=walkPlayer.position;
+    if(z>entry+.35) forkHelp=side==='left'?'← Bridge   ·   Stones →  Jump twice':'← Stones  Jump twice   ·   Bridge →';
+    else if(z>exit-.6) forkHelp=Math.abs(x-branches[1].x)<1.5 ?
+      'Jump from each turquoise stone · Space / Jump' : 'Cross the bridge';
+    else if(z>merge-1 && Math.abs(x)>.9) forkHelp=x>0?'← Rejoin the trail':'Rejoin the trail →';
+  }
+  setHudText('gameMessage', walkView.fork ? gameSession.message || forkHelp || gateHelp : direction || gameSession.message || gateHelp);
   const rule = direction ? gameSession.ruleMessage : '';
   setHudText('gameRuleMessage', rule);
   setHudHidden($('gameRuleMessage'), !rule);
@@ -2594,7 +2708,7 @@ function updateGameHud(avatarInView = true) {
   setHudHidden($('gameWin'), !gameSession.won && !trialLost);
   if (trialLost || gameSession.won) {
     setHudText('gameResult', trialLost ? 'Time’s up!' : 'Game complete!');
-    setHudText('gameWinStats', (trialLost ? trialSeconds + ' s' : elapsed) + ' · Collectibles: ' + score);
+    setHudText('gameWinStats', (trialLost ? trialSeconds + ' s' : elapsed) + (bonusOnly?' · Bonus: ':' · Collectibles: ') + score);
     if (wasHidden) $('gameWinRestart').focus({ preventScroll: true });
   }
 }

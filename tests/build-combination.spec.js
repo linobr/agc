@@ -131,3 +131,26 @@ test('a combination never turns unrelated edits, negation or conflicting locatio
       'sk-' + 'example'.repeat(4)].map(part => crossing + ' and ' + part),
   ]) expect(matchBuild(text, 'Garden'), text).toBeNull();
 });
+
+test('portal access is a route constraint separate from the list of island props',()=>{
+  for(const request of [
+    'Build a second island with a portal and a bridge. Place a lighthouse and a palm tree on it.',
+    'Add a second island with a bridge, a portal, a lighthouse and a palm tree.',
+    'Create a second island connected by a portal and a bridge. Put a lighthouse and a palm tree on the island.',
+    'Baue eine zweite Insel mit einem Portal, einer Holzbrücke, einem Leuchtturm und einer Palme.',
+    'Add a second island to my room scan with a portal, a wooden bridge, a lighthouse and a palm tree.',
+    'Add a second island with a bridge, a lighthouse and a palm tree, and a portal.',
+  ]) {
+    const plan=matchBuild(request);
+    expect(plan?.intent,request).toEqual({...island,portal:true});
+    expect(plan.models.groups.map(o=>o.assetId)).toEqual(['lighthouse-small-v1','palm-tree-v1']);
+    expect(plan.models.missing).toEqual([]);
+  }
+  expect(matchBuild('Create a second island with a portal, a bridge, a lighthouse and a palm tree at night.'))
+    .toMatchObject({intent:{...island,portal:true},commands:['Night']});
+  const missing=matchBuild('Build a second island with a portal, a bridge, a palm tree and a moon puppy.');
+  expect(missing.models.groups.map(o=>o.assetId)).toEqual(['palm-tree-v1']);
+  expect(missing.models.missing).toEqual(['moon puppy']);
+  for(const qualifier of ['without a portal','with two portals','with a portal or a boat','with a portal and a portal'])
+    expect(matchBuild('Add a second island '+qualifier+' and a bridge.')).toBeNull();
+});

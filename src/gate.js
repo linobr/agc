@@ -6,10 +6,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // 4 cm even at a sprint, so it cannot cross the entire expanded barrier.
 export function constrainGates(session, player, previous) {
   session.gateBlocked = false;
-  if (session.collected.size >= session.total) return false;
   const p = player.position;
   for (const gate of session.gates) {
-    if (!session.enabled.get(gate.id)) continue;
+    if (!session.enabled.get(gate.id) || session.gateOpen(gate)) continue;
     const [x, y, z] = gate.position, [width, height, depth] = gate.size;
     if (p.y >= y + height / 2 || p.y + 1.8 <= y - height / 2) continue;
     const rx = width / 2 + .3, rz = depth / 2 + .3;

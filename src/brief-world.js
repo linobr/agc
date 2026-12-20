@@ -1,3 +1,4 @@
+import { crossingFrom, itineraries } from './route-layout.js';
 import { MathUtils, Vector3 } from 'three';
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validatePresentation } from './scan-cleanup.js';
 import { DEFAULT_WALK, projectVersion, scanMetadata, parseProject } from './project.js';
@@ -45,9 +46,9 @@ export function replaceMissingAsset(item) {
 }
 
 export async function buildWorld(plan) {
-  const {world,bridge,gate,collectibles,checkpoints,seconds,language} = plan;
-  const de = language==='de', length = bridge ? 22 : 34;
-  const file = terrainFile('agc-v2-'+world+'-'+length+'.glb');
+  const {world,bridge,gate,collectibles,checkpoints,seconds,language,fork,bonus=[],approach=[]} = plan;
+  const de = language==='de', length = bridge && !fork ? 22 : 34;
+  const file = terrainFile(fork ? 'agc-v3-'+world+'-'+fork.side+'.glb' : 'agc-v2-'+world+'-'+length+'.glb');
   const bytes = await file.arrayBuffer(), source = await scanMetadata(file,bytes);
   const title = {island:'Sunspire Isles',forest:'Fernwood Trail',mountain:'Glacier Pass',desert:'Amber Canyon'}[world];
   const objects=[{id:id(),kind:'model',name:title,source,transform:pose(),initial:pose(),
@@ -56,41 +57,62 @@ export async function buildWorld(plan) {
     const transform=pose(position,scale);
     objects.push({id:id(),kind:'primitive',name,transform,initial:structuredClone(transform),color,bodyType:'static',collider:'box'});
   }
-  const scenery=[], gameplay=[], spawn=[0,.04,0], finish=bridge?-36:-31;
+  const scenery=[], gameplay=[], spawn=[0,.04,0], finish=fork?fork.finish:bridge?-36:-31;
   const editor={...(plan.firstPerson&&{firstPerson:true}),selectedId:null,tool:'select',collidersVisible:false,
     camera:{position:[12,18,10],target:[0,0,finish*.44],near:.02,far:260}};
   if (bridge) {
-    block('Island meadow',[0,-.09,-36],[12,.18,12],'#73a247');
-    block('Bridge deck',[0,-.1,-26],[2,.2,8],deckFinish[plan.finish||'wood']);
-    for (const s of [-1,1]) {
-      for (const y of [.301,.721]) block('Rail',[s*.92,y,-26],[.09,.105,7.8],'#985a32');
-      for (let i=0;i<5;i++) block('Post',[s*.92,.391,-22.1-i*1.95],[.14,.88,.14],'#844927');
+    const center=fork?.branches[0].x ?? 0, start=fork?.entry ?? -22;
+    if (fork) {
+      const x=fork.branches[1].x;
+      for(const [i,z] of [-7.95,-11,-14.05].entries())
+        block('Stepping stone '+(i+1),[x,-.24,z],[2.25,.48,1.9],i===1?'#36afaa':'#50c8be');
+      editor.camera.position=[8,18,8];
+      editor.camera.target=[0,0,-12];
+    } else {
+      block('Island meadow',[0,-.09,-36],[12,.18,12],'#73a247');
+      editor.bridgePath=[spawn,[0,.04,finish]];
     }
-    editor.bridgePath=[spawn,[0,.04,finish]];
-    if (gate) gameplay.push(stamp(de?'Kristalltor':'Bridge gate','trigger',[0,1.4,-29.72],[2,2.8,.32],{gate:true}));
+    block('Bridge deck',[center,-.1,start-4],[2,.2,8],deckFinish[plan.finish||'wood']);
+    for (const s of [-1,1]) {
+      for (const y of [.301,.721]) block('Rail',[center+s*.92,y,start-4],[.09,.105,7.8],'#985a32');
+      for (let i=0;i<5;i++) block('Post',[center+s*.92,.391,start-.1-i*1.95],[.14,.88,.14],'#844927');
+    }
+    if (gate) gameplay.push(fork
+      ? stamp(de?'Ausgang':'Exit gate','trigger',[0,1.4,-28],[3.7,2.8,.32],{gate:true,checkpointGate:!!checkpoints})
+      : stamp(de?'Kristalltor':'Bridge gate','trigger',[0,1.4,-29.72],[2,2.8,.32],{gate:true}));
   }
-  const slots=collectibles+checkpoints;
-  const end=bridge?20:28;
+  const slots=collectibles+checkpoints-bonus.length-approach.length;
+  const begin=fork?-fork.merge:2, end=fork?27:bridge?20:28;
   const names = {chest:de?'Schatztruhe':'Chest',gem:de?'Kristall':'Crystal',star:de?'Stern':'Star',coin:de?'Münze':'Coin'};
   // Interleave flags and pickups. Leave room to settle before the first
   // checkpoint and reserve the entire bridge for the lock, never its key.
   let flags=0, items=0;
   const amounts={};
+  for (const [index,slot] of bonus.entries()) {
+    const shape=plan.shapes[slot];
+    gameplay.push(stamp('Bonus · '+names[shape],'collectible',[fork.bonusX,.76,-5+index*1.25],[.54,.54,.54],
+      {optional:true,...(shape==='gem'?{}:{shape})}));
+  }
+  function requiredPickup(shape,z) {
+    items++;
+    amounts[shape]=(amounts[shape]||0)+1;
+    gameplay.push(stamp(names[shape]+' '+amounts[shape],'collectible',[0,.76,z],[.54,.54,.54],
+      shape==='gem'?{}:{shape}));
+  }
+  for(const [i,slot] of approach.entries()) requiredPickup(plan.shapes[slot],fork.split*(i+1)/approach.length);
+  const required=plan.shapes.filter((_,i)=>!bonus.includes(i) && !approach.includes(i));
   for (let i=1;i<=slots;i++) {
-    const z=-(2+(end-2)*i/(slots+1));
+    const z=-(begin+(end-begin)*i/(slots+1));
     if (Math.round(i*checkpoints/slots)>flags) {
       gameplay.push(stamp((de?'Kontrollpunkt ':'Checkpoint ')+plan.order[flags++],'checkpoint',[0,.8,z],[1.5,1.6,.55]));
     } else {
-      const shape=plan.shapes[items++];
-      amounts[shape]=(amounts[shape]||0)+1;
-      gameplay.push(stamp(names[shape]+' '+amounts[shape],'collectible',[0,.76,z],[.54,.54,.54],
-        shape==='gem'?{}:{shape}));
+      requiredPickup(required.shift(),z);
     }
   }
   const jumps=[];
   for (let i=1;i<=plan.jumps;i++) {
-    const at = end*i/(plan.jumps+1);
-    const z = [0,1,-1,2,-2,3,-3].map(d=>-(at+d)).find(z=> z<=-2 && z>=-end-1 &&
+    const at = fork ? 18+8*i/(plan.jumps+1) : end*i/(plan.jumps+1);
+    const z = [0,1,-1,2,-2,3,-3].map(d=>-(at+d)).find(z=> z<=(fork?-19:-2) && z>=-end-1 &&
       jumps.every(j=>Math.abs(j-z)>3) && gameplay.every(o=>Math.abs(o.position[2]-z)>(o.type==='checkpoint'?1.65:.5)));
     if (z!==undefined) {
       jumps.push(z);
@@ -99,9 +121,9 @@ export async function buildWorld(plan) {
   }
   if (jumps.length<plan.jumps) plan.approximated.push(de?'Weniger Hürden für sichere Landungen.':'Fewer hurdles to allow safe landings.');
   for(let i=0;i<plan.obstacles;i++)
-    block('Barricade',[(i%2?-1:1)*1.4,.6,-(i+1)*end/(plan.obstacles+1)],[1.55,1.2,.5],'#ba502e');
+    block('Barricade',[(i%2?-1:1)*1.4,.6,-(fork?18:0)-(i+1)*(fork?7:end)/(plan.obstacles+1)],[1.55,1.2,.5],'#ba502e');
   for(let i=0;i<plan.enemies;i++)
-    gameplay.push(stamp('Patrol '+(i+1),'enemy',[(i%2?-1:1)*1.97,.6,-(i+1)*end/(plan.enemies+1)],
+    gameplay.push(stamp('Patrol '+(i+1),'enemy',[(i%2?-1:1)*1.97,.6,-(fork?18:0)-(i+1)*(fork?7:end)/(plan.enemies+1)],
       [.7,1.2,.7],{behavior:'patrol',speed:.85,radius:1.12,axis:'x'}));
 
   const goal=stamp(plan.lighthouse?(de?'Leuchtturm':'Lighthouse'):(de?'Ziel':'Finish'),'goal',
@@ -124,7 +146,15 @@ export async function buildWorld(plan) {
     const s=i%2?1:-1, row=(i*9+Math.floor(i/14))%14;
     spots.push([s*(3.2+((i*29+s+7)%5)*.23),0,1.5-row*(length-1)/13+(s===1?-.4:0)]);
   }
-  if (bridge) spots.unshift([-3.7,0,-8],[3.4,0,-38],[3.25,0,-13],[-3.6,0,-33]);
+  if (fork) {
+    spots.length=0;
+    for(const z of [1.4,-23,-1,-20,-25,-17,-4,-22,-19,-24,-2.5]) {
+      for(const side of [-1,1]) {
+        if (z===-4 && side===Math.sign(fork.branches[0].x)) continue;
+        spots.push([side*(z===-17?4.85:3.6+((z+26)%3)*.34),0,z]);
+      }
+    }
+  } else if (bridge) spots.unshift([-3.7,0,-8],[3.4,0,-38],[3.25,0,-13],[-3.6,0,-33]);
   for (const [kind,n] of [['asset',plan.palms],['tree',plan.trees],['rock',plan.rocks]]) {
     for (let i=0;i<n;i++) {
       const item={id:id(),kind,...(kind==='asset'&&{assetId:'palm-tree-v1'}),
@@ -139,7 +169,7 @@ export async function buildWorld(plan) {
     }
   }
   const presentation=lightForBrief(DEFAULT_PRESENTATION,plan);
-  if (!bridge && (plan.weather!=='clear'||plan.mood==='cycle'))
+  if ((!bridge || fork) && (plan.weather!=='clear'||plan.mood==='cycle'))
     plan.open.push(de?'Wetter und Tageswechsel nur an Küstenbrücken.':'Weather and day cycles require a coastal crossing.');
   const project={format:'agc-project',version:projectVersion(gameplay,null,presentation,seconds,scenery,objects),
     editor,objects,gameplay,presentation,walk:{...DEFAULT_WALK,spawnMode:'manual',spawn},
@@ -150,6 +180,8 @@ export async function buildWorld(plan) {
 // Check the staged geometry with the actual capsule, collision response,
 // ordered triggers, enemy movement and a deterministic game clock.
 export function rehearse(walk,project) {
+  const layout=crossingFrom(project.objects.find(o=>o.kind==='model')?.source.fileName);
+  if(layout) return Math.max(...proveCrossing(walk,project,layout).map(r=>r.seconds));
   const spawn = new Vector3(...project.walk.spawn);
   const valid = walk.validateSpawn(spawn);
   if(!valid.valid) throw Error(valid.reason);
@@ -238,4 +270,72 @@ export function bridgeRevision(project, changes) {
     if(next!==old) summary.push('Bridge '+old+' → '+next+' m');
   }
   return {...out,summary:summary.join(' · ')};
+}
+
+// Replay both approaches from fresh sessions. Use normal speed, not sprint,
+// teleportation, or a path that treats the gap as a solid floor.
+export function proveCrossing(walk, project, layout) {
+  const spawn = new Vector3(...project.walk.spawn);
+  const start = walk.validateSpawn(spawn);
+  if (!start.valid) throw Error(start.reason);
+  const data = {...walk, spawn, activeRegion:walk.regions.find(r=>r.id===start.regionId)};
+  const results=[];
+  const tasks=project.gameplay;
+  const finish=tasks.find(o=>o.type==='goal' && o.enabled);
+  const locked=tasks.find(o=>o.enabled && o.checkpointGate);
+  if (locked && !tasks.some(o=>o.enabled && o.type==='checkpoint')) {
+    const target=tasks.find(o=>o.type==='checkpoint') || locked;
+    throw Object.assign(Error(locked.name+' needs an active checkpoint. Enable one or change the gate.'),{target:target.id});
+  }
+  const bonus=tasks.filter(o=>o.optional && o.enabled);
+  const hurdles=project.objects.filter(o=>o.name==='Hurdle' && Math.abs(o.transform.position[0])<o.transform.scale[0]/2+.3)
+    .map(o=>o.transform.position[2]+1.26);
+  const routes=itineraries(layout);
+  if (bonus.length) {
+    const stops=bonus.map(o=>[o.position[0],o.position[2]]);
+    routes.push({kind:'bonus',jumps:[],points:[[0,layout.split],...stops]});
+  }
+  for (const {kind,points,jumps} of routes) {
+    let ticks=0, step=0, idle=0, launches=0;
+    const session=new GameSession(tasks,()=>ticks*1000/120);
+    const player=new WalkPlayer(data,tasks, o=>session.enabled.get(o.id));
+    const before=new Vector3();
+    const p=player.position;
+    const takeoffs=[...jumps,...hurdles];
+    const fail=(msg,target)=>{ throw Object.assign(Error(msg),{target,branch:kind}); };
+    for(;ticks<2800 && step<points.length && !session.won;ticks++) {
+      const [x,z]=points[step];
+      const dx=x-p.x,dz=z-p.z, d=Math.hypot(dx,dz);
+      if(d<.025) {step++;continue;}
+      before.copy(p);
+      const jump=dz<0 && player.grounded && takeoffs.some(at=>p.z<=at && p.z>at-.15);
+      if(jump) launches++;
+      player.step(1/120,dx/d,dz/d,jump);
+      constrainGates(session,player,before);
+      if(player.respawnVersion!==1 || p.y<spawn.y-2) break;
+      if(session.tick(p,1/120,data,player.grounded)==='caught') break;
+      idle=p.distanceToSquared(before)<1e-9?idle+1:0;
+      if(idle>15) break;
+    }
+    if(kind==='bonus') {
+      const missed=bonus.find(o=>!session.collected.has(o.id));
+      if(missed) fail('Check access to '+missed.name+'.',missed.id);
+      continue;
+    }
+    const seconds=ticks/120;
+    const label=kind==='bridge'?'Bridge':'Stepping stones';
+    if(project.timeLimit && seconds>=project.timeLimit)
+      fail(label+' needs more time. Increase the timer.');
+    if(p.z>layout.merge+.1 || step<3 || (kind==='stones' && launches<jumps.length)) {
+      const part=kind==='bridge'?'Bridge deck':'Stepping stone '+(p.z>-9?1:p.z>-12?2:3);
+      fail(label+' blocked. Check '+part+' and nearby obstacles.',project.objects.find(o=>o.name===part)?.id);
+    }
+    const missed=tasks.find(o=>o.enabled && (o.type==='checkpoint' && !session.visited.has(o.id) ||
+      o.type==='collectible' && !o.optional && !session.collected.has(o.id)));
+    if(missed) fail(label+' cannot reach '+missed.name+'. Check its position and order.',missed.id);
+    if(!finish || !session.won || session.finishedBy!==finish.id || !player.grounded || !session.hasRequiredItems)
+      fail(label+' cannot reach the finish. Check the exit and goal.',finish?.id);
+    results.push({kind,seconds,launches,goal:session.finishedBy,flags:[...session.visited],items:[...session.collected]});
+  }
+  return results;
 }

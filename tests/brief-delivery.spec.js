@@ -385,6 +385,8 @@ test('private · simulated session proxy, provider, complete design and interrup
 test.describe('small display',()=>{
   test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667}});
   test('touch · mobile prompt, race, exit and keyboard focus',async({page},info)=>{
+    await expect(page.locator('#plannerLabel')).toContainText('Built-in rules · 8,000 characters');
+    await expect(page.locator('#plannerLabel')).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('mobile.png')});
     await expect(page.locator('#firstIdea')).toBeInViewport({ratio:1});
     await expect(page.locator('#sendIdea')).toBeInViewport({ratio:1});
@@ -529,4 +531,598 @@ test.describe('one-handed play',()=>{
       await expect(page.locator('#gameHud')).toBeHidden();
     } finally { await client.detach(); }
   });
+});
+
+const forestFork='Ein Wald mit Weggabelung. Links eine sichere Brücke, rechts eine Abkürzung über Trittsteine. Beide führen zum selben Pflichtkontrollpunkt. Ein optionaler Kristall liegt seitlich. Der Ausgang bleibt bis zur Flagge gesperrt.';
+async function jumpForward(page,steps) {
+  await page.keyboard.down('Space');
+  await move(page,'w',steps);
+  await page.keyboard.up('Space');
+}
+async function cross(page,route,reverse=false) {
+  const stones=route==='stones';
+  const left=stones===reverse;
+  const steps=stones?15:30;
+  await move(page,'w',25);
+  await move(page,left?'a':'d',steps);
+  if(stones) {
+    await move(page,'w',44);
+    await jumpForward(page,25);
+    await jumpForward(page,56);
+  } else await move(page,'w',125);
+  await expect(page.locator('#walkTelemetry')).toContainText('-18.');
+  await move(page,left?'d':'a',steps);
+}
+test('fork · two playable routes, fall, missed flag, restart and narrow offline replay', async({page},info)=>{
+  await create(page,forestFork);
+  await expect(page.locator('#createdObjective')).toContainText('Bonus');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await save(page,info,'woodland');
+  const url=await exportGame(page,info,'woodland');
+  for(const mode of ['editor','offline']) {
+    if(mode==='editor') await page.click('#playCreated');
+    else {
+      await page.setViewportSize({width:375,height:667});
+      await offline(page,url);
+    }
+    const flags=page.locator('#gameCheckpoint');
+    const msg=page.locator('#gameMessage');
+    await expect(msg).toContainText('Bridge');
+    await expect(msg).toContainText('Stones');
+    await page.screenshot({path:info.outputPath(mode+'-junction.png')});
+    await move(page,'w',85);
+    await expect(page.locator('#walkTelemetry')).toContainText('falling');
+    await move(page,'',67);
+    await expect(page.locator('#walkTelemetry')).toContainText('grounded');
+    await cross(page,'bridge');
+    await move(page,'d',15);
+    await move(page,'w',53);
+    await move(page,'a',15);
+    await move(page,'w',40);
+    await expect(flags).toContainText('0 / 1');
+    await expect(msg).toContainText('Kontrollpunkt 1');
+    await expect(page.locator('#gameWin')).toBeHidden();
+    await expect(page.locator('#walkTelemetry')).toContainText('-27.54');
+    await move(page,'s',42);
+    await expect(flags).toContainText('1 / 1');
+    await move(page,'w',80);
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+    await page.click('#gameWinRestart');
+    await expect(flags).toContainText('0 / 1');
+    await cross(page,'stones');
+    await move(page,'w',108);
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+    await expect(page.locator('#gameScore')).toHaveText('0 / 1');
+    await page.screenshot({path:info.outputPath(mode+'-finish.png')});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBe(0);
+    if(mode==='editor') await page.keyboard.press('Escape');
+  }
+});
+
+test('fork revision · preserve manual changes, optional pickup and checkpoint across save and undo',async({page},info)=>{
+  await create(page,forestFork);
+  await page.click('#editCreated');
+  await manual(page);
+  await page.fill('#gamePrompt','How do I cross the fork?');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('jump twice');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await page.fill('#gamePrompt','');
+  await page.click('#gameBtn');
+  await move(page,'w',42);
+  await move(page,'d',36);
+  await expect(page.locator('#gameScore')).toHaveText('1 / 1');
+  await move(page,'a',66);
+  await move(page,'w',108);
+  await move(page,'d',30);
+  await move(page,'w',38);
+  await expect(page.locator('#gameCheckpoint')).toContainText('1 / 1');
+  await page.keyboard.press('Escape');
+  const before=await save(page,info,'bonus');
+  expect(before.resume).toEqual(before.gameplay.filter(o=>o.optional || o.type==='checkpoint').map(o=>o.id));
+  expect(before.objects.at(-1).transform.position[0]).toBe(4);
+  await page.fill('#gamePrompt','Mach es Nacht und verbreitere nur die Brücke.');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('2 → 3');
+  await page.click('#applyPrompt');
+  const night=await save(page,info,'wider');
+  expect(night.presentation.lighting).toBe('moonlight');
+  expect(night.objects.find(o=>o.name==='Bridge deck').transform.scale[0]).toBe(3);
+  const fixed=p=>p.objects.filter(o=>!['Bridge deck','Post','Rail'].includes(o.name));
+  expect(fixed(night)).toEqual(fixed(before));
+  for(const k of ['gameplay','walk','scenery','resume']) expect(night[k]).toEqual(before[k]);
+  const same=(actual,wanted)=>{
+    for(const k of ['gameplay','objects','walk','scenery','resume','presentation']) expect(actual[k]).toEqual(wanted[k]);
+  };
+  await page.click('#undoPrompt');
+  same(await save(page,info,'back'),before);
+  await page.click('#redoPrompt');
+  same(await save(page,info,'again'),night);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('wider.agc'));
+  await expect(page.locator('#resumeGame')).toBeVisible();
+  same(await save(page,info,'reopened'),night);
+  const url=await exportGame(page,info,'moonlight');
+  await page.click('#resumeGame');
+  await expect(page.locator('#gameScore')).toHaveText('1 / 1');
+  await expect(page.locator('#gameCheckpoint')).toContainText('1 / 1');
+  await move(page,'w',67);
+  await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:375,height:667});
+  await offline(page,url);
+  await expect(page.locator('#gameScore')).toHaveText('0 / 1');
+  await expect(page.locator('#gameCheckpoint')).toContainText('0 / 1');
+  await page.screenshot({path:info.outputPath('night-fork.png')});
+  await cross(page,'bridge');
+  await move(page,'w',108);
+  await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+});
+
+const desertFork='Race through amber dunes in the desert at sunset. Let me pick between a bridge on the right and stepping stones on the left. After they meet, pass checkpoints 2 then 1. Win at a lighthouse within 40 seconds.';
+test('fork variant · mirrored desert, reject out-of-order flags and reach the lighthouse',async({page},info)=>{
+  await create(page,desertFork);
+  const project=await save(page,info,'desert');
+  expect(project.objects[0].name).toBe('Amber Canyon');
+  expect(project.timeLimit).toBe(40);
+  expect(project.gameplay.filter(o=>o.type==='checkpoint').map(o=>o.name)).toEqual(['Checkpoint 2','Checkpoint 1']);
+  expect(project.gameplay.find(o=>o.type==='goal').name).toBe('Lighthouse');
+  const url=await exportGame(page,info,'dunes');
+  for (const mode of ['editor','offline']) {
+    if(mode==='editor') await page.click('#playCreated');
+    else await offline(page,url);
+    await expect(page.locator('#gameMessage')).toContainText('← Stones');
+    await cross(page,mode==='editor'?'stones':'bridge',true);
+    await move(page,'d',14);
+    await move(page,'w',50);
+    await move(page,'a',14);
+    await expect(page.locator('#gameCheckpoint')).toContainText('0 / 2');
+    await expect(page.locator('#gameMessage')).toContainText('Reach Checkpoint 2');
+    await page.screenshot({path:info.outputPath(mode+'-wrong-order.png')});
+    await move(page,'s',25);
+    await expect(page.locator('#gameCheckpoint')).toContainText('1 / 2');
+    await move(page,'w',90);
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+    if(mode==='editor') await page.keyboard.press('Escape');
+  }
+});
+
+test('fork repair · inaccessible flag or missing middle step invalidates a cached proof', async({page},info)=>{
+  await create(page,forestFork);
+  const saved=await save(page,info,'valid');
+  const flag=saved.gameplay.find(o=>o.type==='checkpoint');
+  await advanced(page,'gamePanel');
+  await page.selectOption('#gameObjectSelect',flag.id);
+  const flagX=page.locator('#game-position-x');
+  await flagX.fill('90');
+  await flagX.press('Tab');
+  await page.click('#promptTab');
+  await expect(page.locator('#stepHint')).toContainText(flag.name);
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  await page.click('#repairBtn');
+  await expect(page.locator('#gameObjectSelect')).toHaveValue(flag.id);
+  await flagX.fill('0');
+  await flagX.press('Tab');
+  await page.click('#promptTab');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.locator('.object-chip').filter({hasText:'Stepping stone 2'}).click();
+  await advanced(page,'objectPanel');
+  const stoneX=page.locator('[data-vector="position"][data-axis="x"]');
+  await stoneX.fill('5');
+  await stoneX.press('Tab');
+  await page.click('#promptTab');
+  await expect(page.locator('#stepHint')).toContainText('Stepping stone 2');
+  await expect(page.locator('#playState')).toHaveText('Review game');
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  await page.click('#repairBtn');
+  await expect(page.locator('#objectName')).toHaveValue('Stepping stone 2');
+  await page.click('#resetTransformBtn');
+  await page.click('#promptTab');
+  await expect(page.locator('#exportPlayableBtn')).toBeEnabled();
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  const repaired=await save(page,info,'repaired');
+  expect(repaired.gameplay).toEqual(saved.gameplay);
+  expect(repaired.objects).toEqual(saved.objects);
+});
+
+test('private · fork from a simulated service and one complete fallback on interrupted output',async({page,context},info)=>{
+  test.skip(await page.locator('#plannerMode option[value=web]').isDisabled(),'Private production build only');
+  await context.addCookies([{url:origin,name:'test_session',value:'test-only',httpOnly:true,secure:true}]);
+  const token=randomBytes(32).toString('base64url');
+  const requests=[], received=[], responses=[];
+  const createWebPlanner=process.env.AGC_TEST_SERVER ?
+    (await import(pathToFileURL(join(process.env.AGC_TEST_SERVER,'scripts/web-planner.mjs')).href)).createWebPlanner : sourcePlanner;
+  const planner=createWebPlanner({AGC_WEB_ORIGIN:origin,AGC_WEB_TOKENS:token,AGC_WEB_ENABLED:'1',
+    AGC_WEB_PROVIDER_KEY:'sk-'+'fixture'.repeat(6),AGC_WEB_PRIVATE:'1',AGC_WEB_BUDGET:'2'},{
+    async fetch(url,{body}) {
+      received.push(JSON.parse(body).input);
+      const brief='Desert fork, bridge right or stepping stones left. Checkpoints 2 then 1. Win at the lighthouse.';
+      if(received.length===1) return Response.json({status:'completed',output:[{type:'message',content:[
+        {type:'output_text',text:JSON.stringify({brief})}]}]});
+      let sent=false;
+      return new Response(new ReadableStream({pull(controller) {
+        if(sent) return controller.error(Error('Interrupted test stream'));
+        controller.enqueue(new TextEncoder().encode('{"status":"completed","output":['));
+        sent=true;
+      }}),{headers:{'Content-Type':'application/json'}});
+    },
+  });
+  planner.listen(0,'127.0.0.1');
+  await once(planner,'listening');
+  try {
+    await page.route('**/v1/plan',async route=>{
+      const req=route.request(), headers=await req.allHeaders();
+      expect(req.url()).toBe(origin+'/v1/plan');
+      expect(headers.cookie).toContain('test_session=test-only');
+      expect(headers.authorization).toBeUndefined();
+      expect(headers.origin).toBe(origin);
+      expect(headers['x-agc-csrf']).toBe('plan-v1');
+      requests.push(req.postDataJSON());
+      const result=await fetch('http://127.0.0.1:'+planner.address().port+'/v1/plan',{
+        method:'POST',headers:{origin,'Content-Type':headers['content-type'],Authorization:'Bearer '+token,
+          'X-AGC-CSRF':headers['x-agc-csrf'],'X-AGC-Request-Id':headers['x-agc-request-id']},body:req.postData()});
+      responses.push(result.status);
+      await route.fulfill({status:result.status,json:await result.json(),headers:{'X-AGC-Simulation':'1'}});
+    });
+    const prompt='Cross a dry canyon by a risky shortcut or a scenic detour. Reach the beacon after two flags in reverse.';
+    await create(page,prompt);
+    await expect(page.locator('#createdNotes')).toContainText('Simulation');
+    const simulated=await save(page,info,'simulated');
+    expect(simulated.objects[0].source.fileName).toBe('agc-v3-desert-right.glb');
+    expect(simulated.gameplay.filter(o=>o.type==='checkpoint').map(o=>o.name)).toEqual(['Checkpoint 2','Checkpoint 1']);
+    await page.click('#playCreated');
+    await cross(page,'stones',true);
+    await move(page,'w',108);
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+    await page.keyboard.press('Escape');
+    await page.click('#newSceneBtn');
+    await page.fill('#firstIdea',forestFork);
+    await page.dblclick('#sendIdea');
+    await expect(page.locator('#createdNotes')).toContainText('Lokal');
+    const fallback=await save(page,info,'interrupted');
+    expect(fallback.objects.filter(o=>o.name==='Bridge deck')).toHaveLength(1);
+    expect(fallback.objects[0].source.fileName).toBe('agc-v3-forest-left.glb');
+    expect(fallback.gameplay.map(o=>o.type)).toEqual(['trigger','collectible','checkpoint','goal']);
+    await page.click('#continueIdea');
+    await expect(page.locator('#gamePrompt')).toHaveValue(forestFork);
+    expect(requests).toEqual([{prompt},{prompt:forestFork}]);
+    expect(received).toEqual([prompt,forestFork]);
+    expect(responses).toEqual([200,502]);
+  } finally {
+    planner.closeAllConnections();
+    planner.close();
+  }
+});
+
+test('fork replacement · protect a modified project, stage a new game only by explicit request',async({page},info)=>{
+  await create(page,forestFork);
+  await page.click('#editCreated');
+  await manual(page);
+  const idea='Build a new game. An alpine trail with two routes. Collect two coins before the fork. Visit two checkpoints and collect a star.';
+  await page.fill('#gamePrompt',idea);
+  await expect(page.locator('#previewPrompt')).toHaveText('Create new game');
+  await page.click('#previewPrompt');
+  await page.click('#cancelChange');
+  await expect(page.locator('#gamePrompt')).toHaveValue(idea);
+  const original=await save(page,info,'protected');
+  expect(original.objects[0].name).toBe('Fernwood Trail');
+  expect(original.objects.at(-1).transform.position[0]).toBe(4);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#createdGame')).toBeVisible();
+  const changed=await save(page,info,'alpine');
+  expect(changed.objects[0].name).toBe('Glacier Pass');
+  expect(changed.gameplay.filter(o=>o.type==='checkpoint')).toHaveLength(2);
+  expect(changed.gameplay.find(o=>o.shape==='star').position[2]).toBeLessThan(-18);
+  await expect(page.locator('#createdObjective')).toContainText('2 × Coin → ← Bridge');
+  expect(changed.objects.map(o=>o.id)).not.toContain(original.objects.at(-1).id);
+  await page.click('#playCreated');
+  await cross(page,'bridge');
+  await expect(page.locator('#gameScore')).toHaveText('2 / 3');
+  await move(page,'w',108);
+  await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+});
+
+test.describe('touch fork',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667}});
+  test('fork touch · walk the bridge and jump twice offline using the screen controls',async({page,context},info)=>{
+    await create(page,forestFork);
+    await expect(page.locator('#playCreated')).toBeInViewport({ratio:1});
+    await offline(page,await exportGame(page,info,'touch-trail'));
+    const client=await context.newCDPSession(page);
+    async function press(key,steps,jump=false) {
+      const touches=[];
+      for (const k of jump?[key,'jump']:[key]) {
+        const control=page.locator('[data-key="'+k+'"]');
+        await expect(control).toBeInViewport({ratio:1});
+        const {x,y,width,height}=await control.boundingBox();
+        touches.push({id:touches.length+1,x:x+width/2,y:y+height/2});
+      }
+      await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:touches});
+      await move(page,'',steps);
+      await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    }
+    try {
+      await expect(page.locator('#gameMessage')).toContainText('Stones');
+      await page.screenshot({path:info.outputPath('touch-fork.png')});
+      await press('w',25);
+      await press('a',30);
+      await press('w',125);
+      await press('d',30);
+      await press('w',108);
+      await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+      await page.tap('#gameWinRestart');
+      await expect(page.locator('#gameCheckpoint')).toContainText('0 / 1');
+      await press('w',25);
+      await press('d',15);
+      await press('w',44);
+      await press('w',25,true);
+      await press('w',56,true);
+      await press('a',15);
+      await press('w',108);
+      await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+      await expect(page.locator('#gameWinStats')).toContainText('Bonus: 0 / 1');
+      await page.screenshot({path:info.outputPath('touch-finish.png')});
+    } finally {await client.detach();}
+  });
+});
+
+test('fork · a bonus survives a fall before the first flag, but cannot open the gate',async({page},info)=>{
+  await create(page,forestFork);
+  const url=await exportGame(page,info,'fall');
+  for(const mode of ['editor','offline']){
+    if(mode==='editor')await page.click('#playCreated');
+    else {
+      await page.setViewportSize({width:375,height:667});
+      await offline(page,url);
+    }
+    const score=page.locator('#gameScore'), flag=page.locator('#gameCheckpoint');
+    await move(page,'w',42);
+    await move(page,'d',36);
+    await expect(score).toHaveText('1 / 1');
+    await move(page,'a',36);
+    await move(page,'w',43);
+    await expect(page.locator('#walkTelemetry')).toContainText('falling');
+    await move(page,'',67);
+    await expect(page.locator('#walkTelemetry')).toContainText('grounded');
+    await expect(score).toHaveText('1 / 1',{timeout:900});
+    await expect(flag).toContainText('0 / 1');
+    // Walk through the same bonus a second time, then take the other route.
+    await move(page,'w',42);
+    await move(page,'d',36);
+    await expect(score).toHaveText('1 / 1');
+    await move(page,'a',66);
+    await move(page,'w',108);
+    await move(page,'d',30);
+    await move(page,'d',15);
+    await move(page,'w',53);
+    await move(page,'a',15);
+    await move(page,'w',40);
+    await expect(flag).toContainText('0 / 1');
+    await expect(page.locator('#gameWin')).toBeHidden();
+    await expect(page.locator('#gameMessage')).toContainText('Kontrollpunkt 1');
+    await move(page,'s',42);
+    await expect(flag).toContainText('1 / 1');
+    await move(page,'w',80);
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+    await expect(score).toHaveText('1 / 1');
+    await page.click('#gameWinRestart');
+    await expect(score).toHaveText('0 / 1');
+    if(mode==='editor')await page.keyboard.press('Escape');
+  }
+});
+
+import {scanFile} from './fixture.js';
+const roomIsland='Add a second island to my room scan with a portal, a wooden bridge, a lighthouse and a palm tree.';
+function enclosedRoom() {
+  return scanFile([-6,0,-6,-6,0,6,6,0,6,6,0,-6,-6,3,-6,-6,3,6,6,3,6,6,3,-6],
+    [0,1,2,0,2,3,0,4,1,1,4,5,1,5,2,2,5,6,2,6,3,3,6,7,3,7,0,0,7,4]);
+}
+
+async function playReturn(page,info,tag,project) {
+  const score=page.locator('#gameScore'),cue=page.locator('#gameMessage');
+  await expect(score).toHaveText('0 / 1');
+  await expect(cue).toContainText('blue portal');
+  await page.screenshot({path:info.outputPath(tag+'-room.png')});
+  await move(page,'w',38);
+  await expect(cue).toContainText('collect the gold gem');
+  const position=async()=>{
+    const text=await page.locator('#walkTelemetry').textContent();
+    expect(text).toContain('grounded');
+    return text.match(/-?\d+\.\d+/g).map(Number);
+  };
+  const [x,,z]=await position();
+  const deck=project.objects.find(o=>o.name==='Bridge deck').transform;
+  expect(Math.abs(x-deck.position[0])).toBeLessThan(deck.scale[0]/2);
+  expect(Math.abs(z-deck.position[2])).toBeLessThan(deck.scale[2]/2);
+  if (page.viewportSize().width<=650) {
+    const hud=await page.locator('#gameHud').boundingBox();
+    const toast=await page.locator('#toast').boundingBox();
+    expect(toast.y).toBeGreaterThan(hud.y+hud.height);
+  }
+  await page.screenshot({path:info.outputPath(tag+'-deck.png')});
+  for(let i=0;i<26 && await score.innerText()==='0 / 1';i++) await move(page,'w',6);
+  await expect(score).toHaveText('1 / 1');
+  await expect(page.locator('#gameWin')).toBeHidden();
+  await expect(cue).toContainText('return portal');
+  await page.screenshot({path:info.outputPath(tag+'-island.png')});
+  await move(page,'s',190);
+  await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+  const [rx,,rz]=await position();
+  const [sx,,sz]=project.walk.spawn;
+  expect(Math.hypot(rx-sx,rz-sz)).toBeLessThan(1.1);
+  await page.screenshot({path:info.outputPath(tag+'-return.png')});
+  await page.click('#gameWinRestart');
+  await expect(score).toHaveText('0 / 1');
+  await expect(cue).toContainText('blue portal');
+}
+
+test('room island · one English request, manual object, full portal quest and reversible night edit',async({page},info)=>{
+  const scan=enclosedRoom();
+  await writeFile(info.outputPath(scan.name),scan.buffer);
+  await page.setInputFiles('#fileInput',scan);
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
+  await manual(page);
+  const before=await save(page,info,'original-room');
+  expect(before.objects.at(-1).transform.position[0]).toBe(4);
+  await expect(page.locator('#promptLimits')).toContainText('400');
+  await page.fill('#gamePrompt',roomIsland);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('Take the blue portal');
+  await expect(page.locator('#applyPrompt')).toHaveText(/portal/i);
+  await page.click('#applyPrompt');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  const day=await save(page,info,'room-island');
+  // Include the saved editor camera, selection and route as well as the
+  // collision geometry, decorations, rules, manual object and player start.
+  const exact=(a,b)=>expect(a).toEqual(b);
+  expect(day.objects.slice(0,before.objects.length)).toEqual(before.objects);
+  expect(day.objects.filter(o=>o.portal)).toHaveLength(2);
+  expect(day.editor.bridgePath).toHaveLength(4);
+  expect(day.gameplay.map(o=>o.type)).toEqual(['collectible','goal']);
+  expect(day.scenery.map(o=>o.assetId)).toEqual(['lighthouse-small-v1','palm-tree-v1']);
+  const meadow=day.objects.find(o=>o.name==='Island meadow').transform;
+  for(const prop of day.scenery) for(const axis of [0,2])
+    expect(Math.abs(prop.position[axis]-meadow.position[axis])).toBeLessThan(meadow.scale[axis]/2);
+  await page.click('#undoPrompt');
+  exact(await save(page,info,'room-undo'),before);
+  await page.click('#redoPrompt');
+  exact(await save(page,info,'room-redo'),day);
+  const dayURL=await exportGame(page,info,'room-island');
+  await page.click('#gameBtn');
+  await playReturn(page,info,'day',day);
+  await page.keyboard.press('Escape');
+  await page.fill('#gamePrompt','Make it night and widen only the bridge.');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('2 → 3');
+  await page.click('#applyPrompt');
+  const night=await save(page,info,'night-island');
+  expect(night.presentation.lighting).toBe('moonlight');
+  expect(night.objects.find(o=>o.name==='Bridge deck').transform.scale[0]).toBe(3);
+  for(const k of ['gameplay','scenery','walk','route','timeLimit']) expect(night[k]).toEqual(day[k]);
+  expect(night.editor.bridgePath).toEqual(day.editor.bridgePath);
+  const unchanged=p=>p.objects.filter(o=>!['Bridge deck','Rail','Post'].includes(o.name));
+  expect(unchanged(night)).toEqual(unchanged(day));
+  await page.click('#undoPrompt');
+  exact(await save(page,info,'light-undo'),day);
+  await page.click('#redoPrompt');
+  exact(await save(page,info,'light-redo'),night);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('night-island.agc'));
+  await expect(page.locator('#chooseProjectScan')).toBeVisible();
+  await page.setInputFiles('#projectScanInput',scan);
+  await expect(page.locator('#projectStatus')).toContainText('Project opened');
+  exact(await save(page,info,'room-reopened'),night);
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  const url=await exportGame(page,info,'night-island');
+  await page.click('#gameBtn');
+  await playReturn(page,info,'night',night);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:375,height:667});
+  await offline(page,url);
+  await playReturn(page,info,'standalone',night);
+  await offline(page,dayURL);
+  await playReturn(page,info,'standalone-day',day);
+});
+
+test('private · visible limits before typing, no clipped web request or draft on a mode change',async({page},info)=>{
+  test.skip(await page.locator('#plannerMode option[value=web]').isDisabled(),'Private production build only');
+  const posts=[];
+  await page.route('**/v1/plan',route=>{
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{brief:'Make it night and widen the bridge.'}});
+  });
+  await page.setViewportSize({width:375,height:667});
+  const label=page.locator('#plannerLabel'), draft=page.locator('#firstIdea');
+  await expect(label).toHaveText('Web AI · 8,000 characters · May use credits');
+  await expect(label).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('web-mode.png')});
+  const exact='> Give this crossing more space after dark. '.padEnd(7999,'x')+'🌲';
+  const over=exact+'!';
+  await draft.fill(over);
+  await expect(page.locator('#sendIdea')).toBeDisabled();
+  await draft.press('Enter');
+  await expect(draft).toHaveValue(over);
+  await expect(page.locator('#ideaWarning')).toContainText('8,000');
+  await page.click('#plannerOptions summary');
+  await page.selectOption('#plannerMode','rules');
+  await expect(label).toContainText('Built-in rules · 8,000');
+  await expect(draft).toHaveValue(over);
+  await expect(page.locator('#sendIdea')).toBeDisabled();
+  await draft.fill(exact);
+  await expect(page.locator('#sendIdea')).toBeEnabled();
+  await page.setViewportSize({width:1060,height:740});
+  await create(page,'Two islands connected by a wooden bridge. One crystal to unlock the gate.');
+  await page.click('#editCreated');
+  const input=page.locator('#gamePrompt'), limit=page.locator('#promptLimits');
+  await expect(input).toHaveValue('');
+  await expect(limit).toContainText('Built-in rules · 400 characters · Web AI · 8,000');
+  await input.fill(over);
+  await input.press('Enter');
+  await expect(input).toHaveValue(over);
+  await expect(page.locator('#previewPrompt')).toBeDisabled();
+  await expect(page.locator('#webEdit')).toBeHidden();
+  await expect(limit).toContainText('Over 8,000');
+  expect(posts).toEqual([]);
+  await input.fill(exact);
+  await expect(page.locator('#previewPrompt')).toBeDisabled();
+  await page.click('#webEdit');
+  await expect(page.locator('#promptStatus')).toContainText('Simulation');
+  await expect(page.locator('#promptStatus')).toContainText('→');
+  await expect(page.locator('#applyPrompt')).toBeEnabled();
+  await expect(input).toHaveValue(exact);
+  expect(posts).toEqual([{prompt:exact}]);
+});
+
+test('fork boundaries · a fall resets the mandatory coin and a scripted bonus but not the passive one',async({page},info)=>{
+  await create(page,'A forest fork. Collect a coin before the fork. One bonus crystal and one optional star. Unlock the gate at the checkpoint.');
+  const project=await save(page,info,'with-rules');
+  const star=project.gameplay.find(o=>o.optional && o.shape==='star');
+  star.rules=[{event:'collected',action:{type:'showMessage',text:'Bonus star picked up'}}];
+  await page.reload();
+  await page.setInputFiles('#projectInput',{name:'with-rules.agc',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project))});
+  await expect(page.locator('#projectStatus')).toContainText('Generated world opened');
+  await page.click('#gameBtn');
+  const score=page.locator('#gameScore');
+  await move(page,'w',42);
+  await expect(score).toHaveText('1 / 3');
+  await move(page,'d',36);
+  await move(page,'s',10);
+  await expect(score).toHaveText('3 / 3');
+  await expect(page.locator('#gameMessage')).toContainText('Bonus star picked up');
+  await move(page,'a',36);
+  await move(page,'w',53);
+  await expect(page.locator('#walkTelemetry')).toContainText('falling');
+  await move(page,'',67);
+  await expect(page.locator('#walkTelemetry')).toContainText('grounded');
+  await expect(score).toHaveText('1 / 3');
+  await move(page,'w',42);
+  await expect(score).toHaveText('2 / 3');
+  await move(page,'d',36);
+  await expect(score).toHaveText('2 / 3');
+  await move(page,'s',10);
+  await expect(score).toHaveText('3 / 3');
+  await expect(page.locator('#gameMessage')).toContainText('Bonus star picked up');
+  await page.click('#gameRestart');
+  await expect(score).toHaveText('0 / 3');
+});
+
+test('room extras · keep existing mission, state the missing prop and preview only valid additions',async({page},info)=>{
+  await page.setInputFiles('#fileInput',enclosedRoom());
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
+  await page.fill('#gamePrompt','Give me a mission in this room to collect two coins.');
+  await page.click('#previewPrompt');
+  await page.click('#applyPrompt');
+  const original=await save(page,info,'existing');
+  expect(original.gameplay.filter(o=>o.shape==='coin')).toHaveLength(2);
+  await page.fill('#gamePrompt','Build a second island with a portal, a bridge, a palm tree and a moon puppy.');
+  await page.click('#previewPrompt');
+  const review=page.locator('#promptStatus');
+  await expect(review).toContainText('Existing game rules kept');
+  await expect(review).toContainText('Not found locally: moon puppy');
+  await page.click('#applyPrompt');
+  const after=await save(page,info,'extended');
+  expect(after.gameplay).toEqual(original.gameplay);
+  expect(after.route).toEqual(original.route);
+  expect(after.objects.filter(o=>o.portal)).toHaveLength(2);
+  expect(after.scenery.map(o=>o.assetId)).toEqual(['palm-tree-v1']);
 });

@@ -1,3 +1,4 @@
+import { crossingFrom } from './route-layout.js';
 // This recipe is also used to reopen a generated landscape without asking for
 // a second file. Keep v1 byte-stable. Other models always use the GLB picker.
 const palettes = {
@@ -7,7 +8,8 @@ const palettes = {
   mountain: [0x9ab0af,0x65767d,0x455169,0xe1eff4],
 };
 export function terrainFile(name) {
-  const match = /^agc-v[12]-(island|forest|desert|mountain)-(22|34)\.glb$/.exec(name);
+  const fork = crossingFrom(name);
+  const match = fork ? [name, name.split('-')[2], '34'] : /^agc-v[12]-(island|forest|desert|mountain)-(22|34)\.glb$/.exec(name);
   if (!match) return;
   const [,world,span] = match, length = Number(span);
   const [grass,road,earth,ridge] = palettes[world];
@@ -30,7 +32,7 @@ export function terrainFile(name) {
     const z=3-i;
     const wing = s => {
       const t = (i*71+43*s+79)%29/29;
-      if (name.startsWith('agc-v2-')) {
+      if (fork || name.startsWith('agc-v2-')) {
         // Interpolate neighbouring ridge crests over several metres. Keep
         // integer phase inputs so browsers reproduce the same terrain bytes.
         const step=world==='mountain'?5:world==='desert'?8:4;
@@ -44,6 +46,28 @@ export function terrainFile(name) {
       const h = coast ? -.4 : (.55+t*2.1)*(world==='mountain'?2.6:1);
       return [[s*1.46,0,z],[s*(5.1+t*.75),0,z],[s*(6.3+t),h,z],[s*(7+t),-2,z]];
     };
+    if (fork) {
+      if (z < fork.entry && z > fork.exit) { last = null; continue; }
+      // Paint diverging lanes into the collision mesh, with a single
+      // shared trail beyond the crossing. A narrow neck supports the gate.
+      const taper = Math.max(0,Math.min(1,Math.min(-z-1, z+19)/4));
+      const width = 1-Math.max(0, Math.min(1,(-z-25)/3))*.78;
+      const edge = sign => wing(sign).slice(1).map(([x,y,z])=>[x*width,y*width,z]);
+      const tracks = fork.branches.map(b=>({x:b.x*taper,kind:b.kind})).sort((a,b)=>a.x-b.x);
+      const middle = (tracks[0].x+tracks[1].x)/2;
+      const row = [...edge(-1).reverse(),[tracks[0].x-1,0,z],
+        [middle-.05-taper*1.28,0,z],[middle+.05+taper*1.28,0,z],
+        [tracks[1].x+1,0,z],...edge(1)];
+      const lane = i => !taper ? road : tracks[i].kind==='bridge' ? 0xf1b854 : 0x5ed6ca;
+      const tints=[earth,ridge,grass,lane(0),taper?grass:road,lane(1),grass,ridge,earth];
+      if (last) for (let j=0;j<tints.length;j++) {
+        const light=.88+((i*47+j*23)%13)*.01;
+        triangle(last[j],last[j+1],row[j],tints[j],light);
+        triangle(row[j],last[j+1],row[j+1],tints[j],light+.03);
+      }
+      last=row;
+      continue;
+    }
     const row = [...wing(-1).reverse(),...wing(1)];
     if (last) for (let j=0;j<7;j++) {
       const tint = [earth,ridge,grass,road,grass,ridge,earth][j];

@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="Status des GitHub-Pages-Workflows" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Entwicklungsstand MVP" />
-  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v14-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v14" />
+  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v15-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v15" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Lokale Entwicklung mit Node.js ab Version 22" />
 </p>
 
@@ -142,9 +142,13 @@ Die Daten stehen im [Messprotokoll](AGC_PROGRESS.md) und in der [JSON-Datei mit 
 
 Schreibe in der leeren Szene «Ein Waldlauf mit vier Kontrollpunkten und einem Zeitlimit von 45 Sekunden.» Wähle **Spiel erstellen** und **Jetzt spielen**. Mit **W** läufst du, mit **Space** springst du, mit **V** wechselst du die Kamera und mit **Esc** kehrst du zurück.
 
+Versuche «Weggabelung im Wald mit einer sicheren Brücke, Trittsteinen als Abkürzung und einem Bonuskristall. Der Kontrollpunkt öffnet den Ausgang.» Folge der goldenen Spur zur Brücke oder springe von den ersten beiden türkisen Steinen ab. Geh auf der anderen Seite zur Flagge in der Mitte. AGC prüft beide Wege bis zum Sieg. Blockiert eine Änderung einen Weg, führt **Review gameplay** zum betroffenen Objekt. Nach einem Sturz vor der ersten Flagge bleibt der Bonuskristall erhalten. Er zählt nur einmal. Für das Tor brauchst du die Flagge. **Restart** setzt den Zähler zurück.
+
 Die eingebauten Regeln verarbeiten bis zu 8’000 Zeichen auf Deutsch oder Englisch und prüfen den Weg bis zum Ziel mit der Spielfigur. Das Ergebnis nennt Abweichungen. Unter **Weiter bearbeiten** kannst du «Night» ausprobieren. Prüfe die Vorschau und übernimm die Änderung. **Speichern** sichert die generierte Welt ohne separate Modelldatei. **Export playable ZIP** liefert ein eigenständig spielbares Spiel.
 
 Die Standardversion funktioniert ohne Installation. Die [optionale Web-KI](docs/web-planner.md) ist eine getrennte Konfiguration. AGC Local bleibt verfügbar.
+
+Am Eingabefeld siehst du den Modus und die Textgrenze. Für eine neue Spielidee erlauben die eingebauten Regeln und die Web-KI 8’000 Zeichen. Der Chat über AGC Local erlaubt 400. Bei Überlänge bleibt der Entwurf im Feld und AGC sendet nichts.
 
 ### Automatisch starten
 
@@ -183,6 +187,8 @@ Probiere «Füge eine Insel mit einer Brücke und einen Baum hinzu» oder «Make
 Du kannst den Wunsch auf mehrere Sätze verteilen, etwa «Build a large island with a bridge. On it, add a small lighthouse and a palm tree. Set the scene to night.» Falls du die Inselgrösse offenlässt und die Modelle den Weg versperren würden, prüft AGC eine grössere Insel mit 12 × 12 m.
 
 Wenn AGC in einem geschlossenen Raum Platz für einen alternativen Zugang findet, bietet die Vorschau **Use portal and bridge** an. Betritt die blaue Bodenplatte, um zur Aussenplattform mit Brücke zu gelangen. Verlasse die Platte, bevor du sie für den Rückweg erneut betrittst. AGC prüft beide Richtungen und lässt die Wände des Scans intakt.
+
+Für einen Zugang per Portal versuche «Baue eine zweite Insel mit einem Portal, einer Holzbrücke, einem Leuchtturm und einer Palme.» In einem Raum ohne Mission oder Zeitlimit enthält die Vorschau auch einen goldenen Edelstein und ein Rückkehrziel. Wähle **Use portal and bridge** und dann **Game Test**. Hole den Edelstein auf der Insel und kehre durch das Portal zum Ziel im Raum zurück. Eine bestehende Mission bleibt erhalten.
 
 **Küstenansicht.** Bei Inseln mit intakter Brücke und Wegführung erscheinen Sandweg, Felsbuchten, Wildblumen, Brandung und Holzplanken in **Walk Test**, **Game Test** und neu exportierten Spielen. Die fernen Inseln sind Kulisse. Der Weg und die Kollisionsflächen bleiben erhalten.
 
@@ -438,7 +444,7 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 Die Projektdatei speichert Modellkennungen samt Version. Muss AGC beim Öffnen Online-Modelle nachladen, bestätige den Download von GitHub oder tevy.dev. **Export playable ZIP** bettet jedes verwendete Modell einmal ein, einschliesslich der Online-Modelle. So läuft das Spiel auch offline.
 
-- AGC öffnet [Projektversionen 1–14](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Tore und verpflichtende Kontrollpunkte verwenden **v14**. Einfache Tormissionen ohne Zeitlimit können gesammelte Objekte zum Fortsetzen speichern. Exporte starten frisch. Drehende Scan-Kopien erfordern **v13**, Portalpaare **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
+- AGC öffnet [Projektversionen 1–15](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Bonusobjekte und Tore mit Kontrollpunktbedingung verwenden **v15**. Andere Tore und verpflichtende Kontrollpunkte verwenden **v14**. Einfache Tormissionen ohne Zeitlimit können gesammelte Objekte zum Fortsetzen speichern. Exporte starten frisch. Drehende Scan-Kopien erfordern **v13**, Portalpaare **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
 - **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Bei Scan-Kopien speichern Entwürfe und Projekte auch den Auswahlrahmen und gegebenenfalls eine binäre Kontur von 96 × 96 Pixeln. Die ursprüngliche Geometrie, Texturen, Prompts und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und dem Originalmodell oder seiner GLB-Kopie kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
 - Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
 - Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.

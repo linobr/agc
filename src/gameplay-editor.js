@@ -16,13 +16,20 @@ const colors = { trigger:0x3485dd, goal:0x23a965, checkpoint:0x1872ee };
 const labels = { showMessage:'Show message', activate:'Activate object', deactivate:'Deactivate object', completeObjective:'Mark objective complete', finishGame:'Finish game' };
 const option = (value,text) => { const o=document.createElement('option'); o.value=value; o.textContent=text; return o; };
 
+function initiallyOpen(gate, definitions) {
+  return !gate.checkpointGate && !definitions.some(o => o.type==='collectible' && !o.optional);
+}
+
 function optionalFlag(editor, field, text) {
   const label = document.createElement('label'), input = document.createElement('input');
   label.className = 'walk-toggle';
   input.type = 'checkbox';
   input.onchange = () => editor.edit(o => {
     if (input.checked) o[field] = true;
-    else delete o[field];
+    else {
+      delete o[field];
+      if (field==='gate') delete o.checkpointGate;
+    }
   });
   label.append(input, ' ' + text);
   return input;
@@ -60,7 +67,11 @@ export class GameplayEditor {
     $('gameEnabled').onchange=()=>this.edit(o=>{o.enabled=$('gameEnabled').checked;});
     $('gameRequireAll').onchange=()=>this.edit(o=>{o.requireAll=$('gameRequireAll').checked;});
     this.requireCheckpoints = optionalFlag(this, 'requireCheckpoints', 'Require checkpoints in list order');
-    this.gate = optionalFlag(this, 'gate', 'Solid gate until all items are collected');
+    this.gate = optionalFlag(this, 'gate', 'Solid gate until all required items are collected');
+    this.checkpointGate = optionalFlag(this, 'checkpointGate', 'Also wait for checkpoints');
+    this.optional = optionalFlag(this, 'optional', 'Bonus only · not required to finish');
+    $('collectibleOptions').after(this.optional.parentElement);
+    $('gameRuleSection').before(this.checkpointGate.parentElement);
     $('gameGoalOptions').append(this.requireCheckpoints.parentElement);
     $('gameRuleSection').before(this.gate.parentElement);
     for (const field of ['position','size']) for (const axis of ['x','y','z']) $(`game-${field}-${axis}`).onchange=()=>this.edit(o=>{
@@ -178,7 +189,7 @@ export class GameplayEditor {
       this.updateNode(o, node);
       if (o.type === 'enemy') node.userData.animate(null, true, o.enabled);
       if (o.type === 'collectible') node.userData.animate(0, false, o.enabled);
-      if (o.gate) node.userData.setGateState(!proposal.definitions.some(item => item.type === 'collectible'), o.enabled, false);
+      if (o.gate) node.userData.setGateState(initiallyOpen(o,proposal.definitions), o.enabled, false);
       this.previewGroup.add(node);
     }
     const path = proposal.route;
@@ -259,6 +270,10 @@ export class GameplayEditor {
     this.requireCheckpoints.checked = !!o.requireCheckpoints;
     this.gate.parentElement.hidden = o.type !== 'trigger';
     this.gate.checked = !!o.gate;
+    this.checkpointGate.parentElement.hidden = !o.gate;
+    this.checkpointGate.checked = !!o.checkpointGate;
+    this.optional.parentElement.hidden = o.type!=='collectible';
+    this.optional.checked = !!o.optional;
     this.gate.disabled = !!o.rules.length;
     this.gate.parentElement.title = o.rules.length ? 'Remove trigger rules to use a solid gate.' : '';
     $('collectibleOptions').hidden = o.type !== 'collectible' || !!o.scanCopy;
@@ -316,7 +331,7 @@ export class GameplayEditor {
       const root=this.nodes.get(o.id);
       if (o.gate) {
         const enabled = session ? session.enabled.get(o.id) : o.enabled;
-        const open = session ? session.collected.size === session.total : !this.definitions.some(item => item.type === 'collectible');
+        const open = session ? session.gateOpen(o) : initiallyOpen(o,this.definitions);
         root.visible = !session || enabled;
         root.userData.setGateState(open, enabled, !session && o.id === this.selectedId);
         continue;

@@ -2,6 +2,8 @@ import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresent
 import { validateGameplay } from "./gameplay.js";
 import { containsKey, validSceneryPlan } from './prompt-plan.mjs';
 // Write the earliest version that understands every feature in the project.
+const hasBranchRules = gameplay => Array.isArray(gameplay) && gameplay.some(o => o &&
+  (Object.hasOwn(o, 'checkpointGate') || Object.hasOwn(o, 'optional')));
 const hasLocks = gameplay => Array.isArray(gameplay) && gameplay.some(o => o &&
   (Object.hasOwn(o, 'gate') || Object.hasOwn(o, 'requireCheckpoints')));
 const hasCopy = gameplay => Array.isArray(gameplay) && gameplay.some(o => o?.scanCopy !== undefined);
@@ -15,6 +17,7 @@ const hasCheckpoint = gameplay => Array.isArray(gameplay) && gameplay.some(objec
 export const validTimeLimit = seconds => Number.isInteger(seconds) && seconds >= 10 && seconds <= 600;
 export const MAX_SCENERY = 48;
 export function projectVersion(gameplay, route, presentation, timeLimit, scenery, objects) {
+  if (hasBranchRules(gameplay)) return 15;
   if (hasLocks(gameplay)) return 14;
   if (hasCopy(gameplay)) return 13;
   if (hasPortal(objects)) return 12;
@@ -85,16 +88,17 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 14) {
+  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 15) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 14.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 15.`);
   }
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
   // Check the declared version before migration clears gameplay in v1 and v2.
   const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
   const usesV7 = hasShape(p.gameplay) || p.presentation?.lighting === 'moonlight';
   const usesV8 = hasCheckpoint(p.gameplay) || p.timeLimit !== undefined;
-  requireValue((p.version === 14) === hasLocks(p.gameplay), 'gates or required checkpoints need version 14');
+  requireValue((p.version === 15) === hasBranchRules(p.gameplay), 'bonus pickups and checkpoint gates need version 15');
+  if (p.version < 15) requireValue((p.version === 14) === hasLocks(p.gameplay), 'gates or required checkpoints need version 14');
   if (p.version === 13) requireValue(hasCopy(p.gameplay), 'version 13 requires a scan copy');
   else if (p.version < 13) requireValue(!hasCopy(p.gameplay), 'scan copies require version 13');
   if (p.version === 12) requireValue(hasPortal(p.objects), 'version 12 requires a portal pair');
@@ -202,14 +206,18 @@ export function parseProject(text) {
       p.gameplay.some(o => o.type === "goal" && o.requireAll),
       "route requires a collectible and a goal that requires all collectibles");
   }
-  // A resume point is a list of ordinary pickup IDs, never a player pose,
-  // code, or arbitrary rule state. The player always restarts on safe ground.
+  // Only active pickups and a prefix of the ordered flags. Never accept
+  // coordinates or arbitrary rule state from a saved run.
   if (p.resume !== undefined) {
+    const flags = p.version===15 && p.gameplay.some(o=>o.requireCheckpoints)
+      ? p.gameplay.filter(o=>o.type==='checkpoint' && o.enabled).map(o=>o.id) : [];
     const allowed=new Set(p.gameplay.filter(o=>o.type==='collectible' && o.enabled).map(o=>o.id));
-    requireValue(p.version===14 && !p.timeLimit && p.gameplay.some(o=>o.gate) &&
-      !p.gameplay.some(o=>o.rules.length || o.requireCheckpoints) && Array.isArray(p.resume) &&
-      p.resume.length>0 && p.resume.length<=allowed.size && p.resume.every(id=>allowed.delete(id)),
-      'resume requires unique pickup IDs in an untimed gate mission');
+    let next=0;
+    requireValue(p.version>=14 && !p.timeLimit && p.gameplay.some(o=>o.gate) &&
+      !p.gameplay.some(o=>o.rules.length || p.version===14 && o.requireCheckpoints) &&
+      Array.isArray(p.resume) && p.resume.length>0 && p.resume.length<=allowed.size+flags.length &&
+      p.resume.every(id=>allowed.delete(id) || (next<flags.length && id===flags[next++])),
+      'resume requires unique pickup IDs and ordered checkpoint IDs in an untimed gate mission');
   }
   const e = p.editor;
   requireValue(isRecord(e) && typeof e.collidersVisible === "boolean", "collider visibility");

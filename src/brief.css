@@ -24,3 +24,7 @@
   #plannerOptions { margin:0; }
   #plannerOptions summary { padding:5px 0; }
 }
+
+.prompt-limits { color:#bdecda; font:500 12px/1.35 system-ui,sans-serif; margin:0 6px 6px; overflow-wrap:anywhere; }
+.prompt-limits.exceeded { color:#ffd298; }
+#plannerLabel.exceeded { color:#913b13; }

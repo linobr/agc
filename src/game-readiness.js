@@ -252,10 +252,10 @@ function timeLimitProblem(graph, spawn, seconds) {
 // Treat rules as possible, even if a wall or another action may prevent them
 // from firing. This can prove a game has no configured way to finish, but
 // cannot prove that a player can actually reach its gameplay objects.
-export function inspectGameReadiness(definitions, { reachedGoal, hasScan, hasWalkData, hasSpawn, walkData, timeLimit = 0, scenery = [], route }) {
+export function inspectGameReadiness(definitions, { reachedGoal, paths, hasScan, hasWalkData, hasSpawn, walkData, timeLimit = 0, scenery = [], route }) {
   const byId = new Map(definitions.map(object => [object.id, object]));
   const writes = new Map(definitions.map(o => [o, finalWrites(o)]));
-  const pickups = definitions.filter(o => o.type === 'collectible');
+  const pickups = definitions.filter(o => o.type === 'collectible' && !o.optional);
   const graph = { definitions, byId, writes, pickups, excluded: new Set() };
   const { active: pending, noLeave, possible: hasWinCondition, locked, disabled, activators, conflict } = finishPaths(graph);
   const inactiveCollectibles = pickups.filter(o => !pending.has(o));
@@ -264,6 +264,10 @@ export function inspectGameReadiness(definitions, { reachedGoal, hasScan, hasWal
   if (!hasScan) blockers.push('Import a GLB scan or another supported mesh to validate the spawn.');
   else if (!hasWalkData) blockers.push('Recalculate walk surfaces to validate the spawn.');
   else if (!hasSpawn) blockers.push('Place a valid spawn or try Auto Spawn / Reset.');
+  if (paths?.failure) blockers.push(paths.failure);
+  else if (definitions.some(o=>o.checkpointGate && o.enabled) &&
+           !definitions.some(o=>o.type==='checkpoint' && pending.has(o)))
+    blockers.push('Add or enable a checkpoint to unlock the gate.');
   if (!hasWinCondition) {
     if (conflict) {
       const [a, b] = conflict;
@@ -310,7 +314,7 @@ export function inspectGameReadiness(definitions, { reachedGoal, hasScan, hasWal
     const needsCheckpoints = [...pending].some(object => object.type === 'goal' && object.requireCheckpoints);
     const required = new Set();
     for (const object of pending) {
-      if (object.type === 'goal' || (object.type === 'collectible' && needsCollectibles) ||
+      if (object.type === 'goal' || (object.type === 'collectible' && !object.optional && needsCollectibles) ||
           (object.type === 'checkpoint' && needsCheckpoints) || finishes(object, noLeave))
         required.add(object);
     }
@@ -325,7 +329,7 @@ export function inspectGameReadiness(definitions, { reachedGoal, hasScan, hasWal
     const budget = { cells: 2048, contacts: 32000 };
     const samples = new Map();
     for (const object of candidates) {
-      if (object.id===reachedGoal) continue;
+      if (object.id===reachedGoal || paths?.contacts?.has(object.id)) continue;
       // Objects can occupy exactly the same zone, including spawn triggers.
       const key = [...object.position, ...object.size].join(',');
       if (!samples.has(key)) samples.set(key, inspectContactSupport(object, walkData, budget));

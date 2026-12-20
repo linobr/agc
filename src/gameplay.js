@@ -19,7 +19,7 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
   for (const o of definitions) {
     const fields = o?.type === 'enemy' ? ['behavior','speed','radius','axis']
       : o?.type === 'launchpad' ? ['surface'] : o?.type === 'goal' ? ['requireAll', 'requireCheckpoints']
-      : o?.type === 'trigger' ? ['gate'] : o?.type === 'collectible' ? ['shape'] : [];
+      : o?.type === 'trigger' ? ['gate','checkpointGate'] : o?.type === 'collectible' ? ['shape','optional'] : [];
     if (o?.type === 'collectible' || o?.type === 'launchpad') fields.push('scanCopy');
     keys(o, ['id','name','type','position','size','enabled','rules', ...fields]);
     if (Object.hasOwn(o, 'scanCopy')) {
@@ -44,6 +44,8 @@ export function validateGameplay(definitions, sceneIds = new Set()) {
     check(Array.isArray(o.rules) && o.rules.length <= GAME_LIMITS.rules, 'at most eight rules per object');
     if (o.type === 'collectible' && Object.hasOwn(o, 'shape'))
       check(typeof o.shape === 'string' && Object.hasOwn(COLLECTIBLE_SHAPES, o.shape), 'collectible shape');
+    if (Object.hasOwn(o,'optional')) check(typeof o.optional === 'boolean', 'optional pickup');
+    if (Object.hasOwn(o,'checkpointGate')) check(o.gate && typeof o.checkpointGate === 'boolean', 'checkpoint gate');
     if (o.type === 'goal') {
       check(typeof o.requireAll === 'boolean', 'goal requireAll flag');
       check(!Object.hasOwn(o, 'requireCheckpoints') || typeof o.requireCheckpoints === 'boolean', 'goal requireCheckpoints flag');
@@ -94,6 +96,7 @@ export class GameSession {
     this.gates = this.definitions.filter(o => o.gate);
     this.checkpoints = this.definitions.filter(o => o.type === 'checkpoint');
     this.checkpointGoals = this.definitions.filter(o => o.requireCheckpoints);
+    this.requiredItems = this.definitions.filter(o => o.type==='collectible' && !o.optional);
     this.clock = clock;
     this.restart();
   }
@@ -112,6 +115,11 @@ export class GameSession {
     this.pausedAt = null;
   }
   get paused() { return this.pausedAt !== null; }
+  get hasRequiredItems() { return this.requiredItems.every(o => this.collected.has(o.id)); }
+  gateOpen(gate) {
+    return this.hasRequiredItems && (!gate.checkpointGate ||
+      (this.checkpointProgress.total>0 && !this.nextCheckpoint));
+  }
   get requiresCheckpoints() { return this.checkpointGoals.some(o => this.enabled.get(o.id)); }
   get nextCheckpoint() {
     return this.checkpoints.find(o => this.enabled.get(o.id) && !this.visited.has(o.id));
@@ -125,7 +133,7 @@ export class GameSession {
     return { count, total };
   }
   isGoalLocked(o) {
-    return (o.requireAll && this.collected.size < this.total) || !!(o.requireCheckpoints && this.nextCheckpoint);
+    return (o.requireAll && !this.hasRequiredItems) || !!(o.requireCheckpoints && this.nextCheckpoint);
   }
   time() { return Math.max(0, ((this.pausedAt ?? this.clock()) - this.started) / 1000); }
   setPaused(value) {
@@ -135,6 +143,9 @@ export class GameSession {
       this.started += this.clock() - this.pausedAt;
       this.pausedAt = null;
     }
+  }
+  get requiredScore() {
+    return this.requiredItems.filter(o=>this.collected.has(o.id)).length+'/'+this.requiredItems.length;
   }
   get showingGoalHint() { return this.goalLocked && !this.grace && !this.won && !this.mustReenter; }
   get message() {
@@ -146,9 +157,11 @@ export class GameSession {
       const { count, total } = this.checkpointProgress;
       return `Reach ${this.nextCheckpoint.name} next (${count}/${total} checkpoints).`;
     }
-    if (this.gateBlocked && !this.won && this.collected.size < this.total)
-      return `Collect all items to open the gate (${this.collected.size}/${this.total}).`;
-    if (this.showingGoalHint) return `Collect all items first (${this.collected.size}/${this.total}).`;
+    if (this.gateBlocked && !this.won && this.nextCheckpoint && this.gates.some(o=>o.checkpointGate))
+      return 'Reach '+this.nextCheckpoint.name+' to open the gate.';
+    if (this.gateBlocked && !this.won && !this.hasRequiredItems)
+      return `Collect all ${this.total>this.requiredItems.length?'required ':''}items to open the gate (${this.requiredScore}).`;
+    if (this.showingGoalHint) return `Collect all ${this.total>this.requiredItems.length?'required ':''}items first (${this.requiredScore}).`;
     return this.ruleMessage;
   }
   finish(sourceId) { this.won = true; this.finishedBy = sourceId; this.elapsed = this.time(); }

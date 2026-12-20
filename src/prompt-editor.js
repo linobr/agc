@@ -1,5 +1,5 @@
 import { initBriefEntry, helpRequest, explainIdea } from './brief-entry.js';
-import { parseBrief, parseRevision, overBriefLimit } from './game-brief.js';
+import { parseBrief, parseRevision, overBriefLimit, overShortLimit } from './game-brief.js';
 import { privateSite, webPlan } from './web-planner.js';
 import { requestedFinish, lightForBrief } from './brief-world.js';
 import { createStarterGame as scanRoute } from './starter-game.js';
@@ -149,7 +149,7 @@ function describeScenery(groups, combined = false) {
   return 'Add ' + labels.join(', ') + (combined ? '.' : '. Decorative only. Your game stays the same.');
 }
 
-export function initPromptEditor({ createGame, revision, captureDeck, play, edit, save, scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
+export function initPromptEditor({ createGame, revision, captureDeck, captureBuildView, play, edit, save, scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
   const redo = $('redoPrompt'), localPreview = $('localPreview'), meter = $('promptUsage');
@@ -538,7 +538,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
     if (intent) return { intent, brief };
     const combined = matchBuild(brief, sceneName);
     if (combined) {
-      const provider = mode === 'talk' && !confirmed && !libraryFirst.checked && openAi.active && !openAi.limited;
+      const provider = !combined.intent.portal && mode === 'talk' && !confirmed && !libraryFirst.checked && openAi.active && !openAi.limited;
       return { brief, combined, intent: !provider && combined.intent, fallback: combined.intent };
     }
     if (!requiresWalkBuild(brief, sceneName)) return;
@@ -627,13 +627,15 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
   function briefEdit(text) {
     if (!text || containsKey(text)) return;
     if (overBriefLimit(text)) return 'over';
-    if (helpRequest(text)) return !openAi.active || text.length>400 ? 'help' : null;
+    if (mode==='talk' && overShortLimit(text)) return 'long';
+    if (helpRequest(text)) return !openAi.active || overShortLimit(text) ? 'help' : null;
+    if (/^(?:(?:please |bitte )?(?:start|make|build|create|design|starte|erstelle?|baue?|mach[e]?) (?:me |mir )?(?:a |an |ein |eine )?)?(?:new (?:game|world|level)|neue[sn]? (?:spiel|welt|level))\b/i.test(text)) return 'new';
     const edit=parseRevision(text);
     if (edit.replace || edit.seconds!==undefined && read().generated && /\b(?:limit|timer|countdown|time|set|change|make|zeitlimit|zeit|sekunden|setze|mach|andere)\b/i.test(text)) return 'deck';
     if (edit.width || requestedFinish(text) && /(?:make|change|switch|instead|mach|ändern|ändere|tausche)/i.test(text)) return 'deck';
     if (/\b(?:mission|quest|auftrag|aufgabe|game|spiel|schatzsuche|hunt)\b/i.test(text) &&
         /\b(?:scan\w*|room|raum\w*|map|karte|hier|here)\b/i.test(text) && !read().definitions.length) return 'scan';
-    if (text.length>400) return 'long';
+    if (overShortLimit(text)) return 'long';
   }
   function briefPreview(text,type,hint='',source='') {
     const state=read();
@@ -694,7 +696,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
     }
     preview.hidden = !!(pending || proposal);
     const fullText = input.value.trim();
-    const design=briefEdit(fullText);
+    const design=overBriefLimit(input.value)?'over':briefEdit(fullText);
     const text = design ? '' : fullText;
     const blocked = openingProject();
     $('pendingPrompt').hidden = !blocked;
@@ -834,19 +836,39 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
     }
     if(design && !preview.hidden) {
       preview.disabled=!ready || design==='over';
-      preview.textContent=design==='help'?'Help':'Preview changes';
+      preview.textContent=design==='help'?'Help':design==='new'?'Create new game':'Preview changes';
       preview.title=preview.textContent;
       for (const attr of ['data-cloud','data-library','data-local-launch','data-build']) preview.removeAttribute(attr);
       $('connectForObjects').hidden=localPreview.hidden=true;
       help.textContent=design==='over'?explainIdea(fullText):'Built-in rules · No API credits.';
     }
     if(privateSite) {
-      $('webEdit').hidden=!ready || preview.hidden || !fullText || design==='over' || design==='help';
+      $('webEdit').hidden=!ready || preview.hidden || !fullText || design==='over' || design==='help' || design==='new';
       $('promptMode').disabled=true;
       $('promptMode').textContent='Built-in rules';
       $('tryChat').hidden=$('connectForObjects').hidden=true;
       $('searchOnline').checked=false;
-      if(!review) help.textContent='Local preview is free. Web AI sends only this text and may use project credits.';
+      if(!review && design!=='new') help.textContent='Local preview is free. Web AI sends only this text and may use project credits.';
+    }
+    // Always show the actual execution path before the first keystroke.
+    // The web action is distinct from the primary free preview.
+    const extended=['deck','new','scan','help'].includes(design);
+    const short=!extended && (overShortLimit(input.value) || design==='long');
+    const tooLong=design==='over' || short;
+    const planner=extended?'Built-in rules':(cloud || !fullText && openAi.active && !openAi.limited) ?
+      'AGC Local · OpenAI':apple && !privateSite && mode==='edit'?'On-device AI':'Built-in rules';
+    const limits=$('promptLimits');
+    const webOption=privateSite && design!=='new' && design!=='help';
+    const detail=planner+' · '+(extended?'8,000':'400')+' characters'+(webOption?' · Web AI · 8,000':'');
+    limits.textContent=tooLong ? (design==='over'?'Over 8,000 characters. Draft kept.':
+      'Over 400 characters. Draft kept.'+(webOption?' Web AI accepts 8,000.':' Shorten this command.')):detail;
+    limits.classList.toggle('exceeded',tooLong);
+    input.setAttribute('aria-invalid',String(tooLong && (!webOption || design==='over')));
+    if(tooLong) {
+      preview.disabled=true;
+      localPreview.hidden=true;
+      $('connectForObjects').hidden=true;
+      if(design==='over') $('webEdit').hidden=true;
     }
     chat.sync();
     entry.sync();
@@ -860,7 +882,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
       field.value = '';
       return false;
     }
-    if (/^\s*>[ \t]+\p{L}/u.test(text) &&
+    if (!overShortLimit(text) && /^\s*>[ \t]+\p{L}/u.test(text) &&
         text.split('\n').every(line => !line.trim() || /^\s*>[ \t]+/.test(line)))
       field.value = text.replace(/^[ \t]*>[ \t]+/gm, '');
     return true;
@@ -943,7 +965,12 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
     if(pending!==request) return;
     pending=null;
     if(input.value!==text||!current(request)||busy()) { refresh(); return; }
-    const type=briefEdit(text) || (hint&&briefEdit(hint));
+    const localType=briefEdit(text);
+    const type=(!localType || localType==='long') && hint ? briefEdit(hint) || localType : localType;
+    if(type==='new') {
+      refresh();
+      return message('Use Create new game to start a separate design. Your scene is unchanged.');
+    }
     try {
       if(type || !read().definitions.length && /mission|collect|hunt|sammel/i.test(text+' '+hint))
         return briefPreview(text,type||'scan',hint,source);
@@ -1032,6 +1059,8 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
     const text = input.value.trim();
     if (busy() || pending || proposal || !text || $('promptPanel').hidden) return;
     const design=briefEdit(text);
+    if(overBriefLimit(input.value) || design==='long') return refresh();
+    if(design==='new') return entry.start(event,{input,report:text=>message(text,true)});
     if(design) {
       try { return briefPreview(text,design); }
       catch(error) { return message(error.message,true); }
@@ -1369,7 +1398,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
     return {
       ...(change.resizeDeck && { resizeDeck:captureDeck(change.resizeDeck) }),
       ...(change.spawnChange && { spawnChange: structuredClone(read().spawnChange) }),
-      ...(change.construction && { construction: { ...change.construction, present: after, waypoints: read().walk?.bridgePath } }),
+      ...(change.construction && { construction: { ...change.construction, present: after, waypoints: read().walk?.bridgePath, view:captureBuildView() } }),
       ...(change.scenery && { scenery: read().scenery, selectedProp: controls.selectionId }),
       ...(change.presentation && { presentation: { ...presentation } }),
       ...(change.definitions && { ...structuredClone({ definitions, route, timeLimit }), starter }),
@@ -1401,12 +1430,13 @@ export function initPromptEditor({ createGame, revision, captureDeck, play, edit
     const added = mode !== 'talk' && !proposal.construction && !!proposal.scenery && !launched && !answer && !proposal.followup;
     const question = direct ? '' : input.value.trim(), summary = status.textContent;
     const result = proposal.libraryResult;
+    const quest = proposal.portalQuest;
     const built = proposal.construction && proposal.hint;
     const guided = !!proposal.construction?.waypoints;
     try { record(proposal); }
     catch (error) { message(error.message, true); refresh(); return; }
     if (question && !containsKey(question)) chat.append(question, result || summary, answer);
-    message(built ? 'Connection built. ' + (guided ? 'Choose Walk Test → Follow path, or use ' + built + '.' : 'Start Walk Test and use ' + built + '.') : result ? '' : launched ? 'Changes applied. Step on the marker in Walk Test.' : behavior ? 'Object behavior updated.' : added ? 'Objects added.' : onlyObjects ? 'Objects updated.' : 'Changes applied. Try Game Test.');
+    message(quest ? 'Choose Game Test. Cross the bridge for the gem and return through the portal.' : built ? 'Connection built. ' + (guided ? 'Choose Walk Test → Follow path, or use ' + built + '.' : 'Start Walk Test and use ' + built + '.') : result ? '' : launched ? 'Changes applied. Step on the marker in Walk Test.' : behavior ? 'Object behavior updated.' : added ? 'Objects added.' : onlyObjects ? 'Objects updated.' : 'Changes applied. Try Game Test.');
     if (direct) {
       refresh();
       $(viaScan ? 'openScanItems' : 'propAction').focus({ preventScroll: true });

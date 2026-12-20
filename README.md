@@ -26,7 +26,7 @@ Turn a 3D scan into a playable collection game in your browser. Import a GLB, em
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
-  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v14-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 14" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v15-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 15" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
@@ -61,9 +61,13 @@ Download [production-game.agc](https://linobr.github.io/agc/examples/production-
 
 In a new scene, type “Cross a stone bridge at dusk and collect two stars on the way to the finish.” Choose **Create game**, then **Play now**. Walk with **W**, jump with **Space**, change camera with **V** and return with **Esc**. Try “A mountain race with checkpoints 2 then 1, one hurdle and a 35 second timer” for a different game.
 
+Try “A forest fork with a safe bridge and a shortcut over stepping stones. One bonus crystal. Reach the checkpoint to unlock the exit.” Follow the gold lane to walk across or jump from each of the first two turquoise stones. Return to the centre trail for the flag. AGC checks both ways to the finish. If a change blocks either path, **Review gameplay** takes you to the affected object. If you fall before the first flag, the bonus crystal stays collected. Picking it up again cannot unlock the exit. **Restart** clears it.
+
 The built-in planner reads up to 8,000 characters in English or German. It checks a route with the player controller before opening the game. Review adaptations and unsupported details in the result. **Keep editing** lets you change the same world. Try “Widen the stone bridge and add fog”, preview the change and apply it. **Save Project** keeps a generated world editable without a separate model. **Export playable ZIP** creates a standalone game.
 
 The [optional web planner](docs/web-planner.md) is configured separately. The standard build uses built-in rules by default. AGC Local and existing short chat commands remain available.
+
+The label by the input shows the current mode and message limit. Built-in game creation and the web planner accept 8,000 characters. AGC Local chat accepts 400. If you exceed the limit, your draft stays in the field and nothing is sent.
 
 <a id="automatisch-starten"></a>
 
@@ -110,6 +114,8 @@ Try “Add an island connected with a bridge and plant a tree on it” or “Mak
 You can also use several sentences, for example “Build a large island with a bridge. On it, add a small lighthouse and a palm tree. Set the scene to night.” If you leave the island size open and the models would block the path, AGC retries on a 12 × 12 m island.
 
 In a closed room, AGC can offer an alternative when it finds clear space. Choose **Use portal and bridge** to link two blue pads. Walk onto the indoor pad to reach the outside landing, then cross the bridge. Step off the pad before returning to it. AGC checks both directions and keeps the original walls intact.
+
+For portal access from the start, try “Add a second island to my room scan with a portal, a wooden bridge, a lighthouse and a palm tree.” In a room with no mission or time limit, the preview includes the gold gem and return goal. Choose **Use portal and bridge**, then **Game Test**. Collect the gem on the island and return through the portal to finish. Existing missions stay in place.
 
 **Coastal view.** In **Walk Test**, **Game Test** and newly exported games, a supported island with its original guided bridge has a sandy trail, rocky coves, wildflowers, surf and a timber deck. Distant islands are scenery. The walking route and collision surfaces stay the same.
 
@@ -323,7 +329,7 @@ Choose **Open Project** and select the `.agc` file. For a GLB, use **Choose orig
 
 Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub or tevy.dev to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
 
-AGC opens [project versions 1–14](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Gates and required checkpoints use **v14**. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. The editor can resume collected items in simple untimed gate missions. Restarts and offline games start fresh.
+AGC opens [project versions 1–15](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Bonus pickups and gates that wait for checkpoints use **v15**. Other gates and required checkpoints use **v14**. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. The editor can resume collected items in simple untimed gate missions. Restarts and offline games start fresh.
 
 <details>
 <summary>Recover an edit or a download</summary>

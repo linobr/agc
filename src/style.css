@@ -1471,6 +1471,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 @container scene (max-width: 650px) or (max-height: 450px) {
   @media not (any-pointer: coarse) {
     #playControls:has(~ #gameHud:not([hidden])) #cameraActions { top: auto; bottom: 75px; }
+    /* The compact HUD spans the viewport. Keep crossing feedback below it. */
+    #toast:has(~ #gameHud:not([hidden])) { top: min(122px, calc(35% + 16px)); }
   }
   #performanceHud:has(~ #gameHud:not([hidden])) { display: none; }
   .game-hud {

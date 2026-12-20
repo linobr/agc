@@ -55,7 +55,7 @@ function indoorSite(walk, path, d, route, reserved) {
 const distances = new Set([1.65, 1.2, 2.25]);
 for (let cm = 100; cm <= 350; cm += 10) distances.add(cm / 100);
 
-export function portalBuild({ kind, direction = 'auto', large = false }, state, retry) {
+export function portalBuild({ kind, direction = 'auto', large = false, portal:requested = false }, state, retry) {
   const { walk, entries, walkSettings, definitions = [], scenery = [], route, groups = [] } = state;
   if (!walk?.spawn || !['island', 'platform'].includes(kind)) return;
   const capacity = buildCapacity(entries, walk);
@@ -100,7 +100,7 @@ export function portalBuild({ kind, direction = 'auto', large = false }, state, 
     const waypoints = [check.spawn, ...pair, path.point(plan.target, floor)].map(p => p.toArray());
     const hint = path.key + ' onto the blue portal and across the bridge';
     return { parts: plan.parts, portal: true, waypoints, checkedWalk: check, forward: path.forward, hint,
-      summary: 'No direct exit found. Two blue portals lead to an outside landing and a ' +
+      summary: (requested ? '' : 'No direct exit found. ') + 'Two blue portals lead to an outside landing and a ' +
         plan.gap + ' m bridge to a new ' + kind + plan.size + '. Tested both ways. Hold ' + hint + '.' };
   }
 }

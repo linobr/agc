@@ -1,3 +1,4 @@
+import { crossing } from './route-layout.js';
 // Read a whole design before choosing defaults. The optional provider supplies
 // vocabulary only. Neither source can supply actions, IDs, positions or code.
 const numbers = new Map();
@@ -19,9 +20,14 @@ function normalize(text) {
     .replace(/\b(?:brige|brigde)(s?)\b/g,'bridge$1')
     .replace(/\b(?:checkpont|chekpoint)(s?)\b/g,'checkpoint$1')
     .replace(/\b(?:kristal|kristale|kristalen)\b/g,'kristalle')
+    .replace(/\bbonus(kristall\w*|muenze\w*|munze\w*|stern\w*|truhe\w*)\b/g,'bonus $1')
     .replace(/[-‐‑–—/]/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/\bpalm (trees?)\b/g, 'palm$1').replace(/\bcheck (points?)\b/g, 'check$1')
     .replace(/\b(?:forty five|one hundred (?:and )?twenty)\b/g, m => m.startsWith('forty') ? '45' : '120');
+}
+
+export function overShortLimit(text) {
+  return text.length>800 || (text.length>400 && [...text].length>400);
 }
 
 export function overBriefLimit(text) {
@@ -80,7 +86,7 @@ export function parseRevision(text) {
     const phrase = part.replace(/\b(?:(?:foot|(?:wooden|stone|metal|steel) )?bridge|(?:holz|stein|stahl)?brue?cke)\b/g, 'bridge');
     const width = /\b(?:widen|wider|broaden|breiter\w*|verbreiter\w*|narrow(?:er)?|schmaler\w*|verschmaler\w*|enger)\b/.exec(phrase);
     if (!width || negative.test(phrase)) continue;
-    const target = phrase.replace(width[0], 'resize');
+    const target = phrase.replace(width[0], 'resize').replace(/\b(?:nur|only|just)\b */g, '');
     if (/\bresize (?:(?:the|my|a|die|meine|eine) )?bridge\b|\bbridge (?:(?:etwas|deutlich|viel|noch|ein wenig|a little|much|slightly) )?resize\b/.test(target))
       changes.width = /^(?:narrow|schmal|verschmal|eng)/.test(width[0]) ? 'narrower' : 'wider';
   }
@@ -110,7 +116,7 @@ const nouns = {
   star: /\b(?:stars?|stern(?:e|en)?)\b/g,
   chest: /\b(?:(?:treasure )?chests?|(?:schatz)?truhen?)\b/g,
   pickup: /\b(?:collectibles?|pickups?|sammelobjekt(?:e|en)?|sammlerstuck(?:e|en)?|gegenstande)\b/g,
-  checkpoints: /\b(?:checkpoints?|kontrollpunkt(?:e|en)?|zwischenziel(?:e|en)?|speicherpunkt(?:e|en)?)\b/g,
+  checkpoints: /\b(?:checkpoints?|flags?|flaggen?|(?:pflicht)?kontrollpunkt(?:e|en)?|zwischenziel(?:e|en)?|speicherpunkt(?:e|en)?)\b/g,
   trees: /\b(?:(?:pine |fir )?trees?|pines|baum|bae?umen?|tannen?|kiefern?)\b/g,
   palms: /\b(?:palms?|palmtrees?|palmen?)\b/g,
   rocks: /\b(?:rocks?|stones?|boulders?|stein(?:e|en)?|fels(?:en)?)\b/g,
@@ -122,8 +128,8 @@ const nouns = {
   lighthouse: /\b(?:lighthouses?|leuchtturm\w*)\b/g,
 };
 const plural = /(?:s|en|e|er)$/;
-const single = /^(?:tree|stone|bridge|gate|lighthouse|obstacle|barrier|chaser|hindernis|wache|palme|tanne|kiefer|hurde|barriere|felsen|wachter|waechter|gegner|verfolger)$/;
-const modifier = /^(?:extra|additional|more|weitere\w*|zusatzliche\w*|small|little|big|large|tall|high|low|glowing|shiny|hidden|floating|red|blue|green|yellow|purple|gold(?:en)?|silver|wooden|moving|(?:klein|gross|hoch|hoh|niedrig|rot|blau|grue?n|gelb|golden|leuchtend|versteckt|schwebend|beweglich)e[nrms]?)$/;
+const single = /^(?:tree|stone|flagge|bridge|gate|lighthouse|obstacle|barrier|chaser|hindernis|wache|palme|tanne|kiefer|hurde|barriere|felsen|wachter|waechter|gegner|verfolger)$/;
+const modifier = /^(?:required|mandatory|notwendig\w*|optional\w*|bonus|freiwillig\w*|extra|additional|more|weitere\w*|zusatzliche\w*|small|little|big|large|tall|high|low|glowing|shiny|hidden|floating|red|blue|green|yellow|purple|gold(?:en)?|silver|wooden|moving|(?:klein|gross|hoch|hoh|niedrig|rot|blau|grue?n|gelb|golden|leuchtend|versteckt|schwebend|beweglich)e[nrms]?)$/;
 const singular = /^(?:a|an|ein|eine|einen|einer|einem|eines)$/;
 const quantity = word => /^\d+$/.test(word) ? Number(word) : numbers.get(word);
 
@@ -154,8 +160,30 @@ const noTime = /\b(?:untimed|(?:without|no|ohne|kein\w*) (?:a |any |einen? )?(?:
 const timed = /\b(?:timed|timer|countdown|time (?:trial|limit|challenge|attack)|against (?:the )?clock|zeit(?:limit|druck|parcours|rennen|lauf|spiel|messung)|gegen die (?:zeit|uhr))\b/;
 const course = /\b(?:course|race|parkour|time trial|\w*parcours|\w*rennen|zeitlauf|hindernislauf|rennstrecke|wettlauf)\b/;
 
+function pathRequest(text) {
+  const choice = /\b(?:fork(?:s|ed|ing)?|split(?:s|ting)?|branch(?:es|ing)?|bifurcat\w*|(?:weg|wege)?gabelung\w*|verzweig\w*|abzweig\w*|alternativweg\w*|shortcut|abkurzung\w*|(?:zwei|two|2|multiple|mehrere|alternative) (?:\w+ )?(?:wegen?|routen|pfaden?|strecken|routes|trails|paths|ways))\b/;
+  const stones = /\b(?:stepping stones?|trittstein\w*|hopping stones?|jumping stones?|sprungstein\w*)\b/;
+  const bridge = /\b(?:\w*brue?cken?|bridges?|footbridge)\b/;
+  const fork = text.match(choice);
+  if (fork && negative.test(prefix(text,fork.index))) return false;
+  if (!fork && !(stones.test(text) && bridge.test(text))) return;
+  const direction = /\b(left|right|links|rechts|linke\w*|rechte\w*)\b/;
+  let side;
+  for (const clause of text.split(/[,.!?;]|\b(?:and|und|or|oder)\b/)) {
+    const word = clause.match(direction)?.[1];
+    if (!word || !(bridge.test(clause)||stones.test(clause))) continue;
+    side = /^(?:right|recht)/.test(word) === bridge.test(clause) ? 'right' : 'left';
+    break;
+  }
+  return {side};
+}
+
 function read(text) {
+  const paths = pathRequest(text);
+  if (paths) text = text.replace(/\b(?:stepping|hopping|jumping) stones?\b/g, 'steps')
+    .replace(/\bjump (?:across|over|on|between|along|from|the)\b/g,'cross');
   const values = atmosphere(text);
+  values.paths = paths;
   const view=text.match(/\b(first person|ego(?: perspektive|perspektive)?|ich ?perspektive|third person|chase camera|verfolgerkamera|drittperson\w*)\b/);
   if(view) values.firstPerson=/^(first|ego|ich)/.test(view[0]) !== negative.test(prefix(text,view.index));
   // Also exclude explicitly unwanted themes from the provider and defaults.
@@ -226,6 +254,9 @@ export function parseBrief(text, hint = '') {
     return n;
   }
 
+  const choice = get('paths');
+  const fork = choice && get('bridge')!==0 ? crossing(choice.side ?? suggestion.paths?.side) : null;
+  if (choice && !fork) open.push(say('Die Weggabelung braucht eine Brücke.', 'The fork needs a bridge.'));
   const world = get('world') ?? 'island';
   const seconds = get('seconds') ? limit(get('seconds'), 600, 'Zeit in Sekunden', 'Time in seconds', 10) : 0;
   if (local.clockConflict) questions.push(say('Soll es ein Zeitlimit geben oder unbeschränkte Spielzeit?',
@@ -233,44 +264,104 @@ export function parseBrief(text, hint = '') {
   const route = local.course || suggestion.course;
   // The course follows the requested order. A checkpoint is placed once,
   // with its requested number, and must be passed before its successor.
-  const sequence = input.match(/\b(?:checkpoints?|kontrollpunkte?|reihenfolge|order)\s*(?:in (?:this |the )?order|in (?:der |dieser )?reihenfolge)?\s*[:#]?\s*(\d+(?:\s*(?:,|→|>|then|dann|und|and|\s)\s*\d+)+)/);
+  const sequencePattern = /\b(?:checkpoints?|kontrollpunkte?|flags?|flaggen?|reihenfolge|order)\s*(?:in (?:this |the )?order|in (?:der |dieser )?reihenfolge)?\s*[:#]?\s*(\d+(?:\s*(?:,|→|>|then|dann|und|and|\s)\s*\d+)+)/;
+  const localOrder=input.match(sequencePattern);
+  const reverse=/\b(?:reverse(?: order)?|backwards|absteigend|ruckwarts|umgekehrter? reihenfolge)\b/.test(input);
+  const sequence = localOrder ?? (validHint && !reverse && local.checkpoints!==0
+    ? normalize(hint).match(sequencePattern) : null);
   const indices=sequence?.[1].match(/\d+/g).map(Number);
-  const explicitCount=/\b(?:\d+|two|three|four|five|six|zwei|drei|vier|funf|sechs) (checkpoints|kontrollpunkte)\b/.test(input);
-  const checkpoints = limit(indices && !explicitCount ? indices.length : get('checkpoints') ?? (route ? 3 : 0), 6, 'Checkpoints', 'Checkpoints');
+  const explicitCount=/\b(?:\d+|two|three|four|five|six|zwei|drei|vier|funf|sechs) (checkpoints|kontrollpunkte|flags|flaggen)\b/.test(input);
+  const inferCount=indices && !explicitCount && (local.checkpoints===undefined || localOrder);
+  const checkpoints = limit(inferCount ? indices.length : get('checkpoints') ?? (fork ? 1 : route ? 3 : 0), 6, 'Checkpoints', 'Checkpoints');
   let order=Array.from({length:checkpoints},(_,i)=>i+1);
-  if(indices) {
-    if(indices.length!==checkpoints || new Set(indices).size!==checkpoints || indices.some(n=>n<1 || n>checkpoints))
-      questions.push(say('Welche Reihenfolge? Nenne jede Kontrollpunktnummer genau einmal.', 'Which order? List each checkpoint number once.'));
-    else order=indices;
-  } else if(/\b(?:reverse order|backwards|absteigend|ruckwarts|umgekehrter? reihenfolge)\b/.test(input)) order.reverse();
+  if(indices && indices.length===checkpoints && new Set(indices).size===checkpoints && indices.every(n=>n>=1 && n<=checkpoints))
+    order=indices;
+  else if(localOrder)
+    questions.push(say('Welche Reihenfolge? Nenne jede Kontrollpunktnummer genau einmal.', 'Which order? List each checkpoint number once.'));
+  else if(reverse) order.reverse();
 
   // A model cannot change a requested item/count, introduce an impossible
   // dependency against an explicit exclusion, or ask its own blocking question.
   const types = ['gem', 'star', 'coin', 'chest'];
   const source = types.some(key => local[key] !== undefined) || local.pickup !== undefined ? local : suggestion;
-  const sequenceText=source===local?input:normalize(hint);
+  const sequenceText=source===local?input:validHint?normalize(hint):'';
+  // Separate groups of the same shape without turning a required pickup
+  // into a bonus when the provider paraphrases the request.
+  const extra = {};
+  if (fork) {
+    const clauses=sequenceText.split(/[.!?,;]|\b(?:and|und|but|aber|plus|sowie)\b/);
+    for (const shape of types) {
+      if (!source[shape]) continue;
+      let optional=0, required=0;
+      for (const part of clauses) {
+        const n=count(part,nouns[shape]);
+        if (!n) continue;
+        if (/\b(?:optional\w*|bonus|freiwillig\w*|nicht erforderlich|not required|off the (?:trail|path)|abseits|seitlich\w*)\b/.test(part))
+          optional=Math.max(optional,n);
+        else required=Math.max(required,n);
+      }
+      if (optional) {
+        extra[shape]=optional;
+        source[shape]=required;
+      }
+    }
+  }
   const selected = types.filter(key => source[key] > 0)
     .sort((a,b)=>sequenceText.search(nouns[a])-sequenceText.search(nouns[b]));
   const item = selected[0] ?? 'gem';
   const total = selected.reduce((sum, key) => sum + source[key], 0);
-  let requested = total || source.pickup;
+  let requested = total || (Object.keys(extra).length ? 0 : source.pickup);
   if (types.some(key => source[key] === 0) && !total) requested = 0;
-  if (source === suggestion && local.gate && requested === 0) requested = undefined;
-  const gate = !!(local.gate ?? (requested !== 0 && local.bridge !== 0 && suggestion.gate));
-  if (gate && (local.bridge === 0 || requested === 0)) {
+  if (!fork && source === suggestion && local.gate && requested === 0) requested = undefined;
+  const gate = fork ? get('gate')!==0 && !!(checkpoints || requested) : !!(local.gate ?? (requested !== 0 && local.bridge !== 0 && suggestion.gate));
+  if (!fork && gate && (local.bridge === 0 || requested === 0)) {
     questions.push(say('Das Tor braucht eine Brücke und Sammelobjekte. Soll ich beides verwenden oder das Tor weglassen?',
       'The gate needs a bridge and pickups. Shall I include both or leave out the gate?'));
   }
-  const bridge = gate || !!get('bridge');
+  const bridge = !!fork || gate || !!get('bridge');
   const lighthouse = !!get('lighthouse');
   const collection = /\b(?:collect\w*|gather\w*|pick up|treasure hunt|samm\w*|einsamm\w*|schatzsuche)\b/.test(input);
   const goal = /\b(?:finish|reach|ziel\w*|erreich\w*)\b/.test(input);
-  const defaults = gate || collection || !(route || seconds || checkpoints || goal || lighthouse) ? 3 : 0;
-  const collectibles = limit(Math.max(gate ? 1 : 0, requested ?? defaults), 12, 'Sammelobjekte', 'Pickups');
+  const defaults = fork ? 0 : gate || collection || !(route || seconds || checkpoints || goal || lighthouse) ? 3 : 0;
+  const collectibles = limit(Math.max(gate && !fork ? 1 : 0, requested ?? defaults), 12, 'Sammelobjekte', 'Pickups');
   const shapes=[];
   for(const kind of selected)
     for(let i=0;i<source[kind] && shapes.length<collectibles;i++) shapes.push(kind);
   while(shapes.length<collectibles) shapes.push(item);
+  const bonus = [];
+  if (fork) {
+    for (const [shape,count] of Object.entries(extra)) {
+      const n=limit(count,Math.min(4-bonus.length,12-shapes.length),'Bonusobjekte','Bonus pickups');
+      for (let i=0;i<n;i++) {
+        bonus.push(shapes.length);
+        shapes.push(shape);
+      }
+    }
+    if (gate && !checkpoints && shapes.length===bonus.length)
+      questions.push(say('Was öffnet das Tor? Verwende einen Kontrollpunkt oder ein Pflichtobjekt.', 'Add a checkpoint or required pickup to unlock the gate.'));
+  }
+  // An explicit early task belongs on the shared approach, so choosing
+  // either crossing never skips its key. Unqualified tasks follow the merge.
+  const approach=[];
+  if (fork) {
+    const early=/\b(?:before|vor|bevor|ahead of)\b[^.!?;]{0,45}\b(?:\w*gabelung|abzweig\w*|\w*brue?cke|fork|split|bridge|crossing|cross|river|fluss|wege|paths|trails)\b/;
+    const parts=sequenceText.split(/[.!?;]|\b(?:then|danach|dann|afterwards|anschliessend)\b/);
+    for (const part of parts) {
+      if (!early.test(part)) continue;
+      for (const shape of types) {
+        let needed=count(part,nouns[shape]) ?? 0;
+        for(let i=0;i<shapes.length && needed>0;i++) {
+          if(shapes[i]!==shape || bonus.includes(i) || approach.includes(i)) continue;
+          approach.push(i);
+          needed--;
+        }
+      }
+    }
+    if(approach.length>3) {
+      approach.length=3;
+      approximated.push(say('Drei Fundstücke vor der Gabelung, weitere danach.', 'Three pickups before the fork, the rest after it.'));
+    }
+  }
   const jumps = limit(get('jumps') ?? (/\b(?:parkour|jump and run|sprungparcours|hurdenlauf)\b/.test(input) ? 2 : 0), 4, 'Sprünge', 'Jumps');
   const obstacles = limit(get('obstacles') ?? (/\b(?:hindernisparcours|hindernislauf)\b/.test(input) ? 2 : 0), 4, 'Hindernisse', 'Obstacles');
   const enemies = limit(get('enemies') ?? 0, 3, 'Gegner', 'Enemies');
@@ -288,13 +379,13 @@ export function parseBrief(text, hint = '') {
     const match = input.match(pattern);
     if (match && !negative.test(prefix(input, match.index))) open.push(say(de, en));
   }
-  if (!open.length && !get('world') && !get('mood') && !get('weather') && !route && !seconds &&
+  if (!fork && !open.length && !get('world') && !get('mood') && !get('weather') && !route && !seconds &&
       !Object.keys(nouns).some(key => get(key) !== undefined) && !goal && !collection) {
     open.push(say('Keine konkrete Spielregel erkannt. Vorgabe ist eine Kristallsuche auf einer Insel.',
       'No specific rule recognised. Defaulting to a crystal hunt on an island.'));
   }
 
   return { language: german ? 'de' : 'en', world, mood: get('mood') ?? 'day', weather: get('weather') ?? 'clear',
-    firstPerson:!!get('firstPerson'),collectibles, item, shapes, checkpoints, order, seconds, gate, bridge, lighthouse, trees, palms, rocks,
+    firstPerson:!!get('firstPerson'),...(fork && {fork,bonus,approach}),collectibles:shapes.length, item, shapes, checkpoints, order, seconds, gate, bridge, lighthouse, trees, palms, rocks,
     enemies, obstacles, jumps, approximated, open, questions };
 }

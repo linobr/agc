@@ -66,10 +66,13 @@ export function verifiedPortalGame(walk, definitions) {
   return won;
 }
 
-export function createPortalGame(walk, scenery = [], pads = []) {
+export function createPortalGame(walk, scenery = [], pads = [], {compactGoal=false}={}) {
   const link = portalRoute(walk);
   if (!link) return null;
   const definitions = makeObjects(link.home, [link.end]);
+  // In a newly composed room quest, leave space to step down off the
+  // raised portal before crossing the finish. Existing quest sizes stay intact.
+  if (compactGoal) definitions.find(o=>o.type==='goal').size=[.8,1.8,.8];
   const approach = walk.bridgePath.slice(0, 2), crossing = walk.bridgePath.slice(2);
   if (scenery.some(item => sceneryHitsRoute(item, approach) || sceneryHitsRoute(item, crossing) ||
       definitions.some(o => sceneryHitsObject(item, o)))) return null;

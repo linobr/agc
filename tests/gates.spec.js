@@ -150,7 +150,7 @@ test('gate and ordered finish stay editable after saving and reopening', async (
   await page.goto('./');
   await advanced(page, 'gamePanel');
   await page.click('#addTrigger');
-  const gateOption = page.getByLabel('Solid gate until all items are collected');
+  const gateOption = page.getByLabel('Solid gate until all required items are collected');
   await gateOption.check();
   await expect(page.locator('#gameRuleSection')).toBeHidden();
   await page.click('#addGoal');
@@ -176,10 +176,16 @@ test('gate and ordered finish stay editable after saving and reopening', async (
   await orderedOption.uncheck();
   await page.selectOption('#gameObjectSelect', gameplay[0].id);
   await expect(gateOption).toBeChecked();
+  const waitForFlags=page.getByLabel('Also wait for checkpoints');
+  await waitForFlags.check();
+  const withFlags=await page.evaluate(()=>window.agcDebug.gameplay.editor.definitions);
+  expect(withFlags[0]).toMatchObject({gate:true,checkpointGate:true});
+  expect(projectVersion(withFlags)).toBe(15);
   await gateOption.uncheck();
   await page.click('#gameAddRule');
   await expect(gateOption).toBeDisabled();
   const definitions = await page.evaluate(() => window.agcDebug.gameplay.editor.definitions);
+  expect(definitions[0]).not.toHaveProperty('checkpointGate');
   expect(definitions[0].rules).toHaveLength(1);
   expect(definitions[0]).not.toHaveProperty('gate');
   expect(definitions[1]).not.toHaveProperty('requireCheckpoints');
