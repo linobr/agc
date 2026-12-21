@@ -296,7 +296,7 @@ test('private · simulated session proxy, provider, complete design and interrup
       window.fetch=(url,options)=>{
         if(String(url).endsWith('/v1/plan')) {
           const r=new Request(url,options);
-          window.policies.push([r.mode,r.credentials,r.redirect]);
+          window.policies.push([r.mode,r.credentials,r.redirect,r.referrerPolicy]);
         }
         return native(url,options);
       };
@@ -373,7 +373,7 @@ test('private · simulated session proxy, provider, complete design and interrup
     await expect(page.locator('#firstIdea')).toHaveValue('A forest time trial with 3 checkpoints');
     await expect(page.locator('#emptyState')).toBeVisible();
     expect(calls).toHaveLength(5);
-    expect(await page.evaluate(()=>window.policies)).toEqual(Array(5).fill(['same-origin','same-origin','error']));
+    expect(await page.evaluate(()=>window.policies)).toEqual(Array(5).fill(['same-origin','same-origin','error','origin']));
     expect(issues).toEqual([]);
     expect(received).toHaveLength(2);
   } finally {
