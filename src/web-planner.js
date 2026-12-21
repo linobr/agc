@@ -66,7 +66,7 @@ export async function webPlan(prompt, token, signal, onMode) {
   const timeout = AbortSignal.timeout(18000);
   const response = await fetch(webPlanURL, {
     method: 'POST', mode: privateSite?'same-origin':'cors', credentials: privateSite?'same-origin':'omit', redirect: 'error',
-    cache: 'no-store', referrerPolicy: 'no-referrer',
+    cache: 'no-store', referrerPolicy: privateSite ? 'origin' : 'no-referrer',
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: { 'Content-Type': 'application/json', ...(privateSite ?
       {'X-AGC-CSRF':'plan-v1','X-AGC-Request-Id':crypto.randomUUID()} : {Authorization:'Bearer '+token}) },
