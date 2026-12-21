@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="Status des GitHub-Pages-Workflows" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Entwicklungsstand MVP" />
-  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v15-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v15" />
+  <img src="https://img.shields.io/badge/Dateiformat-GLB%20%2B%20AGC%20v16-56e4cf?labelColor=101827" alt="GLB und AGC-Projekte bis v16" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Lokale Entwicklung mit Node.js ab Version 22" />
 </p>
 
@@ -220,6 +220,17 @@ Mit **Scan items → Use a rotating 3D copy** erzeugst du eine spielbare Kopie d
 Probiere in einem leeren Spiel „Make the fidget spinner on the table spin and launch me up. Put a star above it.“ Korrigiere die Markierung durch Tippen in die Lupe oder mit den Pfeiltasten. Stelle **Surface size** vor dem Ausschneiden ein. Bei Änderungen verwirft AGC den alten Ausschnitt. Prüfe Start und Rückweg und übernimm den Vorschlag. Mit „Lass ihn schneller drehen“ kannst du die Drehgeschwindigkeit lokal ändern. Bei mehreren Treffern wählst du die gewünschte Kopie aus.
 
 Du kannst eine Scan-Aktion mit Modellen, Licht oder Spielaktionen kombinieren. Probiere «Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.» Probiere danach «Make it spin faster and add a guard». AGC prüft den Sprung und den Rückweg mit der neuen Wache noch einmal. **Undo** nimmt jeweils den ganzen Schritt zurück.
+
+### Ein Objekt aus dem Scan weiterverwenden
+
+1. Tippe in **Scan items** auf den Gegenstand und öffne **Refine 3D item**. **Suggest raised item** schlägt anhand der Geometrie einen Gegenstand auf einer ebenen Fläche vor. Beides funktioniert ohne KI.
+2. Prüfe den orangefarbenen Rand von oben, unten und in 3D. Verschiebe die Schnittflächen in Millimetern. Der blaue Drehpunkt bleibt beim Zuschneiden fest. Unter **Pivot and alignment** kannst du ihn korrigieren.
+3. **As scanned** lässt eine fehlende Unterseite offen. **Add flat underside** ergänzt eine als generiert gekennzeichnete Fläche. Für **Align a second scan** brauchst du einen GLB des umgedrehten Gegenstands mit derselben sichtbaren Seitenkante und demselben Massstab. Kontrolliere die Naht von unten.
+4. **Export GLB** speichert das Objekt separat. **Save to My items** speichert es lokal für dieses Browserprofil und diese Webadresse. Öffne ein anderes Projekt mit Boden und wähle **My items → Place in scene**. Platzierte Kopien bleiben in Projekt, Entwurf und Spiel erhalten, auch nach Löschen aus **My items**.
+
+Sichere wichtige Objekte vor dem Löschen von Websitedaten als GLB. Die Gesamtgrenze von 2 MiB pro Projekt gilt inklusive der eingebetteten Kopien. Grössere Objekte lassen sich separat exportieren. **Prepare a library copy** erzeugt nach Texturprüfung, Quellenangabe, Lizenzwahl und einzelner Zustimmung ein lokales ZIP mit Objekt, Vorschaubild und Angaben. Es erfolgt kein Upload.
+
+### Optionale Erkennung
 
 **Im Browser** kannst du unter **Scan items** die Erkennung nach Bedarf einrichten. Wähle **Search by name** für die gezielte Suche (rund 360,5 MB) oder **Discover items** für automatische Vorschläge (rund 433,6 MB). Beide Funktionen teilen sich das CLIP-Modell. Zusammen benötigen sie rund 638 MB geprüfte Modelle von Hugging Face und rund 28 MB Werkzeuge von AGC. Nutze WLAN und einen aktuellen Browser mit genügend freiem Speicher. Die erste Suche kann einige Minuten dauern. **Cancel** bricht sie ab. **Current view** prüft nur eine Ansicht. **Remove saved browser models** löscht die gespeicherten Modelle für Suche und Freistellung dieser Website. Auch der Browser kann sie löschen. Eine Stelle von Hand zu markieren geht jederzeit.
 
@@ -444,7 +455,7 @@ Gameplay-Bearbeitung ist während eines Tests gesperrt.
 
 Die Projektdatei speichert Modellkennungen samt Version. Muss AGC beim Öffnen Online-Modelle nachladen, bestätige den Download von GitHub oder tevy.dev. **Export playable ZIP** bettet jedes verwendete Modell einmal ein, einschliesslich der Online-Modelle. So läuft das Spiel auch offline.
 
-- AGC öffnet [Projektversionen 1–15](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Bonusobjekte und Tore mit Kontrollpunktbedingung verwenden **v15**. Andere Tore und verpflichtende Kontrollpunkte verwenden **v14**. Einfache Tormissionen ohne Zeitlimit können gesammelte Objekte zum Fortsetzen speichern. Exporte starten frisch. Drehende Scan-Kopien erfordern **v13**, Portalpaare **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
+- AGC öffnet [Projektversionen 1–16](AGC_PROJECT_FORMAT.md) und speichert im ältesten passenden Format. Platzierte Objekte aus **My items** verwenden **v16**. Bonusobjekte und Tore mit Kontrollpunktbedingung verwenden **v15**. Andere Tore und verpflichtende Kontrollpunkte verwenden **v14**. Einfache Tormissionen ohne Zeitlimit können gesammelte Objekte zum Fortsetzen speichern. Exporte starten frisch. Drehende Scan-Kopien erfordern **v13**, Portalpaare **v12**, Bibliotheksmodelle **v11**, Sprungfelder **v10** und andere Dekorationen **v9**. Kontrollpunkte oder Zeitlimits erfordern **v8**, Mondlicht oder besondere Sammelformen **v7**, Routen oder Gegner **v6**. Alle anderen Projekte verwenden **v5**.
 - **Drafts** sichert ungespeicherte Einstellungen im aktuellen Browser. Darin stehen auch Dateinamen, Objektnamen und Regeltexte. Bei Scan-Kopien speichern Entwürfe und Projekte auch den Auswahlrahmen und gegebenenfalls eine binäre Kontur von 96 × 96 Pixeln. Die ursprüngliche Geometrie, Texturen, Prompts und API-Schlüssel gehören nicht zum Entwurf. Mit **Recover draft → Restore** und dem Originalmodell oder seiner GLB-Kopie kannst du nach einem Neuladen weiterarbeiten. Die Sicherung lässt sich im Entwurfsdialog deaktivieren.
 - Bei einem Projektwechsel mit offenen Änderungen kannst du zuerst eine Kopie herunterladen, verwerfen oder abbrechen. Kontrolliere nach **Save Project** im Downloadordner, ob die Datei angekommen ist. Der Browser bestätigt AGC den Abschluss nicht zuverlässig. Ohne lokale Sicherung bleiben offene Änderungen geschützt.
 - Bei aktivierten Entwürfen zeigt **Drafts → Last download → Recover copy** die letzte Downloadkopie jeder bearbeiteten Szene. Beim Wechsel der Szene oder des Tabs bleibt die vorherige Kopie erhalten. Pro Browserprofil und Adresse sind bis zu acht Kopien möglich, sofern genügend Speicherplatz frei ist. Ist die Liste voll, lösche eine ältere Kopie. Beim Ausschalten werden die Downloadkopien und aktiven Entwürfe in offenen Tabs entfernt. Ältere Entwürfe löschst du einzeln. Bewahre eigene Sicherungen der Projektdatei und des Scans auf.

@@ -1,0 +1,47 @@
+.item-workspace {
+  --ink:#103d34;
+  width:min(860px,96vw); max-width:96vw; max-height:94dvh; margin:auto; padding:clamp(14px,2vw,24px);
+  overflow:auto; overscroll-behavior:contain; border:0; border-radius:20px; color:var(--ink); background:white;
+  box-shadow:0 16px 80px #14262035; font-size:14px; line-height:1.45;
+}
+.item-workspace::backdrop {background:#071e1bc4}
+.item-workspace :is(header,footer), .studio-row {display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between}
+.item-workspace header small {letter-spacing:.14em; color:#537769; font-size:11px; font-weight:700}
+.item-workspace h2 {font-size:23px; margin:0 0 10px; letter-spacing:-.03em}
+.item-workspace header button {border-radius:50%; font-size:23px; width:42px}
+.item-workspace :is(input,select,button) {min-height:40px; padding:6px 10px; border-radius:10px; font-size:14px; max-width:100%}
+.item-workspace :is(input:not([type=checkbox]),select) {width:100%; min-width:0; border:1px solid #bad1c6; background:white}
+.item-workspace button:not(.primary-button) {background:#f0f6f3; color:var(--ink); border:1px solid #d8e7df}
+.item-workspace button:not(.primary-button):hover {background:#dceee3}
+.item-workspace label {font-size:13px; font-weight:600; display:block; margin:6px 0}
+.item-workspace label:has(input[type=checkbox]) {display:flex; align-items:center; gap:6px; max-width:100%}
+.item-workspace input[type=checkbox] {margin:0; min-height:20px; width:18px; flex:none}
+.item-workspace p {color:#466556; margin:6px 0 10px; overflow-wrap:anywhere}
+.item-workspace details {margin:10px 0; border-top:1px solid #dfe8e3; padding-top:9px}
+.item-workspace summary {cursor:pointer; color:#00654e; font-weight:600}
+.studio-layout {display:grid; grid-template-columns:minmax(0,1.3fr) minmax(290px,1fr); gap:20px}
+.studio-layout > * {min-width:0}
+.studio-view {position:sticky; top:0; align-self:start; background:white}
+#studioCanvas {display:block; width:100%; height:clamp(210px,43dvh,420px); border-radius:14px; touch-action:none; margin-bottom:9px}
+.studio-numbers {display:grid; grid-template-columns:repeat(auto-fit,minmax(65px,1fr)); gap:6px}
+#studioCrop label {display:grid; grid-template-columns:83px 1fr 72px; align-items:center; gap:8px; margin:2px 0}
+#studioCrop input[type=range] {padding:0; border:0; accent-color:#117859; cursor:pointer}
+.item-workspace footer {border-top:1px solid #dfe8e3; padding-top:14px; margin-top:14px; justify-content:flex-end}
+.item-workspace [role=status]:not(:empty) {background:#edf7f0; border-radius:10px; padding:10px 12px}
+.item-workspace [role=status].problem {color:#902e10; background:#fff0df}
+#itemShelf {width:min(640px,96vw)}
+#shelfList article {border-top:1px solid #d9e6de; padding:14px 0; overflow-wrap:anywhere}
+#shelfList img {width:94px; border-radius:12px; float:left; margin:0 13px 10px 0}
+#shelfList details {clear:both}
+#shelfList .studio-row {justify-content:flex-start}
+#shelfList .item-atlas {float:none; width:110px; background:#ceddd7; border:1px solid #cadcd3}
+@media(max-width:680px) {
+  .studio-layout {display:block}
+  .studio-view {position:static}
+  #studioCanvas {height:31dvh}
+  .item-workspace :is(button,select,input:not([type=checkbox])) {min-height:44px;font-size:16px}
+  #studioCrop label {grid-template-columns:78px 1fr 77px}
+  .item-workspace footer {position:sticky; bottom:-14px; background:white; padding:10px 0}
+  .item-workspace footer button {flex:1}
+}
+#welcomeShelf {display:block; margin:4px auto; color:#155741; min-height:40px}

@@ -1,6 +1,8 @@
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresentation } from './scan-cleanup.js';
 import { validateGameplay } from "./gameplay.js";
 import { containsKey, validSceneryPlan } from './prompt-plan.mjs';
+import { itemSize } from './item-model.js';
+const hasItems = scenery => Array.isArray(scenery) && scenery.some(item=>item?.kind==='item');
 // Write the earliest version that understands every feature in the project.
 const hasBranchRules = gameplay => Array.isArray(gameplay) && gameplay.some(o => o &&
   (Object.hasOwn(o, 'checkpointGate') || Object.hasOwn(o, 'optional')));
@@ -17,6 +19,7 @@ const hasCheckpoint = gameplay => Array.isArray(gameplay) && gameplay.some(objec
 export const validTimeLimit = seconds => Number.isInteger(seconds) && seconds >= 10 && seconds <= 600;
 export const MAX_SCENERY = 48;
 export function projectVersion(gameplay, route, presentation, timeLimit, scenery, objects) {
+  if (hasItems(scenery)) return 16;
   if (hasBranchRules(gameplay)) return 15;
   if (hasLocks(gameplay)) return 14;
   if (hasCopy(gameplay)) return 13;
@@ -88,16 +91,17 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 15) {
+  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 16) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 15.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 16.`);
   }
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
   // Check the declared version before migration clears gameplay in v1 and v2.
   const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
   const usesV7 = hasShape(p.gameplay) || p.presentation?.lighting === 'moonlight';
   const usesV8 = hasCheckpoint(p.gameplay) || p.timeLimit !== undefined;
-  requireValue((p.version === 15) === hasBranchRules(p.gameplay), 'bonus pickups and checkpoint gates need version 15');
+  requireValue((p.version === 16) === hasItems(p.scenery), 'embedded items need version 16');
+  if (p.version < 16) requireValue((p.version === 15) === hasBranchRules(p.gameplay), 'bonus pickups and checkpoint gates need version 15');
   if (p.version < 15) requireValue((p.version === 14) === hasLocks(p.gameplay), 'gates or required checkpoints need version 14');
   if (p.version === 13) requireValue(hasCopy(p.gameplay), 'version 13 requires a scan copy');
   else if (p.version < 13) requireValue(!hasCopy(p.gameplay), 'scan copies require version 13');
@@ -185,6 +189,7 @@ export function parseProject(text) {
   const sceneIds = new Set(ids);
   if (p.scenery) {
     requireValue(hasModel, 'scenery requires a scan');
+    let textures=0;
     for (const item of p.scenery) {
       requireValue(isRecord(item) && Object.keys(item).length === (item.kind === 'asset' ? 8 : 7), 'scenery fields');
       const { id, position, yaw, ...design } = item;
@@ -192,6 +197,13 @@ export function parseProject(text) {
       sceneIds.add(id);
       vector(position, 3, 'scenery position');
       requireValue(Number.isFinite(yaw) && Math.abs(yaw) <= 2 * Math.PI, 'scenery rotation');
+      if(item.kind==='item') {
+        requireValue(typeof item.label==='string' && item.label.trim() && item.label.length<=65 &&
+          !containsKey(item.label) && Number.isFinite(item.scale) && item.scale>=.5 && item.scale<=2, 'item name or size');
+        textures+=itemSize(item.glb).textures;
+        requireValue(textures<=16,'too many embedded item textures');
+        continue;
+      }
       requireValue(validSceneryPlan({ groups: [{ ...design, count: 1, placement: 'auto' }] }),
         design.kind === 'asset' ? 'unknown library asset or invalid settings' : 'scenery design');
     }
@@ -209,7 +221,7 @@ export function parseProject(text) {
   // Only active pickups and a prefix of the ordered flags. Never accept
   // coordinates or arbitrary rule state from a saved run.
   if (p.resume !== undefined) {
-    const flags = p.version===15 && p.gameplay.some(o=>o.requireCheckpoints)
+    const flags = p.version>=15 && p.gameplay.some(o=>o.requireCheckpoints)
       ? p.gameplay.filter(o=>o.type==='checkpoint' && o.enabled).map(o=>o.id) : [];
     const allowed=new Set(p.gameplay.filter(o=>o.type==='collectible' && o.enabled).map(o=>o.id));
     let next=0;

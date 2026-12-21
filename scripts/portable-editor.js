@@ -35,7 +35,12 @@ Press V for first person and C to reset the camera. WASD moves relative to
 the new view. Press Space to jump and Esc to leave a test.
 
 Scan items (optional, on this computer)
-Choose Scan items to mark a surface by hand. For optional recognition,
+Choose Scan items to mark a surface by hand. Refine 3D item previews a
+tabletop cut in millimetres without a model download. Export GLB saves
+a standalone copy. Save to My items stores a copy in this browser profile
+and site. Place it in a different scene with My items > Place in scene.
+Placed copies are embedded in your project, drafts and playable export.
+Back up your items before clearing site data. For optional recognition,
 choose Search by name (about 360 MB) or Discover items (about 434 MB).
 Both use a shared model, about 638 MB in total plus 28 MB of tools.
 Scan images and search terms stay on this device during recognition.

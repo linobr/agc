@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { resolveScenery } from './scenery-reference.js';
+import { makeItem } from './item-model.js';
 import { makeAsset } from './asset-loader.js';
 import { isBridgeDesign } from './bridge.js';
 import { isRiverDesign } from './river.js';
@@ -7,7 +8,7 @@ import { placementParts, routeGap, scenerySize, sceneryHitsObject, sceneryHitsRo
 export { scenerySize, sceneryHitsObject, sceneryHitsRoute, sceneryHitsScenery };
 
 export function makeScenery(item) {
-  const root = item.kind === 'asset' ? makeAsset(item.assetId, item.color) : proceduralModel(item);
+  const root = item.kind==='item' ? makeItem(item) : item.kind === 'asset' ? makeAsset(item.assetId, item.color) : proceduralModel(item);
   root.position.fromArray(item.position);
   root.rotation.y = item.yaw;
   root.scale.setScalar(item.scale);
@@ -351,7 +352,8 @@ function layout(groups, { walk, definitions = [], scenery = [], route }, neighbo
         if (Math.abs(site.y - anchor.y) > .55 || walk.wallBetween(anchor,site,budget)) continue;
       }
       const yaw = Math.atan2(anchor.x-x,anchor.z-z);
-      const item = { kind, scale, color, position, yaw, parts };
+      const item = kind==='item' ? {kind,scale,position,yaw,label:group.label,glb:group.glb} :
+        { kind, scale, color, position, yaw, parts };
       if (kind === 'asset') item.assetId = group.assetId;
       if (sceneryHitsObject(item,startGoal) || sceneryHitsRoute(item,path) ||
           visible.some(o => sceneryHitsObject(item,o)) ||
@@ -360,7 +362,7 @@ function layout(groups, { walk, definitions = [], scenery = [], route }, neighbo
         item.yaw = yaw+turn;
         return scenerySupported(item,walk,budget);
       })) continue;
-      added.push({ ...item, id: THREE.MathUtils.generateUUID(), parts: structuredClone(parts) });
+      added.push({ ...item, id: THREE.MathUtils.generateUUID(), ...(kind!=='item' && {parts:structuredClone(parts)}) });
       taken.push(item);
       if (++placed === count) break;
     }
