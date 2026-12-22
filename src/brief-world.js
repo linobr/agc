@@ -1,4 +1,4 @@
-import { surfaceName, boardName, boardLength } from './surface-rules.js';
+import { surfaceFrom, surfaceName, boardName, boardLength } from './surface-rules.js';
 import { crossingFrom, itineraries } from './route-layout.js';
 import { MathUtils, Vector3 } from 'three';
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validatePresentation, coastSettings } from './scan-cleanup.js';
@@ -35,7 +35,7 @@ export function lightForBrief(base, {mood,weather}) {
   return validatePresentation(day);
 }
 
-const beacon = [
+export const beacon = [
   ['cylinder',.75,1.5,1.2,'#eee9d8'],['cylinder',1.75,.5,1.2,'#c74731'],
   ['cylinder',2.25,.5,1.2,'#eee9d8'],['cylinder',2.57,.14,1.5,'#344357'],
   ['cylinder',2.88,.5,.86,'#ffca53'],['cone',3.38,.5,1.35,'#b73921'],
@@ -67,7 +67,7 @@ export async function buildWorld(plan) {
     const island=surface.kind==='shrink';
     const end=-2-boardLength*surface.count;
     objects[0].name=island?'Tidebreak':'Last Crossing';
-    editor.camera={...editor.camera,position:island?[0,17,8]:[9,14,7],target:[0,0,island?0:end*.5]};
+    editor.camera={...editor.camera,position:island?[0,17,8]:[11,17,10],target:[0,island?0:1.7,island?0:end*.5]};
     if (!island) {
       for (let i=0;i<surface.count;i++)
         block(boardName(i),[0,-.1,-2-boardLength*(i+.5)],[2.4,.2,boardLength],i%2?'#b56d37':'#df9a4f');
@@ -81,7 +81,7 @@ export async function buildWorld(plan) {
       goal.id='agc-prop:'+tower.id;
     }
     gameplay.push(goal);
-    const presentation=lightForBrief(DEFAULT_PRESENTATION,plan);
+    const presentation=lightForBrief({...DEFAULT_PRESENTATION,coastStyle:'tidal',...plan.coast},plan);
     const project={format:'agc-project',version:projectVersion(gameplay,null,presentation,0,scenery,objects),
       editor,objects,gameplay,presentation,walk:{...DEFAULT_WALK,spawnMode:'manual',spawn},
       ...(scenery.length&&{scenery})};
@@ -267,17 +267,35 @@ function spaceStones(project, parts, request) {
 // Keep authored objects in place. Only touch matching rail pieces on this
 // deck, and resize the corresponding lock rather than adding a new gate.
 export function bridgeRevision(project, changes) {
+  if (changes.visual) {
+    const dynamic=surfaceFrom(project.objects.find(o=>o.kind==='model')?.source?.fileName);
+    const supported=dynamic || project.editor?.bridgePath;
+    const patch={...changes.visual};
+    if(!dynamic) delete patch.coastStyle;
+    if (dynamic && !project.presentation.coastStyle && !patch.coastStyle &&
+        (patch.coastDetail || patch.coastGlow || patch.coastWind))
+      throw Error('Open · Preview “coastal details” first to style a classic project.');
+    if(!supported && !patch.coastTint && !patch.lighting)
+      throw Error('Open · This scene has no coastal material to change.');
+    const labels=[patch.coastTint && 'Warmer light',patch.coastDetail && (patch.coastDetail==='sparse'?'Less decoration':'Full decoration'),
+      patch.coastGlow && 'Glow '+patch.coastGlow,patch.coastWind && 'Wind '+patch.coastWind,
+      patch.lighting==='moonlight'?'Moonlight · bright rim':patch.lighting==='studio'?'Daylight':''].filter(Boolean);
+    return {presentation:validatePresentation({...project.presentation,...patch}),
+      summary:(labels.join(' · ')||'Coastal details')+'. Geometry and game rules kept.'};
+  }
   const out={presentation:lightForBrief(project.presentation,changes)};
   const parts=project.objects.filter(o=>o.kind==='primitive' && o.bodyType==='static');
   const decks=parts.filter(o=>o.name==='Bridge deck');
   let summary=[];
   if(changes.mood) summary.push(changes.mood);
   if(changes.weather) {
-    const supported=project.editor?.bridgePath || project.objects.some(o=>o.source?.fileName?.startsWith('agc-v3-island-'));
+    const tidal=project.presentation.coastStyle==='tidal' &&
+      surfaceFrom(project.objects.find(o=>o.kind==='model')?.source?.fileName);
+    const supported=tidal || project.editor?.bridgePath || project.objects.some(o=>o.source?.fileName?.startsWith('agc-v3-island-'));
     const visible=supported && !['neutral','original'].includes(project.presentation.lighting);
     if (changes.rainEdit) {
       const wet=changes.weather==='afterRain';
-      const wood=decks.some(o=>o.color==='#ad7143');
+      const wood=tidal?.kind==='boards' || decks.some(o=>o.color==='#ad7143');
       summary.push('Rain off',wood ? (wet?'Wet wooden planks':'Dry planks') : 'Wet finish requires a wooden deck');
       if (!wood && wet) out.partial=true;
     } else summary.push(changes.weather);

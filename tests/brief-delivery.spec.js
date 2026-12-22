@@ -1802,3 +1802,101 @@ test('surface · a reopened project missing plank support must not pass or expor
   await page.click('#gameBtn');
   await expect(page.locator('#gameHud')).toBeHidden();
 });
+
+for(const [name,request] of [
+  ['pier','Walk to a lighthouse at sunset on 9 wooden planks that break behind me. No extra collectibles.'],
+  ['coast',island],
+]) test('tidal · relight the '+name+' and preserve the hand edit on undo and reopen',async({page},info)=>{
+  if(name==='pier'){
+    await startFloorReview(page,request);
+    await page.click('#approveSurface');
+  } else await create(page,request);
+  await page.click('#editCreated');
+  await manual(page);
+  const before=await save(page,info,'original');
+  if(name==='coast') {
+    expect(before.editor.bridgePath).toBeTruthy();
+    expect(before.objects.some(o=>o.name==='Island meadow')).toBe(true);
+  } else expect(before.presentation.coastStyle).toBe('tidal');
+  const change=async (text,summary)=>{
+    await page.fill('#gamePrompt',text);
+    await page.click('#previewPrompt');
+    await expect(page.locator('#promptStatus')).toContainText(summary);
+    await page.click('#applyPrompt');
+  };
+  await change('Mach nur das Licht wärmer, lass meine Brücke und die Regeln unverändert.','Warmer light');
+  const warm={...before,presentation:{...before.presentation,coastTint:'warm'}};
+  expect(await save(page,info,'warm')).toEqual(warm);
+  await page.click('#undoPrompt');
+  expect(await save(page,info,'unchanged')).toEqual(before);
+  await change('Use warmer lighting.','Warmer light');
+  await change('Ohne Glow','Glow off');
+  await change('Weniger Deko','Less decoration');
+  await change('Stop the rain and keep the wooden boards wet.','Wet wooden planks');
+  const modified=await save(page,info,'styled');
+  expect(modified).toEqual({...before,presentation:{...warm.presentation,
+    coastGlow:'off',coastDetail:'sparse',coastBoards:'wet'}});
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('styled.agc'));
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  expect(await save(page,info,'reopened')).toEqual(modified);
+  await page.click('#gameBtn');
+  await move(page,'',10);
+  await page.screenshot({path:info.outputPath('lighting.png')});
+  await page.click('#gameExit');
+  if(name==='pier'){
+    await change('Nacht, aber die Kante muss hell bleiben.','Moonlight');
+    const night=await save(page,info,'night');
+    const expected={...modified.presentation,lighting:'moonlight',background:'dark'};
+    delete expected.coastTime;
+    expect(night).toEqual({...modified,presentation:expected});
+  }
+});
+
+test('tidal · pause and rotate, then allow one finite win pulse after landing',async({page},info)=>{
+  // Observe the actual sea shader clock. A redraw of the base mesh alone
+  // would produce no sea samples when the paused canvas changes size.
+  await page.evaluate(()=>{
+    const gl=document.querySelector('#sceneCanvas').getContext('webgl2');
+    const get=gl.getUniformLocation.bind(gl);
+    window.tideSamples=[];
+    // A cached uniform need not be uploaded again after a resize.
+    const draw=gl.drawElements.bind(gl);
+    gl.drawElements=(...args)=>{
+      const loc=get(gl.getParameter(gl.CURRENT_PROGRAM),'clockTime');
+      if(loc) window.tideSamples.push(gl.getUniform(gl.getParameter(gl.CURRENT_PROGRAM),loc));
+      return draw(...args);
+    };
+  });
+  await startFloorReview(page,'A windy island at sunset. Each jump shrinks it by 12 percent. Win after two safe landings.');
+  await page.click('#approveSurface');
+  await page.click('#playCreated');
+  await move(page,'',16);
+  await page.keyboard.press('Space');
+  await move(page,'',27);
+  await page.click('#gamePause');
+  await expect(page.locator('#pauseDialog')).toBeVisible();
+  const sample=()=>page.evaluate(()=>window.tideSamples.slice());
+  const before=await sample();
+  expect(before.length).toBeGreaterThan(5);
+  await page.setViewportSize({width:390,height:720});
+  await move(page,'',10);
+  const rotated=await sample();
+  expect(rotated.length).toBeGreaterThan(before.length);
+  expect(rotated.at(-1)).toBe(before.at(-1));
+  await page.screenshot({path:info.outputPath('paused.png')});
+  await page.click('#gameResume');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#pauseDialog')).toBeHidden();
+  await move(page,'',24);
+  await expect(page.locator('#gameWin')).toBeVisible();
+  const atWin=(await sample()).length;
+  await move(page,'',24);
+  const settled=await sample();
+  expect(settled.length).toBeGreaterThan(atWin);
+  await move(page,'',6);
+  expect((await sample()).length).toBe(settled.length);
+  await page.click('#gameWinRestart');
+  await move(page,'',8);
+  await expect(page.locator('#gameMessage')).toContainText('100 m²');
+});

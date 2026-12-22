@@ -21,7 +21,7 @@ import { islandRequest } from './island-request.js';
 import { LARGE_ISLAND_SIZE } from './walk-build.js';
 import { matchBuild } from './build-combination.js';
 import { combinedChatPlan, combinedScanPlan, lightingCommand } from './chat-combination.js';
-import { coastalPreview } from './coastal-request.js';
+import { coastalPreview,styleEdit } from './coastal-request.js';
 import { verifiedJumpPickup } from './jump-verification.js';
 import { initPromptChat } from './prompt-chat.js';
 import { gameSummary } from './game-summary.js';
@@ -666,6 +666,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if (helpRequest(text)) return !openAi.active || overShortLimit(text) ? 'help' : null;
     if (!isQuestion(text) && surfaceRequest(text)) return 'new';
     if (/^(?:(?:please |bitte )?(?:start|make|build|create|design|starte|erstelle?|baue?|mach[e]?) (?:me |mir )?(?:a |an |ein |eine )?)?(?:new (?:game|world|level)|neue[sn]? (?:spiel|welt|level))\b/i.test(text)) return 'new';
+    if (!isQuestion(text) && styleEdit(text)) return 'deck';
     const edit=parseRevision(text);
     if (edit.replace || edit.seconds!==undefined && read().generated && /\b(?:limit|timer|countdown|time|set|change|make|zeitlimit|zeit|sekunden|setze|mach|andere)\b/i.test(text)) return 'deck';
     if (edit.rainEdit && !isQuestion(text)) return 'deck';
@@ -679,6 +680,17 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if(type==='help'||type==='over') return message(explainIdea(text),type==='over');
     let result;
     const changes={...(hint?parseRevision(hint):{}),...parseRevision(text)};
+    // An explicit visual-only request must never inherit a planner's
+    // proposal to resize a bridge, replace pickups or change a timer.
+    const visual=styleEdit(text);
+    if (visual) {
+      result=revision({visual});
+      proposal={...snapshot(),...result};
+      message(source+result.summary,result.partial);
+      refresh();
+      apply.scrollIntoView({block:'nearest'});
+      return;
+    }
     if (!changes.rainEdit) changes.finish=requestedFinish(text)||requestedFinish(hint);
     if(type==='deck') result=revision(changes.stoneGap?.only ? {stoneGap:changes.stoneGap} : changes);
     else if(!state.definitions.length) {

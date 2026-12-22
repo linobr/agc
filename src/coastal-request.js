@@ -45,3 +45,30 @@ export function coastalPreview(text, settings) {
   return { presentation, summary: action + hint +
     ' Only visible on supported islands with a bridge in Walk Test, Game Test and exported games.' };
 }
+
+// Appearance only. Ground rules, transforms and hand-painted colours are
+// outside this vocabulary. Absence of a word leaves that property alone.
+export function coastPreferences(input) {
+  const p={};
+  if (/\b(?:without|no|disable|turn off|ohne|kein\w*) (?:the |den )?(?:glow|lichtschein|leuchteffekt)\b|\bglow (?:off|aus)\b/.test(input)) p.coastGlow='off';
+  else if (/\b(?:enable|with|mit|aktivier\w*) (?:the |den )?glow\b|\bglow (?:on|an)\b/.test(input)) p.coastGlow='on';
+  if (/\b(?:less|fewer|no|weniger|ohne) (?:deko\w*|details?|decora\w*|clutter)\b/.test(input)) p.coastDetail='sparse';
+  else if (/\b(?:more|full|mehr|volle) (?:deko\w*|details?|decora\w*)\b/.test(input)) p.coastDetail='full';
+  if (/\b(?:licht|light(?:ing)?|illumination)\b.{0,18}\bwarmer\b|\bwarmer\w* (?:licht|light(?:ing)?)\b/.test(input)) p.coastTint='warm';
+  if (/\b(?:windy|windig\w*|wind|breez\w*|brise)\b/.test(input))
+    p.coastWind=/\b(?:westward|nach westen|to the left|nach links|from the east)\b/.test(input)?'west':'east';
+  if (/\b(?:windstill\w*|no wind|ohne wind)\b/.test(input)) p.coastWind='calm';
+  return p;
+}
+
+export function styleEdit(text) {
+  const input=text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+  if (/\b(?:add|place|build|delete|remove|setze|entferne|fuge|baue|erstelle|collect|sammle)\b/.test(input)) return;
+  const patch=coastPreferences(input);
+  const edge=/\b(?:edge|rim|kante|rand)\b.{0,25}\b(?:bright|lit|hell|sichtbar|visible)\b/.test(input);
+  if (!edge && !Object.keys(patch).length && !/\b(?:coastal details|kustendetails)\b/.test(input)) return;
+  if (/\b(?:night|nacht|moonlight)\b/.test(input)) Object.assign(patch,{lighting:'moonlight',background:'dark',coastTime:'fixed'});
+  if (/\b(?:day|daylight|tagsuber|tag)\b/.test(input)) Object.assign(patch,{lighting:'studio',background:'light',coastTime:'fixed'});
+  if (/\b(?:coastal details|kustendetails)\b/.test(input)) patch.coastStyle='tidal';
+  return patch;
+}

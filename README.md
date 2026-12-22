@@ -73,6 +73,12 @@ The [optional web planner](docs/web-planner.md) is configured separately. The st
 
 The label by the input shows the current mode and message limit. Built-in game creation and the web planner accept 8,000 characters. AGC Local chat accepts 400. If you exceed the limit, your draft stays in the field and nothing is sent.
 
+#### Living coast
+
+Try “A windy island at sunset. Each jump shrinks the area by 12 percent. Survive five safe landings.” Or “Run to the lighthouse over nine planks that break behind me at night.” Check the rule preview, accept and play. Release Space between jumps. On the pier, keep moving forward. Restart restores the whole floor.
+
+In generated floor games, the drawing follows the same boundaries and released boards as the controller. The sea, grass, lamps and falling fragments are visual. The local renderer builds its materials from seeded patterns. Preview “warmer light”, “less decoration” or “without glow” to change the look. Use **Undo** to revert. Older floor projects keep their original style until you request “coastal details”. Hand-edited boards and towers keep their custom geometry. Ordinary maps and imported scans do not get a new shore.
+
 <a id="automatisch-starten"></a>
 
 ### Start with your own scan

@@ -15,9 +15,9 @@ const number = value => value.replace(/\b(\w+)mal\b/g,(all,n)=>words.has(n)?n+' 
 
 export function readSurface(text) {
   const s=number(text);
-  if(shrink.test(s) && jumps.test(s) && /\b(?:island\w*|land|ground|floor|surface|platform|area|insel\w*|boden|flache|plattform)\b/.test(s)) {
+  if(shrink.test(s) && jumps.test(s) && /\b(?:island\w*|land|ground|floor|surface|platform|area|\w*insel\w*|boden|flache|plattform)\b/.test(s)) {
     const percent=s.match(/(\d+(?:[.,]\d+)?)\s*(?:percent|per cent|prozent|%)/);
-    const count=s.match(/\b(\d+)\s+(?:(?:safe|successful|more|sichere|erfolgreiche) )?(?:jumps?|landings?|leaps?|spru?nge?n?|landungen)\b/) ||
+    const count=s.match(/\b(\d+)\s+(?:(?:safe|successful|more|sichere[nr]?|erfolgreiche[nr]?) )?(?:jumps?|landings?|leaps?|spru?nge?n?|landungen)\b/) ||
       s.match(/\b(?:jump|land|spring\w*|hupf\w*)\s+(\d+)\s*(?:times|mal)\b/);
     return {kind:'shrink', value:percent && Number(percent[1].replace(',','.')), count:count && Number(count[1])};
   }
@@ -49,7 +49,10 @@ export function surfacePlan(text, hint, issues, say) {
     issues.questions.push(say('Offen · Nur Flächenverlust beim Absprung und sichere Landungen prüfbar.', 'Open · Only area loss on takeoff and safe landings can be verified.'));
   if (!island && /\b(?:seconds?|sekunden?|on contact|beim betreten|countdown|step on|as i land|minute[n]?|after a delay)\b/.test(text))
     issues.questions.push(say('Offen · Einsturz beim Verlassen, andere Auslöser sind ungeprüft.', 'Open · Only collapse on departure is verified.'));
-  if (/\b(?:double jump|doppelsprung|collect\w*|samm\w*|checkpoints?|kontrollpunkt\w*|gegner|enem\w*|guards?|wach\w*|gate|tor|portal)\b/.test(text))
+  // A negated optional goal must not block an otherwise complete brief.
+  // Scope negation to that noun phrase, never the next clause.
+  const positive=text.replace(/\b(?:keine?\w*|ohne|no|without)(?: (?:extra|weitere\w*|zusatzlich\w*|additional|any|a|eine\w*))? (?:sammel\w+|collectibles?|collection (?:quest|task)|pickups?|gegner|enemies|checkpoints?|kontrollpunkte?)\b/g,'');
+  if (/\b(?:double jump|doppelsprung|collect\w*|samm\w*|checkpoints?|kontrollpunkt\w*|gegner|enem\w*|guards?|wach\w*|gate|tor|portal)\b/.test(positive))
     issues.questions.push(say('Offen · Zusätzliche Ziele können noch nicht zusammen mit der Bodenregel geprüft werden.',
       'Open · Extra objectives cannot yet be verified with this floor rule.'));
   if(!original) issues.approximated.push(say('Bodenregel aus dem Vorschlag übernommen.','Floor mechanic inferred from the proposal.'));

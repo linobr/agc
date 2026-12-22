@@ -29,6 +29,7 @@ export function startSurface(rule, walk, entries, game) {
   const run={
     rule, island, released,
     reset() {
+      this.round=(this.round||0)+1;
       walk.detached.clear();
       released.clear();
       this.jumps=this.landed=0;

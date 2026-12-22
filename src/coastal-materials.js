@@ -10,7 +10,7 @@ const blend = (a,b,t) => a+(b-a)*t;
 
 // Heights are in metres. A sand grain and a ridge of rock should not have
 // the same relief merely because they occupy one texel in their own maps.
-function surface(n, metres, tile, {mobile,software,ultra}, paint) {
+export function surface(n, metres, tile, {mobile,software,ultra}, paint) {
   const rgba = new Uint8ClampedArray(n*n*4);
   const elevation = new Float32Array(n*n);
   const roughness = new Uint8Array(n*n);

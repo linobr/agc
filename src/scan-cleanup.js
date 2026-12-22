@@ -39,6 +39,11 @@ export function validatePresentation(p) {
     coastTime:['fixed','sunset','cycle'],
     coastWeather:['clear','mist','rain'],
     coastBoards:['dry','wet'],
+    coastStyle:['classic','tidal'],
+    coastGlow:['on','off'],
+    coastDetail:['full','sparse'],
+    coastWind:['auto','calm','east','west'],
+    coastTint:['neutral','warm'],
     coastQuality:['auto','low','medium','high','ultra'],
   })) {
     if (p[key]===undefined || p[key]===choices[0]) continue;

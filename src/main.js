@@ -1,6 +1,7 @@
 import { surfaceFrom } from './surface-rules.js';
 import { startSurface, proveSurface, repairSurface, supportArea, SurfaceMismatch } from './surface-game.js';
 import { reviewSurface } from './surface-review.js';
+import { tidalScene } from './tidal-scene.js';
 import { surfaceView } from './surface-view.js';
 import { riverScene } from './river-scene.js';
 import { crossingFrom } from './route-layout.js';
@@ -136,6 +137,7 @@ world.broadphase = new CANNON.SAPBroadphase(world);
 world.addBody(floor);
 
 let presentation = { ...DEFAULT_PRESENTATION };
+let shownLook,tideCache;
 function applyPresentation(value = presentation) {
   presentation = validatePresentation(value);
   renderLighting(presentation);
@@ -150,6 +152,7 @@ function applyPresentation(value = presentation) {
 }
 // Preview the lights without changing the authored settings used for saving.
 function renderLighting(value) {
+  shownLook=value;
   requestDraw();
   const original = value.lighting === "original", neutral = value.lighting === "neutral";
   hemisphere.color.set(original ? 0xf5f8ff : 0xffffff);
@@ -171,10 +174,11 @@ function renderLighting(value) {
     scene.background.set(value.background === 'dark' ? '#0a1531' : '#344e73');
     ground.material.color.set('#1f3454');
   }
+  if(value.coastTint==='warm') key.color.set(0xffb068);
 }
 for (const id of ["lightingMode","exposure","backgroundMode","coastTime","coastWeather","coastQuality"]) $(id).onchange=()=> {
   try {
-    applyPresentation({lighting:$("lightingMode").value, exposure:Number($("exposure").value), background:$("backgroundMode").value,
+    applyPresentation({...presentation,lighting:$("lightingMode").value, exposure:Number($("exposure").value), background:$("backgroundMode").value,
       coastTime:$("coastTime").value, coastBoards:presentation.coastBoards, ...coastSettings($("coastWeather").value), coastQuality:$("coastQuality").value});
     prompts?.refresh();
   }
@@ -389,6 +393,7 @@ function changeView(toggle = false) {
     if(walkView?.firstPerson) look.toggle();
     look.yaw = walkView?.initialYaw ?? 0;
   }
+  if (walkView?.tide) resize();
   $('lookView').setAttribute('aria-pressed', String(look.firstPerson));
 }
 function viewButton(toggle) {
@@ -422,6 +427,8 @@ const resize = () => {
   camera.aspect = r.width / r.height;
   // Only forks own their framing here. On the coast, changing the pixel
   // budget also calls resize and must preserve the outdoor field of view.
+  if(walkView?.tide && !walkView.surfaceRun?.island)
+    camera.fov=look.firstPerson?42:(camera.aspect<.85?72:59);
   if (walkView?.fork) camera.fov = Math.min(86,Math.max(46,54/camera.aspect));
   camera.updateProjectionMatrix();
   // Limit the backing buffer on high-density tablets and large phones.
@@ -1199,7 +1206,7 @@ async function createFromBrief(plan, signal, stage, replace=false) {
   const cancel=()=>activeScanAnalysis?.abort();
   signal.addEventListener('abort',cancel,{once:true});
   const initial=drafts?.fingerprint();
-  let previous;
+  let previous,preparedLook;
   async function attemptGame() {
     signal.throwIfAborted();
     const {project,bytes,file}=await buildWorld(plan);
@@ -1229,6 +1236,9 @@ async function createFromBrief(plan, signal, stage, replace=false) {
           const walk=analyzeWalk(staged,project.walk);
           walk.spawn=new THREE.Vector3().fromArray(project.walk.spawn);
           plan.surface.proof=proveSurface(walk,project,{...plan.surface.required,lighthouse:plan.lighthouse,de});
+          const rule=plan.surface.required;
+          const options=tidalOptions(staged,project.scenery||[],project.gameplay,project.presentation,rule);
+          preparedLook=buildTide(options,plan.surface.history);
           await reviewSurface(plan,signal);
           signal.throwIfAborted();
           if (initial!==drafts?.fingerprint()) throw Error('Scene changed. Please try again.');
@@ -1262,6 +1272,10 @@ async function createFromBrief(plan, signal, stage, replace=false) {
     $('gamePrompt').value='';
     $('gamePrompt').oninput();
     projectMessage(de?'Spiel erstellt. Speichern sichert den Entwurf.':'Game created. Save to keep your game.');
+    if (preparedLook) {
+      tideCache=preparedLook;
+      preparedLook=null;
+    }
     if (previous) offerSurfaceUndo(previous,de);
     return project;
   }
@@ -1277,6 +1291,7 @@ async function createFromBrief(plan, signal, stage, replace=false) {
       }
     }
   } finally {
+    preparedLook?.art.dispose();
     signal.removeEventListener('abort',cancel);
     finishLoading();
   }
@@ -1351,6 +1366,7 @@ async function applyProject(project, {
   resetTest();
   starter = null;
   mapFit = null;
+  clearTide();
   $('undoSurface').hidden=true;
   $('undoSurface').onclick=null;
   $('createdGame').hidden=true;
@@ -2115,6 +2131,51 @@ $('undoStarterBtn').onclick = () => {
 // Landing platforms are physical surfaces outside the scan's walk regions.
 // Use a successful replay for this exact goal instead of a scan-only probe.
 const crossings=new WeakMap();
+function tidalOptions(entries,scenery,goals,settings,rule) {
+  const quality=detailLevel(settings.coastQuality,touchInput.matches,softwareGraphics(renderer.getContext()));
+  return {rule,objects:entries,scenery,goals,quality,presentation:settings,clean:cleanNode,
+    reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};
+}
+function tideKey(o) {
+  return JSON.stringify([o.rule,o.presentation,o.quality.mobile,o.reduced,o.scenery,o.goals.map(g=>g.id),
+    o.objects.map(({id,name,root,bodyType,kind})=>[id,name,bodyType,serializePose(root),
+      kind==='primitive' && root.children[0].material.color.getHex()])]);
+}
+function buildTide(options,history) {
+  return {key:tideKey(options),art:tidalScene({...options,history})};
+}
+function clearTide() {
+  tideCache?.art.dispose();
+  tideCache=null;
+}
+function currentTide() {
+  if(shownLook.coastStyle!=='tidal' || ['original','neutral'].includes(shownLook.lighting)) {
+    if(tideCache) clearTide();
+    return;
+  }
+  const model=objects.find(o=>o.generated), rule=surfaceFrom(model?.source?.fileName);
+  if(!rule?.value || model.root.position.lengthSq()>.000001 || Math.abs(model.root.quaternion.w)<.999999 ||
+     model.root.scale.distanceToSquared(new THREE.Vector3(1,1,1))>.000001 ||
+     model.scan?.cleanup?.crop) {clearTide();return;}
+  const opts=tidalOptions(objects,sceneryLayer.items,gameplayEditor.definitions,shownLook,rule);
+  if(tideCache?.key!==tideKey(opts)){
+    clearTide();
+    tideCache=buildTide(opts);
+  }
+  return tideCache.art;
+}
+function drawTide(art,dt) {
+  const run=walkView?.surfaceRun;
+  const paused=gameSession?.paused || document.hidden || document.querySelector('dialog[open]');
+  if(walkView) art.update(paused?0:dt,run,walkPlayer,gameSession?.won);
+  else art.update(0);
+  const mute=[hemisphere,key,fill,ground,grid,...objects.filter(o=>art.hidden.has(o.id)).map(o=>o.root)];
+  if(art.tower) mute.push(sceneryLayer.rootFor(art.tower.id));
+  for(const def of gameplayEditor.definitions)
+    if(def.type==='goal' && (walkView || gameplayEditor.selectedId!==def.id)) mute.push(gameplayEditor.nodes.get(def.id));
+  const roots=objects.map(o=>o.root).concat(sceneryLayer.items.map(o=>sceneryLayer.rootFor(o.id)));
+  art.render({renderer,scene,camera,mute,run,player:walkHelpers.getObjectByName('player'),roots});
+}
 function currentCrossing() {
   return crossingFrom(objects.find(o=>o.generated && o.kind==='model')?.source.fileName);
 }
@@ -2507,10 +2568,16 @@ function startWalk(withGame = false, collected=[]) {
   walkView.surface=/^agc-v[123]-(desert|island)-/.test(source)?'sand':/^agc-v[123]-mountain-/.test(source)?'stone':'room';
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
   const surface=surfaceFrom(objects.find(o=>o.generated)?.source?.fileName);
+  walkView.tide=currentTide();
   if (withGame && surface) {
     walkView.surfaceRun=startSurface(surface,walkData,objects,gameSession);
-    walkView.floorView=surfaceView(walkView.surfaceRun,objects,scene,camera);
+    if(!walkView.tide) walkView.floorView=surfaceView(walkView.surfaceRun,objects,scene,camera);
     walkView.seaside=true;
+  }
+  if(walkView.tide) {
+    walkView.shorePixels=walkView.tide.quality.pixels;
+    walkView.oldFov=camera.fov;
+    resize();
   }
   if (withGame) for (const id of collected) {
     const flag=gameSession.checkpoints.find(o=>o.id===id);
@@ -2556,11 +2623,11 @@ function startWalk(withGame = false, collected=[]) {
   transform.detach(); transform.enabled = false; orbit.enabled = false;
   ground.visible = false; grid.visible = false;
   camera.near = 0.03; camera.updateProjectionMatrix();
-  walkView.coast = createCoast({
+  walkView.coast = !walkView.tide ? createCoast({
     objects, walk:walkData, portal:walkView.portal, scenery:sceneryLayer, scene, renderer, camera,
     helpers:walkHelpers.children, resize, presentation,
     lights:[hemisphere,key,fill], mobile:touchInput.matches, lighting:presentation.lighting,
-  });
+  }) : null;
   $("walkLabel").textContent = 'Back to Editor'; $("walkRespawn").hidden = false;
   $("sceneStatus").textContent = withGame ? 'GAME TEST' : 'WALK TEST';
   for (const id of ['walkRebuild','walkSlope','walkArea','walkStep','spawnPlace','spawnAuto','spawnX','spawnY','spawnZ','testBtn','focusBtn','groundBtn','resetTransformBtn','uniformScale','colliderShape']) $(id).disabled = true;
@@ -2578,6 +2645,7 @@ function stopWalk() {
   $('gameBtn').disabled = false; $('gameHud').hidden = true; $('gameWin').hidden = true;
   $('routeCue').hidden = true;
   const visual = walkHelpers.getObjectByName('player'); walkHelpers.remove(visual); cleanNode(visual);
+  if (walkView.tide) camera.fov=walkView.oldFov;
   walkView.surfaceRun?.reset();
   walkView.floorView?.dispose(cleanNode);
   walkView.coast?.dispose(cleanNode);
@@ -2632,7 +2700,13 @@ function pauseGame() {
   pauseDialog.showModal();
 }
 $('gamePause').onclick = pauseGame;
-$('gameResume').onclick = () => pauseDialog.close();
+// Closing a dialog first restores its opener. A Space press before the
+// asynchronous close event would otherwise press Pause again.
+function resumeGame() {
+  pauseDialog.close();
+  if (gameSession) canvas.focus({preventScroll:true});
+}
+$('gameResume').onclick = resumeGame;
 pauseDialog.addEventListener('close', () => { if (gameSession) canvas.focus({ preventScroll: true }); });
 const gateFoot=new THREE.Vector3();
 function updateWalk(dt) {
@@ -2727,7 +2801,14 @@ function updateWalk(dt) {
   const view = (onCoast || walkView.fork) && !look.firstPerson
     ? {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.385)} : look;
   walkView.floorView?.update(dt,overhead);
-  const avatarInView = overhead || walkView.follow(camera, p, dt, view);
+  if (walkView.tide && overhead) {
+    const k=Math.max(1,1/camera.aspect);
+    camera.position.set(0,16*k,10*k);
+    camera.lookAt(0,0,0);
+  }
+  const pier=walkView.tide && !overhead && !look.firstPerson;
+  const avatarInView = overhead || walkView.follow(camera,p,dt,pier?
+    {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.393)}:view);
   walkView.river?.userData.update?.(dt,walkPlayer,gameSession);
   visual.visible = avatarInView && $('walkMarkers').checked;
   // Keep indoor objectives from floating over the ocean when looking back.
@@ -2870,7 +2951,7 @@ window.addEventListener('keydown', e => {
   if (!walkPlayer) return;
   if (pauseDialog.open && e.key.toLowerCase() === 'p' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
-    pauseDialog.close();
+    resumeGame();
     return;
   }
   const k = sceneShortcut(e);
@@ -2917,10 +2998,13 @@ function loop() {
     requestDraw();
     return;
   }
-  // A paused or completed game is a still image. A rotation or a restored
-  // WebGL context clears the canvas, so draw once at its new resolution.
+  // Resize clears even a paused canvas. Replay its render layer with
+  // zero delta. A win may finish a single short pulse without stepping physics.
   if (gameSession?.paused || gameSession?.won || trialLost) {
-    if (redraw) renderer.render(scene, camera);
+    const art=walkView?.tide;
+    const settling=gameSession?.won && art?.settling;
+    if (art && (redraw || settling)) drawTide(art,settling ? frameDelta : 0);
+    else if (redraw) renderer.render(scene, camera);
     redraw = false;
     frameMeter.reset();
     return;
@@ -2961,8 +3045,12 @@ function loop() {
   if ($("loadingOverlay").hidden) {
     if (preview && !$("emptyState").hidden) preview.draw();
     else {
-      walkView?.coast?.reflect();
-      renderer.render(scene, camera);
+      const art=walkView ? walkView.tide : testMode ? null : currentTide();
+      if(art) drawTide(art,frameDelta);
+      else {
+        walkView?.coast?.reflect();
+        renderer.render(scene, camera);
+      }
     }
     redraw = false;
   }

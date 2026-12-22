@@ -1,3 +1,4 @@
+import { coastPreferences } from './coastal-request.js';
 import { surfacePlan, readSurface } from './surface-rules.js';
 import { crossing } from './route-layout.js';
 // Read a whole design before choosing defaults. The optional provider supplies
@@ -304,9 +305,8 @@ export function parseBrief(text, hint = '') {
     const lighthouse=bridge && /lighthouse|leuchtturm/.test(input);
     if (bridge && /\b(?:metal|stone|steel|stein|stahl)\w*\b/.test(input))
       open.push(say('Die Brücke verwendet Holzplanken.', 'The bridge uses wooden planks.'));
-    if (local.weather && local.weather!=='clear')
-      open.push(say('Die Bodenprobe verwendet klares Wetter.', 'The floor trial uses clear weather.'));
-    return {language:german?'de':'en',world:'island',mood:get('mood')??'day',weather:'clear',
+    const coast=coastPreferences(input);
+    return {language:german?'de':'en',world:'island',mood:get('mood')??'day',weather:get('weather')??'clear',coast,
       surface,bridge,lighthouse,order:[],approximated,open,questions};
   }
 

@@ -28,7 +28,7 @@ export function noiseField(size, seed) {
   return samples;
 }
 
-function ripples() {
+export function ripples() {
   const size = 256, field = noiseField(size, 9321);
   const data = new Uint8ClampedArray(size * size * 4);
   const at = (x, y) => field[(x & 255) + (y & 255) * size];
@@ -69,7 +69,7 @@ const finish = `
 
 // The dome follows the eye. Clouds are sampled in a horizontal layer so their
 // scale and the speed of drift taper off naturally towards the horizon.
-const sky = shader + `
+export const sky = shader + `
   void main() {
     vec3 ray = normalize(viewRay);
     float h = max(0., ray.y);
@@ -92,6 +92,13 @@ const sky = shader + `
     color += warm*.18*smoothstep(.55,.61,body)*(1.-cloud)*smoothstep(.03,.2,h);
     color = mix(color, fluff * mix(vec3(1.),vec3(.047,.07,.135),dark),cloud*.92);
     color += warm*(.48*pow(glare,400.) + 4.0*smoothstep(.99972,.99986,glare))*(1.-cloud*.82);
+    #ifdef TIDAL
+      float sunAngle=length(ray-sun);
+      // A narrow gold horizon against a smoke-blue strip of sky.
+      color=mix(color,vec3(.044,.205,.325),smoothstep(.035,.47,h)*amber*.72*(1.-cloud));
+      color+=vec3(.34,.087,.009)*exp(-h*8.)*amber;
+      color=mix(color,vec3(2.,1.46,.61),1.-smoothstep(.026,.028,sunAngle));
+    #endif
     if (dark > .5) {
       vec2 cell = ray.xz * 165. / (h+.35);
       float star = fract(sin(dot(floor(cell),vec2(34.5,12.3)))*8142.);
