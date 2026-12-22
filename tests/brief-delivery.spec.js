@@ -1644,9 +1644,9 @@ async function startFloorReview(page,request) {
   await expect(page.locator('#firstIdea')).toHaveValue(request);
   return page.locator('#surfaceReport');
 }
-async function playFloor(page,info,kind,tag) {
+async function playFloor(page,info,kind,tag,planks=12) {
   const score=page.locator('#gameScore'), msg=page.locator('#gameMessage'), win=page.locator('#gameWin');
-  const assertScore=n=>expect(score).toHaveText(n+' / '+(kind==='shrink'?4:12));
+  const assertScore=n=>expect(score).toHaveText(n+' / '+(kind==='shrink'?4:planks));
   const overboard=async()=>{
     await expect(win).toBeVisible();
     await expect(page.locator('#gameResult')).toHaveText('Overboard!');
@@ -1693,7 +1693,7 @@ async function playFloor(page,info,kind,tag) {
     await page.keyboard.up('s');
     await overboard();
     await move(page,'w',136);
-    await assertScore(12);
+    await assertScore(planks);
   }
   await expect(win).toBeVisible();
   await expect(page.locator('#gameResult')).toHaveText(kind==='shrink'?'Island survived!':'Game complete!');
@@ -1899,4 +1899,74 @@ test('tidal · pause and rotate, then allow one finite win pulse after landing',
   await page.click('#gameWinRestart');
   await move(page,'',8);
   await expect(page.locator('#gameMessage')).toContainText('100 m²');
+});
+
+const countRequest='Baue einen Steg aus acht verwitterten Planken zum Leuchtturm.';
+const departure=' Jede Planke stürzt ein, sobald ich sie verlasse.';
+for(const [id,extra] of [['B2',''],['B4',' Neben dem Steg stehen zwei Laternen.']])
+test('plank quantity · '+id+' from idea to project',async({page},info)=>{
+  const report=await startFloorReview(page,countRequest+extra+departure);
+  await expect(report).toContainText('Geprüft · 8 Planken');
+  const preview=await report.innerText();
+  await page.click('#approveSurface');
+  await page.click('#playCreated');
+  await expect(page.locator('#gameScore')).toHaveText('0 / 8');
+  const score=await page.innerText('#gameScore');
+  if(id==='B4') await playFloor(page,info,'boards','editor',8);
+  else await page.click('#gameExit');
+  const saved=await save(page,info,id);
+  const planks=saved.objects.filter(o=>o.name.startsWith('Breakaway plank '));
+  expect(planks).toHaveLength(8);
+  expect(new Set(planks.map(o=>o.id)).size).toBe(8);
+  expect(saved.objects[0].source.fileName).toBe('agc-v6-boards-1-8.glb');
+  expect(saved.presentation.coastStyle).toBe('tidal');
+  expect(saved.gameplay.map(o=>o.type)).toEqual(['goal']);
+  expect(saved.gameplay[0].requireAll).toBe(false);
+  expect(saved.gameplay[0].position[2]).toBeCloseTo(saved.scenery[0].position[2]);
+  await writeFile(info.outputPath(id+'.json'),JSON.stringify({id,preview,score,planks:planks.length,
+    floor:saved.objects[0].source.fileName,objectives:saved.gameplay.map(o=>o.name)},null,2));
+  if(id==='B4') {
+    await page.reload();
+    await page.setInputFiles('#projectInput',info.outputPath(id+'.agc'));
+    await expect(page.locator('#playState')).toHaveText('Ready to play');
+    await page.click('#gameBtn');
+    await playFloor(page,info,'boards','reopen',8);
+    await offline(page,await exportGame(page,info,id));
+    await playFloor(page,info,'boards','offline',8);
+  }
+});
+
+test('plank quantity · unresolved counts leave the edited project and text untouched',async({page},info)=>{
+  await create(page,'A forest with three coins.');
+  await page.click('#editCreated');
+  await manual(page);
+  const saved=await save(page,info,'before');
+  for(const number of ['acht oder zehn','31','acht Planken und zehn']){
+    const request='Baue einen Steg aus '+number+' verwitterten Planken.'+departure;
+    await page.fill('#gamePrompt',request);
+    await page.click('#previewPrompt');
+    await expect(page.locator('#promptStatus')).toContainText('Wie viele Planken');
+    await expect(page.locator('#surfaceReview')).toBeHidden();
+    await expect(page.locator('#gamePrompt')).toHaveValue(request);
+    expect(await save(page,info,'after')).toEqual(saved);
+  }
+});
+
+test('private · plank quantity · reject and repair a playable twelve-board suggestion',async({page})=>{
+  test.skip(await page.locator('#plannerMode option[value=web]').isDisabled(),'Private production build only');
+  let requests=0;
+  await page.route('**/v1/plan',route=>{
+    requests++;
+    return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{
+      brief:'Cross twelve weathered boards that collapse behind me. Reach the lighthouse.'}});
+  });
+  const report=await startFloorReview(page,countRequest+departure);
+  await expect(report).toContainText('Simulation');
+  await expect(report).toContainText('Vor Korrektur 1 · Erwartet waren 8 Planken, der Entwurf hat 12.');
+  await expect(report).toContainText('Geprüft · 8 Planken');
+  await expect(report).not.toContainText('Geprüft · 12 Planken');
+  await page.click('#approveSurface');
+  await page.click('#playCreated');
+  await expect(page.locator('#gameScore')).toHaveText('0 / 8');
+  expect(requests).toBe(1);
 });

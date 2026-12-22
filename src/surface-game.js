@@ -148,10 +148,18 @@ export function proveSurface(walk,project,expected) {
         ' sichere Landungen · Sturz und Neustart ✓':' safe landings · fall & restart ✓');
     }
 
-    check(rule.count===expected.count,'Expected '+expected.count+' planks.','count');
+    // A complete run only proves this request if the recipe, authored
+    // planks and distinct supports agree with the requested quantity.
+    check(rule.count===expected.count, expected.de ?
+      'Erwartet waren '+expected.count+' Planken, der Entwurf hat '+rule.count+'.' :
+      'Expected '+expected.count+' planks, proposal has '+rule.count+'.','count');
+    const planks=project.objects.filter(o=>o.kind==='primitive' && /^Breakaway plank [0-9]+$/.test(o.name));
+    check(planks.length===expected.count,'Expected '+expected.count+' plank objects.');
+
     const centers=Array.from({length:expected.count},(_,i)=>-2-(i+.5)*boardLength);
     const ids=centers.map(z=>floor(0,z)?.triangle.surfaceId);
-    check(ids.every((id,i)=>id && project.objects.some(o=>o.id===id && o.name===boardName(i))),'Missing plank support.');
+    check(new Set(ids).size===expected.count &&
+      ids.every((id,i)=>id && planks.some(o=>o.id===id && o.name===boardName(i))),'Missing plank support.');
     const tower=project.scenery?.find(o=>goal.id==='agc-prop:'+o.id);
     if (expected.lighthouse || tower) check(tower && tower.position[2]===goal.position[2] &&
       tower.position[0]===goal.position[0],'Goal must be at the lighthouse.');

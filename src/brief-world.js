@@ -51,6 +51,7 @@ export async function buildWorld(plan) {
   const {world,bridge,gate,collectibles,checkpoints,seconds,language,fork,bonus=[],approach=[]} = plan;
   const de = language==='de', length = bridge && !fork ? 22 : 34;
   const surface=plan.surface?.candidate;
+  if (plan.surface && !surface) throw Error(plan.questions[0] || 'Open · Specify the floor rule.');
   const file = terrainFile(surface ? surfaceName(surface) : fork ? 'agc-v3-'+world+'-'+fork.side+'.glb' : 'agc-v2-'+world+'-'+length+'.glb');
   const bytes = await file.arrayBuffer(), source = await scanMetadata(file,bytes);
   const title = {island:'Sunspire Isles',forest:'Fernwood Trail',mountain:'Glacier Pass',desert:'Amber Canyon'}[world];

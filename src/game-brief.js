@@ -295,7 +295,11 @@ export function parseBrief(text, hint = '') {
   const suggestion = validHint && hint.trim() ? read(normalize(hint)) : {};
   const get = key => local[key] ?? suggestion[key];
 
-  const surface=surfacePlan(input,validHint?normalize(hint):'',{approximated,open,questions},say);
+  // The general normalizer splits hyphenated words. Keep a signed
+  // quantity distinguishable from a positive count for the floor contract.
+  const floorText=/(?:^|\s)[−-]\d/.test(text) ?
+    normalize(text.replace(/(^|\s)[−-](?=\d)/g,'$1minus ')) : input;
+  const surface=surfacePlan(floorText,validHint?normalize(hint):'',{approximated,open,questions},say);
   if (surface) {
     for (const [pattern,de,en] of unsupported) {
       const match=input.match(pattern);

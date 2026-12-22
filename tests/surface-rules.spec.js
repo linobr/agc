@@ -67,3 +67,77 @@ test('no third correction or successful proof after removing the finish or movin
   project.gameplay=[];
   expect(verify).toThrow('requested goal');
 });
+
+const collapse=' Jede Planke stürzt ein, sobald ich sie verlasse.';
+for(const [name,description,expected] of [
+  ['B1','Baue einen Steg aus acht Planken zum Leuchtturm.'+collapse,8],
+  ['B2','Baue einen Steg aus acht verwitterten Planken zum Leuchtturm.'+collapse,8],
+  ['B3','Baue einen Steg aus acht Planken zum Leuchtturm. Das Holz ist verwittert.'+collapse,8],
+  ['B4','Baue einen Steg aus acht verwitterten Planken zum Leuchtturm. Neben dem Steg stehen zwei Laternen.'+collapse,8],
+  ['material','Auf 9 stark verwitterten Eichenholzbrettern geht es zum Leuchtturm.'+collapse,9],
+  ['compound','Baue einen Steg mit einundzwanzig alten Holzplanken.'+collapse,21],
+  ['EN','Two lanterns illuminate eleven weathered oak planks. Each plank breaks when I leave it. No extra collectibles.',11],
+  ['EN compound','Cross twenty-three salt worn timber planks that collapse behind me.',23],
+  ['default','Two lights illuminate the bridge. Each wooden plank breaks behind me.',12],
+  ['default DE','Zwei Laternen neben dem Steg aus verwitterten Planken.'+collapse,12],
+  ['joined modifiers','Cross ten worn and warped oak boards that collapse behind me.',10],
+  ['joined DE','Baue einen Steg aus acht alten und verwitterten Planken.'+collapse,8],
+  ['colon','Bridge of eight wooden planks: each plank breaks on departure.',8],
+  ['explicit label','Planken: 9.'+collapse,9],
+  ['relative clause','Das ist ein Steg, dessen Planken einstürzen.',12],
+  ['minimum','Cross six rough boards that collapse behind me.',6],
+  ['maximum','Ein Steg aus dreißig Planken.'+collapse,30],
+]) test('plank quantity · '+name,async()=>{
+  const plan=parseBrief(description);
+  expect(plan.questions).toEqual([]);
+  expect(plan.surface.required.count).toBe(expected);
+  expect(plan.surface.candidate.count).toBe(expected);
+  if(name.startsWith('default')) expect(plan.approximated.join(' ')).toContain('12');
+  const {project,walk}=await prepare(plan);
+  const planks=project.objects.filter(o=>o.name.startsWith('Breakaway plank '));
+  expect(planks).toHaveLength(expected);
+  expect(project.gameplay.map(o=>o.type)).toEqual(['goal']);
+  const proof=proveSurface(walk,project,{kind:'boards',count:expected,value:1,lighthouse:name.startsWith('B')});
+  expect(proof).toContain(expected+' planks');
+});
+
+test('ambiguous counts and unsupported numbers cannot become an approved default',async()=>{
+  for (const phrase of ['8 oder 10 Planken','8–10 Brettern','acht Planken und zehn Planken',
+    '5 verwitterten Planken','31 langen Brettern','achtunddreissig Planken','8,5 Planken','ein paar Planken','minus acht Planken','-8 Planken','Planken: 8 oder 10']) {
+    const plan=parseBrief('Erstelle einen Steg aus '+phrase+'.'+collapse,'Cross twelve planks that break behind me.');
+    expect(plan.questions.join(' '),phrase).toMatch(/Wie viele Planken.*6 bis 30/);
+    expect(plan.surface.candidate).toBeNull();
+    await expect(buildWorld(plan)).rejects.toThrow('Wie viele Planken');
+  }
+  const same=parseBrief('Cross eight oak planks. All 8 boards collapse when I leave them.');
+  expect(same.questions).toEqual([]);
+  expect(same.surface.required.count).toBe(8);
+});
+
+test('the correct finish on the wrong bridge fails before a count-only repair',async()=>{
+  const {repairSurface}=await import('../src/surface-game.js');
+  const plan=parseBrief('Baue einen Steg aus acht verwitterten Planken zum Leuchtturm.'+collapse,
+    'Cross 12 wooden planks that break behind me to the lighthouse.');
+  const {surface}=plan;
+  expect(surface.required.count).toBe(8);
+  expect(surface.candidate.count).toBe(12);
+  const wrong=await prepare(plan);
+  expect(proveSurface(wrong.walk,wrong.project,{kind:'boards',count:12,value:1,lighthouse:true})).toContain('12 planks');
+  let mismatch;
+  try { proveSurface(wrong.walk,wrong.project,surface.required); }
+  catch(e) { mismatch=e; }
+  expect(mismatch?.field).toBe('count');
+  expect(repairSurface(surface,mismatch)).toBe(true);
+  const {walk,project}=await prepare(plan);
+  expect(proveSurface(walk,project,surface.required)).toContain('8 planks');
+  project.objects.push({...project.objects[1],name:'Breakaway plank 9',id:'unexpected'});
+  expect(()=>proveSurface(walk,project,surface.required)).toThrow('Expected 8 plank objects');
+});
+
+test('grass island · negated collection goal and safe landings survive count parsing',async()=>{
+  const plan=parseBrief('Die Grasinsel wird bei jedem Absprung um 18 Prozent kleiner. Ich gewinne nach fünf sicheren Landungen. Kein Sammelziel.');
+  expect(plan.questions).toEqual([]);
+  const {project,walk}=await prepare(plan);
+  expect(project.gameplay.map(o=>o.type)).toEqual(['goal']);
+  expect(proveSurface(walk,project,{kind:'shrink',count:5,value:18})).toContain('37.074 m²');
+});
