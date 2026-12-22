@@ -1,3 +1,7 @@
+import { surfaceFrom } from './surface-rules.js';
+import { startSurface, proveSurface, repairSurface, supportArea, SurfaceMismatch } from './surface-game.js';
+import { reviewSurface } from './surface-review.js';
+import { surfaceView } from './surface-view.js';
 import { riverScene } from './river-scene.js';
 import { crossingFrom } from './route-layout.js';
 import { buildWorld, bridgeRevision, proveCrossing, rehearse, replaceMissingAsset } from './brief-world.js';
@@ -1141,8 +1145,12 @@ async function openProjectScan(file) {
       ...project,
       objects: project.objects.map(o => o.kind === 'model' ? { ...o, source: metadata } : o),
     };
+    // A similarly named imported scan must never enable a generated rule.
+    const recipe=surfaceFrom(source.fileName) && terrainFile(source.fileName);
+    const generated=!!(recipe && metadata.sha256 && recipe.size===metadata.byteLength &&
+      (await scanMetadata(recipe,await recipe.arrayBuffer())).sha256===metadata.sha256);
     return await applyProject(verifiedProject, {
-      modelRoot: root, token, modelBytes: bytes, file, recovered: pendingDraft, approval: pendingApproval,
+      generated,modelRoot: root, token, modelBytes: bytes, file, recovered: pendingDraft, approval: pendingApproval,
     });
   } catch (error) {
     if (token === loadToken) projectMessage(error.name === "AbortError"
@@ -1152,6 +1160,38 @@ async function openProjectScan(file) {
     if (token === loadToken) finishLoading();
   }
 }
+// One in-memory undo point with the existing scan File or buffer.
+function priorScene(replace) {
+  const model=objects.find(o=>o.kind==='model');
+  return {project:structuredClone(projectData()), generated:!!model?.generated,
+    file:model?.exportScanFile, bytes:model?.exportScanBytes,
+    prompt:$(replace?'gamePrompt':'firstIdea').value};
+}
+function offerSurfaceUndo(previous,de) {
+  const undo=$('undoSurface'), created=drafts.fingerprint();
+  undo.hidden=false;
+  undo.textContent=de?'Spiel rückgängig machen':'Undo game';
+  undo.onclick=async()=>{
+    if (walkPlayer || testMode || pendingProject || !$('loadingOverlay').hidden) return;
+    if (created!==drafts.fingerprint()) return projectMessage('Scene edited. Undo your changes first to protect them.');
+    const token=++loadToken;
+    showLoading('Restoring previous draft…');
+    try {
+      const bytes=previous.bytes ?? await previous.file?.arrayBuffer();
+      if (token!==loadToken) return;
+      const ok=await applyProject(previous.project,{token,approval:created,generated:previous.generated,
+        file:previous.file,modelBytes:bytes,modelRoot:bytes?await decodeGLB(bytes):null});
+      if (!ok) return;
+      if (previous.project.objects.length) drafts.beginEditedScene();
+      const input=$(previous.project.objects.some(o=>o.kind==='model')?'gamePrompt':'firstIdea');
+      input.value=previous.prompt;
+      input.dispatchEvent(new Event('input'));
+      input.focus({preventScroll:true});
+      projectMessage(de?'Vorheriger Entwurf wiederhergestellt.':'Previous draft restored.');
+    } catch(error) { projectMessage(error.message); }
+    finally { if (token===loadToken) finishLoading(); }
+  };
+}
 async function createFromBrief(plan, signal, stage, replace=false) {
   if (pendingProject || walkPlayer || testMode || !replace && objects.some(o=>o.kind==='model'))
     throw Error('Finish opening your scene first. Your idea is still here.');
@@ -1159,7 +1199,9 @@ async function createFromBrief(plan, signal, stage, replace=false) {
   const cancel=()=>activeScanAnalysis?.abort();
   signal.addEventListener('abort',cancel,{once:true});
   const initial=drafts?.fingerprint();
-  try {
+  let previous;
+  async function attemptGame() {
+    signal.throwIfAborted();
     const {project,bytes,file}=await buildWorld(plan);
     stage(de?'Modelle laden…':'Preparing models…');
     for (const assetId of new Set(project.scenery?.filter(o=>o.kind==='asset').map(o=>o.assetId))) {
@@ -1179,12 +1221,22 @@ async function createFromBrief(plan, signal, stage, replace=false) {
     stage(de?'Weg und Ziele prüfen…':'Testing the route and goals…');
     const modelRoot=await decodeGLB(bytes);
     const ok=await applyProject(project,{token,file,modelRoot,modelBytes:bytes,generated:true,signal,
-      verify(prepared) {
+      async verify(prepared) {
         if(initial!==drafts?.fingerprint()) throw Error('Scene changed. Please try again.');
         stage(de?'Spiel bis zum Ziel testen…':'Playing through to the finish…');
+        const staged=prepared.map(({data,root,scan})=>({...data,root,scan}));
+        if (plan.surface) {
+          const walk=analyzeWalk(staged,project.walk);
+          walk.spawn=new THREE.Vector3().fromArray(project.walk.spawn);
+          plan.surface.proof=proveSurface(walk,project,{...plan.surface.required,lighthouse:plan.lighthouse,de});
+          await reviewSurface(plan,signal);
+          signal.throwIfAborted();
+          if (initial!==drafts?.fingerprint()) throw Error('Scene changed. Please try again.');
+          previous=priorScene(replace);
+          return;
+        }
         for (let attempt=0;attempt<3;attempt++) {
           try {
-            const staged=prepared.map(({data,root,scan})=>({...data,root,scan}));
             rehearse(analyzeWalk(staged,project.walk),project);
             return;
           } catch(error) {
@@ -1210,7 +1262,20 @@ async function createFromBrief(plan, signal, stage, replace=false) {
     $('gamePrompt').value='';
     $('gamePrompt').oninput();
     projectMessage(de?'Spiel erstellt. Speichern sichert den Entwurf.':'Game created. Save to keep your game.');
+    if (previous) offerSurfaceUndo(previous,de);
     return project;
+  }
+  try {
+    for (;;) {
+      try { return await attemptGame(); }
+      catch (error) {
+        if (!plan.surface || !(error instanceof SurfaceMismatch)) throw error;
+        if (!repairSurface(plan.surface,error))
+          throw Error([...plan.surface.history,(de?'Offen · ':'Open · ')+error.message,
+            de?'Entwurf unverändert.':'Draft kept.'].join(' '));
+        stage(de?'Regel korrigieren und erneut spielen…':'Correcting rule and replaying…');
+      }
+    }
   } finally {
     signal.removeEventListener('abort',cancel);
     finishLoading();
@@ -1236,7 +1301,7 @@ async function applyProject(project, {
       localBoundsFor(root);
     }
     signal?.throwIfAborted();
-    verify?.(prepared);
+    if (verify) await verify(prepared);
     // Reconstruct scan copies before discarding the old scene. The new scan
     // is available here and has already passed the project checksum check.
     const copies = project.gameplay.filter(o => o.scanCopy);
@@ -1286,6 +1351,9 @@ async function applyProject(project, {
   resetTest();
   starter = null;
   mapFit = null;
+  $('undoSurface').hidden=true;
+  $('undoSurface').onclick=null;
+  $('createdGame').hidden=true;
   prompts?.reset(!generated && !!modelRoot && !objects.some(o => o.kind === 'model'));
   for (const entry of [...objects]) removeEntry(entry);
   sceneryLayer.load(project.scenery || []);
@@ -2055,14 +2123,23 @@ function currentCrossing() {
 const checkedPaths=new WeakMap();
 function checkPaths() {
   const layout=currentCrossing();
-  if(!layout || !walkData?.spawn) return;
-  const key=JSON.stringify([walkData.spawn,gameplayEditor.definitions,$('gameMode').value]);
+  const surface=surfaceFrom(objects.find(o=>o.generated)?.source?.fileName);
+  if(!(layout || surface) || !walkData?.spawn) return;
+  const key=JSON.stringify([walkData.spawn,gameplayEditor.definitions,$('gameMode').value,
+    surface && objects.map(o=>[o.id,o.name]),surface && sceneryLayer.items]);
   const cached=checkedPaths.get(walkData);
   if(cached?.key===key) return cached.result;
   let result;
   try {
-    const outcomes=proveCrossing(walkData,projectData(),layout);
-    result={contacts:new Set(outcomes.flatMap(o=>[o.goal,...o.flags,...o.items]))};
+    if (surface) {
+      if (walkPlayer) return cached?.result;
+      const data=projectData();
+      proveSurface(walkData,data,{...surface,lighthouse:data.gameplay.some(o=>o.id.startsWith('agc-prop:'))});
+      result={surface:true,contacts:new Set([data.gameplay[0].id])};
+    } else {
+      const outcomes=proveCrossing(walkData,projectData(),layout);
+      result={contacts:new Set(outcomes.flatMap(o=>[o.goal,...o.flags,...o.items]))};
+    }
   } catch(error) {
     result={failure:error.message,target:error.target};
   }
@@ -2429,6 +2506,12 @@ function startWalk(withGame = false, collected=[]) {
   walkView.seaside=/^agc-v[123]-island-/.test(source);
   walkView.surface=/^agc-v[123]-(desert|island)-/.test(source)?'sand':/^agc-v[123]-mountain-/.test(source)?'stone':'room';
   gameSession = withGame ? new GameSession(gameplayEditor.definitions) : null;
+  const surface=surfaceFrom(objects.find(o=>o.generated)?.source?.fileName);
+  if (withGame && surface) {
+    walkView.surfaceRun=startSurface(surface,walkData,objects,gameSession);
+    walkView.floorView=surfaceView(walkView.surfaceRun,objects,scene,camera);
+    walkView.seaside=true;
+  }
   if (withGame) for (const id of collected) {
     const flag=gameSession.checkpoints.find(o=>o.id===id);
     if (flag) {
@@ -2495,6 +2578,8 @@ function stopWalk() {
   $('gameBtn').disabled = false; $('gameHud').hidden = true; $('gameWin').hidden = true;
   $('routeCue').hidden = true;
   const visual = walkHelpers.getObjectByName('player'); walkHelpers.remove(visual); cleanNode(visual);
+  walkView.surfaceRun?.reset();
+  walkView.floorView?.dispose(cleanNode);
   walkView.coast?.dispose(cleanNode);
   if(walkView.river) {
     walkView.river.userData.restore?.();
@@ -2562,7 +2647,8 @@ function updateWalk(dt) {
   const side = moving('d', 'arrowright') - moving('a', 'arrowleft');
   const back = moving('s', 'arrowdown') - moving('w', 'arrowup');
   const length = Math.hypot(side, back) || 1;
-  let { x, z } = rotateGround(side / length, back / length, look.yaw);
+  const overhead=walkView.surfaceRun?.island && !look.firstPerson;
+  let { x, z } = rotateGround(side / length, back / length, overhead?0:look.yaw);
   if (guideStep && (side || back || walkKeys.has('jump'))) stopFollowing();
   const sprinting = !guideStep && walkKeys.has('shift') && !!(side || back);
   const startX = walkPlayer.position.x, startZ = walkPlayer.position.z;
@@ -2578,7 +2664,16 @@ function updateWalk(dt) {
     if (jump && walkPlayer.grounded && gameSession) gameAudio.jump();
     const launches = walkPlayer.launchVersion, portals = walkPlayer.portalVersion;
     if (gameSession?.gates.length) gateFoot.copy(walkPlayer.position);
-    walkPlayer.step(1/120,x,z,jump,sprinting); walkAccumulator -= 1/120;
+    if (walkView.surfaceRun) walkView.surfaceRun.step(walkPlayer,1/120,x,z,jump,sprinting);
+    else walkPlayer.step(1/120,x,z,jump,sprinting);
+    walkAccumulator -= 1/120;
+    if (walkView.surfaceRun?.lost) {
+      trialLost=true;
+      gameAudio.pause();
+      clearWalkInput();
+      walkAccumulator=0;
+      break;
+    }
     if (gameSession?.gates.length && portals===walkPlayer.portalVersion && gameRespawnVersion===walkPlayer.respawnVersion)
       constrainGates(gameSession,walkPlayer,gateFoot);
     if (portals !== walkPlayer.portalVersion) {
@@ -2631,13 +2726,15 @@ function updateWalk(dt) {
   });
   const view = (onCoast || walkView.fork) && !look.firstPerson
     ? {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.385)} : look;
-  const avatarInView = walkView.follow(camera, p, dt, view);
+  walkView.floorView?.update(dt,overhead);
+  const avatarInView = overhead || walkView.follow(camera, p, dt, view);
   walkView.river?.userData.update?.(dt,walkPlayer,gameSession);
   visual.visible = avatarInView && $('walkMarkers').checked;
   // Keep indoor objectives from floating over the ocean when looking back.
   if (gameSession || (walkView.portal && onCoast !== walkView.onCoast)) {
     walkView.onCoast = onCoast;
     gameplayEditor.sync(gameSession);
+    if (walkView.surfaceRun?.island) for (const root of gameplayEditor.nodes.values()) root.visible=false;
     if (onCoast && walkView.portal) {
       for (const root of gameplayEditor.nodes.values()) {
         if (!walkView.portal.isOutside(root.position)) root.visible = false;
@@ -2679,8 +2776,10 @@ function updateGameHud(avatarInView = true) {
   gameAudio.sync(gameSession);
   setHudHidden($('gameHudCount'),!gameSession.total && gameSession.requiresCheckpoints);
   const bonusOnly=gameSession.total>0 && !gameSession.requiredItems.length;
-  const score = `${gameSession.collected.size} / ${gameSession.total}`;
-  setHudText('gameScoreLabel',bonusOnly?'Bonus: ':'Collectibles: ');
+  const surface=walkView.surfaceRun;
+  const score = surface ? (surface.island ? surface.landed : surface.released.size)+' / '+surface.rule.count :
+    gameSession.collected.size+' / '+gameSession.total;
+  setHudText('gameScoreLabel',surface ? (surface.island?'Landings: ':'Broken: ') : bonusOnly?'Bonus: ':'Collectibles: ');
   const elapsed = `${gameSession.elapsed.toFixed(1)} s`;
   setHudText('gameScore', score);
   const remaining = Math.max(0, trialSeconds - gameSession.elapsed);
@@ -2712,7 +2811,13 @@ function updateGameHud(avatarInView = true) {
       'Jump from each turquoise stone · Space / Jump' : 'Cross the bridge';
     else if(z>merge-1 && Math.abs(x)>.9) forkHelp=x>0?'← Rejoin the trail':'Rejoin the trail →';
   }
-  setHudText('gameMessage', walkView.fork ? gameSession.message || forkHelp || gateHelp : direction || gameSession.message || gateHelp);
+  if (surface?.island && surface.measuredAt!==surface.jumps) {
+    surface.measuredAt=surface.jumps;
+    surface.area=Number(supportArea(walkData).toFixed(2));
+  }
+  const floorHint=surface?.island ? surface.area+' m² · Space / Jump · Land safely' :
+    surface ? 'Cross the bridge · No turning back' : '';
+  setHudText('gameMessage', surface ? floorHint : walkView.fork ? gameSession.message || forkHelp || gateHelp : direction || gameSession.message || gateHelp);
   const rule = direction ? gameSession.ruleMessage : '';
   setHudText('gameRuleMessage', rule);
   setHudHidden($('gameRuleMessage'), !rule);
@@ -2720,8 +2825,8 @@ function updateGameHud(avatarInView = true) {
   const wasHidden = $('gameWin').hidden;
   setHudHidden($('gameWin'), !gameSession.won && !trialLost);
   if (trialLost || gameSession.won) {
-    setHudText('gameResult', trialLost ? 'Time’s up!' : 'Game complete!');
-    setHudText('gameWinStats', (trialLost ? trialSeconds + ' s' : elapsed) + (bonusOnly?' · Bonus: ':' · Collectibles: ') + score);
+    setHudText('gameResult', surface?.lost?'Overboard!':trialLost?'Time’s up!':surface?.island?'Island survived!':'Game complete!');
+    setHudText('gameWinStats', surface ? elapsed+' · '+score+(surface.island?' landed':' broken') : (trialLost ? trialSeconds + ' s' : elapsed) + (bonusOnly?' · Bonus: ':' · Collectibles: ') + score);
     if (wasHidden) $('gameWinRestart').focus({ preventScroll: true });
   }
 }
@@ -2748,7 +2853,7 @@ function respawnWalk() {
   walkPlayer.respawn(); clearWalkInput(); walkAccumulator = 0;
   gameRespawnVersion = walkPlayer.respawnVersion;
   trialLost = false;
-  if (gameSession) { gameSession.restart(); gameplayEditor.sync(gameSession); $('gameWin').hidden = true; updateGameHud(); }
+  if (gameSession) { gameSession.restart(); walkView.surfaceRun?.reset(); gameplayEditor.sync(gameSession); $('gameWin').hidden = true; updateGameHud(); }
   updateWalk(0);
   canvas.focus({ preventScroll: true });
 }
@@ -3065,6 +3170,14 @@ async function prepareOfflineGame() {
     status.textContent = touchInput.matches
       ? "Slide between arrows to steer. Swipe the scene to look around. Tap Jump to jump or ↻ to restart."
       : "Use WASD or the arrow keys to move, Space to jump, and R to restart.";
+    const surface=surfaceFrom(objects.find(o=>o.generated)?.source?.fileName);
+    if (surface) {
+      const problem=checkPaths()?.failure;
+      if (problem) throw Error(problem);
+      status.textContent=(surface.kind==='shrink' ?
+        'Land '+surface.count+' jumps. Each takeoff removes '+surface.value+'% of the remaining ground. ' :
+        'Reach the far shore. Each plank breaks the moment you leave it. ')+status.textContent;
+    }
     start.disabled = false;
     start.onclick = () => {
       startWalk(true);

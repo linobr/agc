@@ -366,3 +366,19 @@
 }
 #composer #previewPrompt.free-preview:enabled:hover { background: #ffffff20; }
 #composer:has(.free-preview) #chatMode { display: none; }
+
+#surfaceReview {
+  width: min(28rem, 92vw);
+  max-height: 88dvh;
+  padding: 1.3rem;
+  border: 1px solid #bad6c7;
+  border-radius: 1rem;
+  color: #163f33;
+  background: white;
+}
+#surfaceReview::backdrop { background: #09292099; }
+#surfaceReview h2 { margin: 0; font-size: 1.3rem; }
+#surfaceReport { white-space: pre-line; font-size: .97rem; line-height: 1.4; }
+#surfaceReview > div { display: flex; flex-wrap: wrap; gap: .6rem; }
+#surfaceReview button { min-height: 44px; flex: 1 0 auto; }
+#undoSurface { align-self: center; }

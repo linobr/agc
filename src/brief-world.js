@@ -1,3 +1,4 @@
+import { surfaceName, boardName, boardLength } from './surface-rules.js';
 import { crossingFrom, itineraries } from './route-layout.js';
 import { MathUtils, Vector3 } from 'three';
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validatePresentation, coastSettings } from './scan-cleanup.js';
@@ -49,7 +50,8 @@ export function replaceMissingAsset(item) {
 export async function buildWorld(plan) {
   const {world,bridge,gate,collectibles,checkpoints,seconds,language,fork,bonus=[],approach=[]} = plan;
   const de = language==='de', length = bridge && !fork ? 22 : 34;
-  const file = terrainFile(fork ? 'agc-v3-'+world+'-'+fork.side+'.glb' : 'agc-v2-'+world+'-'+length+'.glb');
+  const surface=plan.surface?.candidate;
+  const file = terrainFile(surface ? surfaceName(surface) : fork ? 'agc-v3-'+world+'-'+fork.side+'.glb' : 'agc-v2-'+world+'-'+length+'.glb');
   const bytes = await file.arrayBuffer(), source = await scanMetadata(file,bytes);
   const title = {island:'Sunspire Isles',forest:'Fernwood Trail',mountain:'Glacier Pass',desert:'Amber Canyon'}[world];
   const objects=[{id:id(),kind:'model',name:title,source,transform:pose(),initial:pose(),
@@ -61,6 +63,30 @@ export async function buildWorld(plan) {
   const scenery=[], gameplay=[], spawn=[0,.04,0], finish=fork?fork.finish:bridge?-36:-31;
   const editor={...(plan.firstPerson&&{firstPerson:true}),selectedId:null,tool:'select',collidersVisible:false,
     camera:{position:[12,18,10],target:[0,0,finish*.44],near:.02,far:260}};
+  if (surface) {
+    const island=surface.kind==='shrink';
+    const end=-2-boardLength*surface.count;
+    objects[0].name=island?'Tidebreak':'Last Crossing';
+    editor.camera={...editor.camera,position:island?[0,17,8]:[9,14,7],target:[0,0,island?0:end*.5]};
+    if (!island) {
+      for (let i=0;i<surface.count;i++)
+        block(boardName(i),[0,-.1,-2-boardLength*(i+.5)],[2.4,.2,boardLength],i%2?'#b56d37':'#df9a4f');
+      block('Far shore',[0,-.16,end-3],[7,.32,6],'#72b562');
+    }
+    const goal=stamp(island?(de?'Sichere Landung':'Safe landing'):plan.lighthouse?(de?'Leuchtturm':'Lighthouse'):'Finish',
+      'goal',[0,.8,island?0:end-3],island?[12,1.6,12]:[2.6,1.6,2.6],{requireAll:false});
+    if (plan.lighthouse) {
+      const tower={id:id(),kind:'custom',parts:structuredClone(beacon),position:[0,0,end-3],scale:1.4,yaw:0,color:null};
+      scenery.push(tower);
+      goal.id='agc-prop:'+tower.id;
+    }
+    gameplay.push(goal);
+    const presentation=lightForBrief(DEFAULT_PRESENTATION,plan);
+    const project={format:'agc-project',version:projectVersion(gameplay,null,presentation,0,scenery,objects),
+      editor,objects,gameplay,presentation,walk:{...DEFAULT_WALK,spawnMode:'manual',spawn},
+      ...(scenery.length&&{scenery})};
+    return {project:parseProject(JSON.stringify(project)),file,bytes};
+  }
   if (bridge) {
     const center=fork?.branches[0].x ?? 0, start=fork?.entry ?? -22;
     if (fork) {

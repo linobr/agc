@@ -1,5 +1,5 @@
 import { initBriefEntry, helpRequest, explainIdea } from './brief-entry.js';
-import { parseBrief, parseRevision, overBriefLimit, overShortLimit } from './game-brief.js';
+import { surfaceRequest, parseBrief, parseRevision, overBriefLimit, overShortLimit } from './game-brief.js';
 import { privateSite, webPlan } from './web-planner.js';
 import { acceptsBrief, joinRoute, knownAdditions, needsCrossing, partialEdit } from './assisted-edit.js';
 import { requestedFinish, lightForBrief } from './brief-world.js';
@@ -664,6 +664,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if (overBriefLimit(text)) return 'over';
     if (mode==='talk' && overShortLimit(text)) return 'long';
     if (helpRequest(text)) return !openAi.active || overShortLimit(text) ? 'help' : null;
+    if (!isQuestion(text) && surfaceRequest(text)) return 'new';
     if (/^(?:(?:please |bitte )?(?:start|make|build|create|design|starte|erstelle?|baue?|mach[e]?) (?:me |mir )?(?:a |an |ein |eine )?)?(?:new (?:game|world|level)|neue[sn]? (?:spiel|welt|level))\b/i.test(text)) return 'new';
     const edit=parseRevision(text);
     if (edit.replace || edit.seconds!==undefined && read().generated && /\b(?:limit|timer|countdown|time|set|change|make|zeitlimit|zeit|sekunden|setze|mach|andere)\b/i.test(text)) return 'deck';

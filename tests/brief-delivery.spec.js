@@ -1632,3 +1632,173 @@ test('private · assisted missing library file keeps the other models on the ver
   expect(previous.scenery||[]).toEqual([]);
   expect(previous.objects.filter(o=>o.portal)).toHaveLength(0);
 });
+
+const shrinkRequest='Die begehbare Fläche der Insel schrumpft bei jedem Absprung um 20 %. Überlebe vier Sprünge.';
+const plankRequest='Build a wooden bridge to a lighthouse. Each plank must collapse as soon as I step off it. Win when I reach the lighthouse.';
+
+async function startFloorReview(page,request) {
+  await page.fill('#firstIdea',request);
+  await page.click('#sendIdea');
+  await expect(page.locator('#surfaceReview')).toBeVisible();
+  await expect(page.locator('#createdGame')).toBeHidden();
+  await expect(page.locator('#firstIdea')).toHaveValue(request);
+  return page.locator('#surfaceReport');
+}
+async function playFloor(page,info,kind,tag) {
+  const score=page.locator('#gameScore'), msg=page.locator('#gameMessage'), win=page.locator('#gameWin');
+  const assertScore=n=>expect(score).toHaveText(n+' / '+(kind==='shrink'?4:12));
+  const overboard=async()=>{
+    await expect(win).toBeVisible();
+    await expect(page.locator('#gameResult')).toHaveText('Overboard!');
+    await page.click('#gameWinRestart');
+    await move(page,'',10);
+    await assertScore(0);
+  };
+  await move(page,'',10);
+  await assertScore(0);
+  if(kind==='shrink') {
+    await expect(msg).toContainText('100 m²');
+    await move(page,'d',39);
+    await page.keyboard.down('d');
+    await page.keyboard.press('Space');
+    await move(page,'',48);
+    await page.keyboard.up('d');
+    await overboard();
+    await expect(msg).toContainText('100 m²');
+    for (const [i,area] of [80,64,51.2,40.96].entries()) {
+      await page.keyboard.down('Space');
+      await move(page,'',6);
+      await assertScore(i);
+      await expect(win).toBeHidden();
+      await expect(msg).toContainText(area+' m²');
+      if(i===1) {
+        await page.keyboard.up('Space');
+        await page.keyboard.down('Space');
+      }
+      if (tag==='offline' && i===1) await page.screenshot({path:info.outputPath('jump.png')});
+      await move(page,'',28);
+      await page.keyboard.up('Space');
+      await assertScore(i+1);
+      if(i<3) await expect(win).toBeHidden();
+    }
+  } else {
+    await move(page,'w',55);
+    await assertScore(5);
+    await page.keyboard.down('s');
+    await page.keyboard.press('Space');
+    await move(page,'',5);
+    await assertScore(6);
+    if (tag==='offline') await page.screenshot({path:info.outputPath('jump-back.png')});
+    await move(page,'',43);
+    await page.keyboard.up('s');
+    await overboard();
+    await move(page,'w',136);
+    await assertScore(12);
+  }
+  await expect(win).toBeVisible();
+  await expect(page.locator('#gameResult')).toHaveText(kind==='shrink'?'Island survived!':'Game complete!');
+  await page.click('#gameWinRestart');
+  await move(page,'',5);
+  await assertScore(0);
+  await expect(win).toBeHidden();
+  if(tag!=='offline') await page.click('#gameExit');
+}
+
+for (const [kind,text,evidence] of [
+  ['shrink',shrinkRequest,'100 → 80 → 64 → 51.2 → 40.96 m²'],
+  ['boards',plankRequest,'12 planks · return jump falls']
+]) test('surface · '+kind+' success and failure in editor, reopened project and offline HTML',async({page},info)=>{
+  const report=await startFloorReview(page,text);
+  await expect(report).toContainText(evidence);
+  await page.click('#approveSurface');
+  await expect(page.locator('#createdGame')).toBeVisible();
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#playCreated');
+  await playFloor(page,info,kind,'editor');
+  const saved=await save(page,info,kind);
+  expect(saved.objects[0].source.fileName).toContain('agc-v6-'+kind);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath(kind+'.agc'));
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#gameBtn');
+  await playFloor(page,info,kind,'reopen');
+  const url=await exportGame(page,info,kind);
+  await offline(page,url);
+  await playFloor(page,info,kind,'offline');
+});
+
+test('private · surface · static proposal, two mismatches, cancellation and undo',async({page},info)=>{
+  test.skip(await page.locator('#plannerMode option[value=web]').isDisabled(),'Private production build only');
+  const responses=['Static island. Win by reaching the finish.',
+    'Shrink the island by 35 percent every jump. Survive two jumps.',
+    'Walk to a lighthouse over a wooden bridge.'];
+  let calls=0;
+  await page.route('**/v1/plan',route=>route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{brief:responses[calls++]}}));
+  let report=await startFloorReview(page,shrinkRequest);
+  await expect(report).toContainText('Simulation');
+  await expect(report).toContainText('100 m², expected 80 m²');
+  await expect(report).toContainText('40.96 m²');
+  await page.click('#discardSurface');
+  await expect(page.locator('#firstIdea')).toHaveValue(shrinkRequest);
+  await expect(page.locator('#createdGame')).toBeHidden();
+  report=await startFloorReview(page,'Build an island shrinking by 20% each jump. Survive four jumps.');
+  await expect(report).toContainText('Before fix 1 · Jump 1 · 65 m², expected 80 m²');
+  await expect(report).toContainText('Before fix 2 · Landing 2 · early win');
+  await expect(report).toContainText('40.96 m²');
+  await page.screenshot({path:info.outputPath('correction.png')});
+  await page.click('#approveSurface');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#undoSurface');
+  await expect(page.locator('#firstIdea')).toBeVisible();
+  await expect(page.locator('#firstIdea')).toHaveValue(/Survive four jumps/);
+  report=await startFloorReview(page,plankRequest);
+  await expect(report).toContainText('A vacated plank still supports the player.');
+  await expect(report).toContainText('return jump falls');
+  await page.click('#approveSurface');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  expect(calls).toBe(3);
+});
+
+test('surface · protect an existing world, explicit unmet rule and one-step restore',async({page},info)=>{
+  await create(page,'Make a forest with three coins.');
+  await page.click('#editCreated');
+  await manual(page);
+  const original=await save(page,info,'manual');
+  const field=page.locator('#gamePrompt');
+  const impossible=shrinkRequest+' Sammle zusätzlich zwei Kristalle.';
+  await field.fill(impossible);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('Offen');
+  await expect(field).toHaveValue(impossible);
+  await expect(page.locator('#surfaceReview')).toBeHidden();
+  await field.fill(plankRequest);
+  await page.click('#previewPrompt');
+  await page.click('#discardSurface');
+  await expect(field).toHaveValue(plankRequest);
+  const kept=await save(page,info,'kept');
+  for(const k of ['walk','objects','presentation','scenery','gameplay']) expect(kept[k]).toEqual(original[k]);
+  await field.fill(shrinkRequest);
+  await page.click('#previewPrompt');
+  await page.click('#approveSurface');
+  await expect(page.locator('#createdTitle')).toHaveText('Tidebreak');
+  await page.click('#undoSurface');
+  await expect(field).toHaveValue(shrinkRequest);
+  const restored=await save(page,info,'restored');
+  for(const k of ['walk','objects','presentation','scenery','gameplay']) expect(restored[k]).toEqual(original[k]);
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+});
+
+test('surface · a reopened project missing plank support must not pass or export',async({page},info)=>{
+  await startFloorReview(page,plankRequest);
+  await page.click('#approveSurface');
+  const changed=await save(page,info,'unbroken');
+  changed.objects.find(o=>o.name==='Breakaway plank 3').transform.position[0]=8;
+  await page.reload();
+  await page.setInputFiles('#projectInput',{name:'missing-plank.agc',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(changed))});
+  await expect(page.locator('#playState')).toHaveText('Review game');
+  await expect(page.locator('#gameReadinessMessages')).toContainText('Missing plank support');
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  await page.click('#gameBtn');
+  await expect(page.locator('#gameHud')).toBeHidden();
+});

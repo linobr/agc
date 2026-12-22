@@ -36,6 +36,14 @@
           <button id="helpBtn" class="icon-button" aria-label="Help" aria-haspopup="dialog">?</button>
         </div>
       </header>
+      <dialog id="surfaceReview" aria-labelledby="surfaceTitle" aria-describedby="surfaceReport">
+        <h2 id="surfaceTitle">Playtest</h2>
+        <p id="surfaceReport"></p>
+        <div>
+          <button id="discardSurface" class="quiet-button">Back to idea</button>
+          <button id="approveSurface" class="primary-button">Apply game</button>
+        </div>
+      </dialog>
       <dialog id="projectSheet" aria-labelledby="sheetTitle">
         <header>
           <h2 id="sheetTitle">Project</h2>
@@ -339,6 +347,7 @@
                 <button id="continueIdea" hidden class="quiet-button">Resume idea</button>
                 <details id="createdNotes"><summary></summary><p></p></details>
               </section>
+              <button id="undoSurface" class="quiet-button" hidden>Undo game</button>
               <section id="promptPanel" class="panel-section" tabindex="-1" hidden>
                 <div id="chatTools" hidden>
                   <button id="clearChat" title="Clear this chat without changing the scene" hidden>Clear chat</button>
