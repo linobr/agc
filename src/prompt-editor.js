@@ -1,6 +1,7 @@
 import { initBriefEntry, helpRequest, explainIdea } from './brief-entry.js';
-import { parseBrief, parseRevision, overBriefLimit, overShortLimit } from './game-brief.js';
+import { surfaceRequest, parseBrief, parseRevision, overBriefLimit, overShortLimit } from './game-brief.js';
 import { privateSite, webPlan } from './web-planner.js';
+import { acceptsBrief, joinRoute, knownAdditions, needsCrossing, partialEdit } from './assisted-edit.js';
 import { requestedFinish, lightForBrief } from './brief-world.js';
 import { createStarterGame as scanRoute } from './starter-game.js';
 import { scanSpinRequest, previewScanSpin, scanCommand, scanAction, scanObjectName, scanCollectibles } from './scan-actions.js';
@@ -12,7 +13,7 @@ import { assetById, LIBRARY } from './asset-catalog.mjs';
 import { ONLINE } from './online-catalog.mjs';
 import { resolveOnline } from './online-library.js';
 import { queryLibrary } from './library-query.js';
-import { libraryPreview } from './library-preview.js';
+import { libraryPreview, modelLoader } from './library-preview.js';
 import { prepareAssets, onlineDownloadsNeeded } from './asset-loader.js';
 import { initLibrary } from './library-ui.js';
 import { objectFollowup, changeObject, withLaunch, conversationPreview } from './conversation.js';
@@ -20,7 +21,7 @@ import { islandRequest } from './island-request.js';
 import { LARGE_ISLAND_SIZE } from './walk-build.js';
 import { matchBuild } from './build-combination.js';
 import { combinedChatPlan, combinedScanPlan, lightingCommand } from './chat-combination.js';
-import { coastalPreview } from './coastal-request.js';
+import { coastalPreview,styleEdit } from './coastal-request.js';
 import { verifiedJumpPickup } from './jump-verification.js';
 import { initPromptChat } from './prompt-chat.js';
 import { gameSummary } from './game-summary.js';
@@ -241,7 +242,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
   $('openScanItems').onclick = () => scanTool();
   $('locateLaunchpad').onclick = () => scanTool();
   $('quickEnhance').onclick = () => scanTool({enhance:true});
-  const firstIdea = $('firstIdea');
+  const firstIdea = $('firstIdea'), webEdit = $('webEdit');
   const chat = initPromptChat({
     firstIdea, input, contextChanged: refresh,
     sendIdea: event=>entry.start(event),
@@ -255,6 +256,10 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       }
   }
   function sendPrompt() {
+    if (privateSite && webEdit.classList.contains('chat-send') && !webEdit.hidden && !webEdit.disabled) {
+      message('Choose the AI button to confirm one request that may use credits.');
+      return;
+    }
     if (preview.hidden || preview.disabled) return;
     if (!$('connectForObjects').hidden) {
       $('connectForObjects').focus();
@@ -407,7 +412,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     choices.replaceChildren();
     choice = null;
   }
-  function clarify(items, island = false) {
+  function clarify(items, island = false, onSelect) {
     const source = snapshot();
     choices.classList.toggle('island-options', island);
     choices.setAttribute('aria-label', island ? 'Choose an island type' : 'Choose a matching object');
@@ -421,8 +426,9 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
         button.append(note);
       }
       button.onclick = () => {
-        if (!current(source) || pending || proposal || busy()) return refresh();
+        if (!current(source) || choice !== source || pending || proposal || busy() || openingProject()) return refresh();
         clearChoices();
+        if (onSelect) return onSelect(id);
         choice = { ...source, id };
         // Choosing a scene object is never consent to spend API credits.
         if (preview.hasAttribute('data-cloud')) {
@@ -434,6 +440,17 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     }));
     choices.hidden = false;
     choice = source;
+  }
+  function offerConnection(source = '') {
+    message(source + 'The exact crossing is still open. Preview a simpler walkable route for free. Your draft stays here.');
+    clarify([
+      { id:'island', name:'Island with bridge' },
+      { id:'platform', name:'Walkable platform' },
+    ], true, kind => {
+      const alternative = { kind, direction:'auto', portal:/\bportal\b/i.test(input.value) };
+      runPreview(false, null, { alternative });
+    });
+    choices.setAttribute('aria-label', 'Preview a different crossing');
   }
   function chooseIsland({ large, direction }) {
     const size = large ? LARGE_ISLAND_SIZE : 5;
@@ -557,20 +574,38 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       if (pending !== request) return;
       if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
     }
-    const { groups = [], missing = [], allowOnline, onlineUnavailable } = matches || {};
+    const { missing = [], allowOnline, onlineUnavailable } = matches || {};
+    let groups = matches?.groups ?? [];
     checkCapacity({ groups }, state);
     const extra = commands.length > 0 && conversationPreview({ reply: 'Preview', commands, groups: [] },
       state, controls.selectionId, { lightingPreview, checkCapacity, describeScenery });
     const change = await planBuild(intent, groups, extra, { signal, progress:message });
     if (pending !== request) return;
     if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
-    if (change.additions?.some(o => o.kind === 'asset') && !await loadModels(change.additions, request, allowOnline)) return;
+    const failures = [];
+    if (privateSite && fromModel && groups.length) {
+      // Only load files after placement succeeds. Remove just the failed
+      // additions, keeping the route and every earlier object in place.
+      message('Loading 3D models…');
+      const load = modelLoader(signal, false, failures);
+      const loaded = await Promise.all(groups.map(load));
+      if (pending !== request) return;
+      if (!current(request)) throw new Error('Scene changed. Preview your idea again.');
+      if (failures.length) {
+        groups = groups.filter((_, i) => loaded[i]);
+        const kept = new Set(groups.map(g => g.assetId));
+        const skipped = new Set(change.additions.filter(o => !kept.has(o.assetId)).map(o => o.id));
+        change.additions = change.additions.filter(o => !skipped.has(o.id));
+        change.scenery = change.scenery.filter(o => !skipped.has(o.id));
+      }
+    } else if (change.additions?.some(o => o.kind === 'asset') && !await loadModels(change.additions, request, allowOnline)) return;
     const notes = [change.summary];
     if (groups.length) notes.push(describeScenery(groups, true).slice(0, -1) + ' on the new ' + intent.kind + '.');
     if (extra) notes.push(extra.summary);
     if (missing.length) notes.push((onlineUnavailable ? 'Online library unavailable. ' : '') +
       (allowOnline ? 'Not found in the 3D libraries: ' : 'Not found locally: ') + missing.join(', ') + '.');
-    proposal = { ...snapshot(), ...extra, ...change, summary: notes.join(' '), partial: !!missing.length };
+    notes.push(...failures);
+    proposal = { ...snapshot(), ...extra, ...change, summary: notes.join(' '), partial: !!(missing.length || failures.length) };
     if (proposal.launch) describeLaunch();
     else message(proposal.summary, proposal.partial || !!change.construction.portal || !!change.spawnChange);
   }
@@ -629,7 +664,9 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if (overBriefLimit(text)) return 'over';
     if (mode==='talk' && overShortLimit(text)) return 'long';
     if (helpRequest(text)) return !openAi.active || overShortLimit(text) ? 'help' : null;
+    if (!isQuestion(text) && surfaceRequest(text)) return 'new';
     if (/^(?:(?:please |bitte )?(?:start|make|build|create|design|starte|erstelle?|baue?|mach[e]?) (?:me |mir )?(?:a |an |ein |eine )?)?(?:new (?:game|world|level)|neue[sn]? (?:spiel|welt|level))\b/i.test(text)) return 'new';
+    if (!isQuestion(text) && styleEdit(text)) return 'deck';
     const edit=parseRevision(text);
     if (edit.replace || edit.seconds!==undefined && read().generated && /\b(?:limit|timer|countdown|time|set|change|make|zeitlimit|zeit|sekunden|setze|mach|andere)\b/i.test(text)) return 'deck';
     if (edit.rainEdit && !isQuestion(text)) return 'deck';
@@ -643,6 +680,17 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if(type==='help'||type==='over') return message(explainIdea(text),type==='over');
     let result;
     const changes={...(hint?parseRevision(hint):{}),...parseRevision(text)};
+    // An explicit visual-only request must never inherit a planner's
+    // proposal to resize a bridge, replace pickups or change a timer.
+    const visual=styleEdit(text);
+    if (visual) {
+      result=revision({visual});
+      proposal={...snapshot(),...result};
+      message(source+result.summary,result.partial);
+      refresh();
+      apply.scrollIntoView({block:'nearest'});
+      return;
+    }
     if (!changes.rainEdit) changes.finish=requestedFinish(text)||requestedFinish(hint);
     if(type==='deck') result=revision(changes.stoneGap?.only ? {stoneGap:changes.stoneGap} : changes);
     else if(!state.definitions.length) {
@@ -843,27 +891,44 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       $('connectForObjects').hidden=localPreview.hidden=true;
       help.textContent=design==='over'?explainIdea(fullText):'Built-in rules · No API credits.';
     }
-    if(privateSite) {
-      $('webEdit').hidden=!ready || preview.hidden || !fullText || design==='over' || design==='help' || design==='new';
-      $('promptMode').disabled=true;
-      $('promptMode').textContent='Built-in rules';
-      $('tryChat').hidden=$('connectForObjects').hidden=true;
-      $('searchOnline').checked=false;
-      if(!review && design!=='new') help.textContent='Local preview is free. Web AI sends only this text and may use project credits.';
+    const webOption = privateSite && !command && !pinned && !localTool?.scan && design !== 'help' && !isQuestion(fullText);
+    const automatic = webOption && $('plannerMode').value === 'web';
+    if (privateSite) {
+      // Never turn a click on the free button into permission to spend credits.
+      if (automatic !== webEdit.classList.contains('chat-send')) {
+        if (automatic) preview.after(webEdit);
+        else help.before(webEdit);
+        webEdit.className = automatic ? 'chat-send' : 'quiet-button';
+      }
+      webEdit.hidden = !webOption || preview.hidden || design === 'over' || (!automatic && (!ready || !fullText));
+      webEdit.disabled = !ready || !fullText || review || design === 'over';
+      webEdit.textContent = automatic ? (design === 'new' ? 'AI · New game' : 'AI preview ↑') : 'Web AI preview · May use credits';
+      webEdit.title = 'Web AI · One request may use credits';
+      $('promptMode').hidden = automatic;
+      $('promptMode').disabled = true;
+      $('promptMode').textContent = 'Built-in rules';
+      $('tryChat').hidden = $('connectForObjects').hidden = true;
+      $('searchOnline').checked = false;
+      preview.classList.toggle('free-preview', automatic);
+      if (automatic) {
+        label.textContent = 'Describe a change for Web AI';
+        $('libraryOption').hidden = $('onlineOption').hidden = $('contextOption').hidden = true;
+        preview.textContent = 'Local · Free';
+        preview.title = 'Preview using built-in tools only · Up to ' + (design && design !== 'long' ? '8,000' : '400') + ' characters';
+        help.textContent = 'Only your message goes to Web AI. AGC checks the preview locally and keeps working if AI is unavailable.';
+      } else if (!review && webOption) help.textContent = 'Local preview is free. Web AI sends only this text and may use project credits.';
     }
-    // Always show the actual execution path before the first keystroke.
-    // The web action is distinct from the primary free preview.
     const extended=['deck','new','scan','help'].includes(design);
     const short=!extended && (overShortLimit(input.value) || design==='long');
     const tooLong=design==='over' || short;
     const planner=extended?'Built-in rules':(cloud || !fullText && openAi.active && !openAi.limited) ?
       'AGC Local · OpenAI':apple && !privateSite && mode==='edit'?'On-device AI':'Built-in rules';
     const limits=$('promptLimits');
-    const webOption=privateSite && design!=='new' && design!=='help';
     const detail=planner+' · '+(extended?'8,000':'400')+' characters'+(webOption?' · Web AI · 8,000':'');
     limits.textContent=tooLong ? (design==='over'?'Over 8,000 characters. Draft kept.':
       'Over 400 characters. Draft kept.'+(webOption?' Web AI accepts 8,000.':' Shorten this command.')):detail;
-    limits.classList.toggle('exceeded',tooLong);
+    if (automatic && design !== 'over') limits.textContent = 'Web AI · 8,000 characters · May use credits';
+    limits.classList.toggle('exceeded',tooLong && (!automatic || design === 'over'));
     input.setAttribute('aria-invalid',String(tooLong && (!webOption || design==='over')));
     if(tooLong) {
       preview.disabled=true;
@@ -953,40 +1018,9 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       /^(?:add|insert|place|move|remove|make it|turn this|füge|platziere)\b/i.test(text) &&
         !/\b(?:mission|game|collect|finish|checkpoint|islands|abenteuer|spiel|tor|gate)\b/i.test(text) ||
       /\breturn goal\b/i.test(text) && !/\b(?:bridge|island|gate|forest)\b/i.test(text)});
-  $('webEdit').onclick=async event=>{
-    const text=input.value;
-    if(!privateSite||!event.isTrusted||pending||proposal||busy()||containsKey(text)||!text.trim()||overBriefLimit(text)) return;
-    const request=pending={...snapshot(),controller:new AbortController()};
-    message('Web AI…');
-    refresh();
-    let hint='', source='Web AI · ';
-    try {
-      hint=await webPlan(text,'',request.controller.signal,mode=>{if(mode==='simulation') source='Simulation · ';});
-    } catch { source='Web AI unavailable. Built-in rules · '; }
-    if(pending!==request) return;
-    pending=null;
-    if(input.value!==text||!current(request)||busy()) { refresh(); return; }
-    const localType=briefEdit(text);
-    const type=(!localType || localType==='long') && hint ? briefEdit(hint) || localType : localType;
-    if(type==='new') {
-      refresh();
-      return message('Use Create new game to start a separate design. Your scene is unchanged.');
-    }
-    try {
-      if(type || !read().definitions.length && /mission|collect|hunt|sammel/i.test(text+' '+hint))
-        return briefPreview(text,type||'scan',hint,source);
-      // Apply only recognised local operations. A provider never supplies code,
-      // object IDs or a replacement project.
-      const changes={...(hint?parseRevision(hint):{}),...parseRevision(text)};
-      if(changes.mood || changes.weather) {
-        proposal={...snapshot(),presentation:lightForBrief(read().presentation,changes),partial:true};
-        message(source+'Only lighting and atmosphere are included in this preview.');
-      } else {
-        await runPreview(false);
-        if(!proposal) message(source+'No validated edit. Your text is still here.',true);
-      }
-    } catch(error) { message(error.message,true); }
-    finally { refresh(); }
+  webEdit.onclick = event => {
+    if (!privateSite || !event.isTrusted || event.detail > 1 || webEdit.hidden || webEdit.disabled || openingProject()) return;
+    return runPreview(false, event, { web: true });
   };
   $('trySmallHouse').onclick = () => {
     chat.forgetSelection();
@@ -1056,17 +1090,117 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       throw new Error(summary);
     return { ...change, ...lighting, ...game, ...props, summary, partial: !!(change.partial || game.partial || props.partial) };
   }
-  async function runPreview(allowCloud, event) {
-    const text = input.value.trim();
+  async function assistedPreview(original, request, draft) {
+    const { signal } = request.controller;
+    const active = () => pending === request && !signal.aborted && current(request) && !busy() && input.value === original;
+    let source = 'Web AI · ', hint = '';
+    message('Web AI is interpreting your idea…');
+    try {
+      hint = await webPlan(original, '', signal, mode => {
+        if (mode === 'simulation') source = 'Simulation · ';
+      });
+    } catch (error) {
+      source = 'Web AI unavailable. ' + ({401:'Sign in again. ', 403:'Sign in again. ',
+        429:'Request limit reached. ', 503:'Service is off. '}[error.status] || '') + 'Local preview · ';
+    }
+    if (!active()) return;
+    const text = original.trim();
+    if (!acceptsBrief(text, hint) || isQuestion(hint) || helpRequest(hint) || briefEdit(hint) === 'new') {
+      if (hint) source += 'Using your original instructions · ';
+      hint = '';
+    }
+    const state = read();
+    if (hint) hint = joinRoute(hint, state.sceneName);
+    const route = connection(text);
+    const crossing = !!route || needsCrossing(text, state.sceneName);
+    const type = briefEdit(text);
+    const plannedType = hint && briefEdit(hint);
+    // Explicit revisions use the original quantities and target IDs. A
+    // generated brief alone must never start a new game or open a scan tool.
+    const exact = !!(route?.intent && !route.combined?.models.missing.length ||
+      !crossing && !overShortLimit(text) && (knownAdditions(text) || lightingPreview(text, state.presentation) ||
+        objectFollowup(text) || propCommand(text)));
+    let problem;
+    if (type === 'deck' || (!exact && !crossing && plannedType === 'deck')) {
+      try { return briefPreview(text, 'deck', hint, source); }
+      catch (error) {
+        if (error.constructor !== Error) throw error;
+        // An absent bridge, for example, need not prevent a lighting edit.
+        problem = error;
+      }
+    }
+    if (!exact && !crossing && !state.definitions.length && (type === 'scan' || plannedType === 'scan' ||
+        /\b(?:mission|collect|hunt|sammel\w*)\b/i.test(text + ' ' + hint)))
+      return briefPreview(text, 'scan', hint, source);
+
+    // Prefer a complete, recognised user connection to a lossy paraphrase.
+    // Otherwise run the interpretation through the same validated tools as
+    // an ordinary edit. No additional network requests to a planner on retry.
+    const candidates = !exact && hint && hint !== text ? [hint, text] : [text];
+    let bareRoute;
+    for (const partial of [false, true]) {
+      for (const candidate of candidates) {
+        const edit = partial ? partialEdit(candidate, state.sceneName) : candidate;
+        if (!edit || overShortLimit(edit) || isQuestion(edit) || briefEdit(edit) === 'deck') continue;
+        const build = connection(edit);
+        if (crossing && !build?.intent && !build?.fallback) continue;
+        if (crossing && /\bportal\b/i.test(text) && !build?.intent?.portal) continue;
+        if (route?.intent && build?.intent && (route.intent.kind !== build.intent.kind ||
+            route.intent.direction !== 'auto' && route.intent.direction !== build.intent.direction)) continue;
+        try {
+          await draft(edit);
+        } catch (error) {
+          if (!active()) return;
+          if (error.choices) throw error;
+          if (error.constructor !== Error) throw error;
+          problem ??= error;
+          if (!bareRoute && build?.intent && build.combined?.models.groups.length) bareRoute = build;
+          continue;
+        }
+        if (!active()) return;
+        if (!proposal) continue;
+        if (partial) proposal.partial = true;
+        const note = partial ? 'Only the verified parts below are included. ' :
+          hint && candidate === text && !exact ? 'Using your original instructions. ' : '';
+        message(source + note + status.textContent, proposal.partial || status.classList.contains('warning'));
+        return;
+      }
+    }
+    // One bounded geometry retry if decorations do not fit.
+    // Keep the same destination, travel constraints and game commands.
+    if (bareRoute && active()) {
+      try {
+        await stageBuild(bareRoute.intent, request, { commands:bareRoute.combined.commands }, true);
+        if (!active() || !proposal) return;
+        proposal.partial = true;
+        return message(source + proposal.summary + ' Decorations could not be placed safely.');
+      } catch (error) {
+        if (!active()) return;
+        if (error.constructor !== Error) throw error;
+        problem = error;
+      }
+    }
+    const changes = { ...(hint && !exact && parseRevision(hint)), ...parseRevision(text) };
+    if (changes.mood || changes.weather) {
+      proposal = { ...snapshot(), presentation: lightForBrief(state.presentation, changes), partial: true };
+      return message(source + 'Only lighting and atmosphere are included. Other changes remain open.');
+    }
+    if (crossing && !problem) return offerConnection(source);
+    message(source + (problem && (crossing || type === 'deck') ? problem.message + ' ' :
+      'No safe edit yet. Try naming the object and the change, or choose an idea with +. ') +
+      'Your draft and scene are intact.');
+  }
+  async function runPreview(allowCloud, event, { web = false, alternative } = {}) {
+    const original = input.value, text = original.trim();
     if (busy() || pending || proposal || !text || $('promptPanel').hidden) return;
     const design=briefEdit(text);
-    if(overBriefLimit(input.value) || design==='long') return refresh();
-    if(design==='new') return entry.start(event,{input,report:text=>message(text,true)});
-    if(design) {
+    if(overBriefLimit(original) || (!web && !alternative && design==='long')) return refresh();
+    if(design==='new') return entry.start(event,{input,web,report:text=>message(text,true)});
+    if(design && !web && !alternative) {
       try { return briefPreview(text,design); }
       catch(error) { return message(error.message,true); }
     }
-    const command = scanCommand(text);
+    const command = !web && !alternative && scanCommand(text);
     if (command) return scanTool(command,true);
     if (!read().walk?.spawn) return;
     if (containsKey(text)) return input.oninput();
@@ -1082,18 +1216,18 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     const timer = openAi.linked ? null : setTimeout(() => request.controller.abort(), 105000);
     message('Checking your idea against the map…');
     refresh();
-    try {
+    async function draft(text) {
       const asking = openAi.linked ? 'Confirm this prompt in AGC Local…' : 'Asking OpenAI for a game edit…';
       const pinned = mode !== 'mission' && library.selection(text);
       const build = connection(text);
       const island = build?.island;
-      if (island?.mode === 'choice' && !chosenId) return chooseIsland(island);
+      if (!web && island?.mode === 'choice' && !chosenId) return chooseIsland(island);
       if (island?.mode === 'upgrade' && !build.intent.replaceId) {
         build.intent.replaceId = resolveScenery('island', read().scenery, chosenId).id;
       }
       const decorate = island?.mode === 'decoration' || (island?.mode === 'choice' && chosenId === 'decoration');
-      if (build?.intent && !decorate) return await stageBuild(build.intent, request, build.combined);
-      const localTool = !build && !pinned && useGameTools(text);
+      if (build?.intent && !decorate) return await stageBuild(build.intent, request, build.combined, web);
+      const localTool = !build && !pinned && (web ? combinedChatPlan(text) : useGameTools(text));
       if (localTool?.scan) {
         pending = null;
         refresh();
@@ -1111,9 +1245,8 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
         else message((spin ? '' : 'Local preview · ') + changes.summary, changes.partial);
         return;
       }
-      if (build?.fallback && !allowCloud) return await stageBuild(build.fallback, request, build.combined);
-      if (build && !allowCloud && !decorate)
-        throw new Error('I could not verify the full connection. Try “Add a new island connected by a bridge” or “Build a walkable platform on the left”.');
+      if (build?.fallback && !allowCloud) return await stageBuild(build.fallback, request, build.combined, web);
+      if (build && !allowCloud && !decorate) return offerConnection();
       const role = !build && !pinned && mode !== 'mission' && propCommand(text);
       if (role) {
         const state = read();
@@ -1125,7 +1258,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       }
       const createRole = !build && !pinned && mode !== 'mission' && newObjectRole(text);
       const edit = !build && !pinned && mode !== 'mission' && objectFollowup(text);
-      if (edit && (edit.reference || !(mode === 'talk' && $('includeContext').checked))) {
+      if (edit && (web || edit.reference || !(mode === 'talk' && $('includeContext').checked))) {
         proposal = { ...snapshot(), ...changeObject(edit, read(), controls.selectionId, chosenId), followup: true };
         message(proposal.summary);
         return;
@@ -1135,7 +1268,12 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
         const side = ['left', 'right'].includes(island.direction) ? ' on the ' + island.direction : '';
         models = queryLibrary('Add an island' + side, LIBRARY);
         if (!models?.groups.length) throw new Error('No decorative island found in the local 3D library.');
-      } else if (!build && !localTool && !createRole && !edit) models = findModels(text);
+      } else if (!build && !localTool && !createRole && !edit) {
+        if (web) {
+          const local = queryLibrary(text, LIBRARY);
+          if (local?.groups.length) models = local;
+        } else models = findModels(text);
+      }
       if (models) {
         const state = read();
         const online = models.lookupText && searchOnline.checked;
@@ -1161,7 +1299,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
         message(proposal.summary);
         return;
       }
-      if (build || (!localTool && !createRole && (mode === 'talk' || mode === 'edit' && isQuestion(text)))) {
+      if (!web && (build || (!localTool && !createRole && (mode === 'talk' || mode === 'edit' && isQuestion(text))))) {
         const prompt = reviewed;
         if (allowCloud && !validPrompt(prompt, true))
           throw new Error('Review the message or uncheck the previous exchange. Nothing was sent.');
@@ -1260,7 +1398,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
         else message(proposal.summary);
         return;
       }
-      if (mode === 'mission') {
+      if (!web && mode === 'mission') {
         const preset = localMission(text);
         if (!preset && !(allowCloud && openAi.active && !openAi.limited))
           throw new Error('Choose a local mission or connect OpenAI in AI settings to design your own.');
@@ -1351,7 +1489,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       }
       const { local, intent } = previewPlan(text, read());
       const useCloud = !local && allowCloud && openAi.active && !openAi.limited;
-      const useModel = !localTool && !local && !openAi.active && await availability;
+      const useModel = !web && !localTool && !local && !openAi.active && await availability;
       if (pending !== request) return;
       // A concrete command has one valid interpretation. Simulate placement
       // once before dispatch, then reuse it only for a matching model reply.
@@ -1365,6 +1503,16 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       if (checked) verifyIntent(checkPlan(plan), intent);
       proposal = { ...snapshot(), ...(checked || proposeGame(plan, read(), text)) };
       message(source + ' · ' + proposal.summary, proposal.replace);
+    }
+    try {
+      if (alternative) {
+        await stageBuild(alternative, request);
+        if (pending === request && proposal) {
+          proposal.partial = true;
+          message('Alternative route only. ' + proposal.summary);
+        }
+      } else if (web) await assistedPreview(original, request, draft);
+      else await draft(text);
     } catch (error) {
       if (pending === request) {
         const timeout = openAi.active ? openAi.timeoutMessage() : 'Timed out. Try a shorter prompt.';

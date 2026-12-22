@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // A small warm core with a wide soft falloff. Depth testing hides the glow
 // behind a post or the player. Offset toward the eye to clear the lantern glass.
-function glow(radius, offset, power) {
+export function glow(radius, offset, power) {
   const material=new T.ShaderMaterial({
     uniforms:{ power, radius:{value:radius}, offset:{value:offset} },
     transparent:true, depthWrite:false, blending:T.AdditiveBlending,
@@ -27,7 +27,10 @@ function glow(radius, offset, power) {
         gl_FragColor=vec4(1.,.59,.23,halo*power);
       }`,
   });
-  return new T.Mesh(new T.PlaneGeometry(1,1),material);
+  const halo=new T.Mesh(new T.PlaneGeometry(1,1),material);
+  halo.name='Lamp halo';
+  halo.userData.lightOffset=offset;
+  return halo;
 }
 
 export function harbourLights({pieces,props,mobile}) {
@@ -102,4 +105,18 @@ export function harbourLights({pieces,props,mobile}) {
     if (sweep) sweep.rotation.y=1.4+t*.43;
   };
   return group;
+}
+
+// Depth testing clips fragments. Also hide the *whole* halo when its
+// luminous centre disappears, even if the blocker is narrower than the quad.
+export function maskHalos(halos,camera,blockers) {
+  const ray=new T.Raycaster(), eye=new T.Vector3(), direction=new T.Vector3();
+  camera.getWorldPosition(eye);
+  for (const halo of halos) {
+    halo.getWorldPosition(direction).sub(eye);
+    const distance=direction.length();
+    ray.far=distance-halo.userData.lightOffset-.018;
+    ray.set(eye,direction.normalize());
+    halo.visible=ray.far>.12 && !blockers.some(mesh=>mesh.visible && ray.intersectObject(mesh,false).length);
+  }
 }

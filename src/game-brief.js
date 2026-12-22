@@ -1,3 +1,5 @@
+import { coastPreferences } from './coastal-request.js';
+import { surfacePlan, readSurface } from './surface-rules.js';
 import { crossing } from './route-layout.js';
 // Read a whole design before choosing defaults. The optional provider supplies
 // vocabulary only. Neither source can supply actions, IDs, positions or code.
@@ -279,6 +281,8 @@ const unsupported = [
   [/\b(?:music|musik\w*|soundtrack\w*|voiceover|sprachausgabe|leaderboard\w*|rangliste\w*|high ?score\w*)\b/, 'Eigene Musik, Sprachausgabe und Ranglisten bleiben offen.', 'Custom music, voice-over and leaderboards remain open.'],
 ];
 
+export const surfaceRequest = text => !!readSurface(normalize(text));
+
 export function parseBrief(text, hint = '') {
   const input = checked(text);
   const german = /\b(?:erstelle?|mache?|baue?|gestalte?|ich|das|der|ein\w*|und|mit|fur|auf|im|spiel\w*|insel\w*|wald\w*|brue?ck\w*|sonnenuntergang|nacht|ziel|zeit\w*|samm\w*|kristall\w*|mue?nzen?|hindernis\w*|parcours|regen|nebel|baume|leuchtturm|tor|sprung|berg\w*|wue?ste\w*)\b/.test(input);
@@ -290,6 +294,25 @@ export function parseBrief(text, hint = '') {
     'AI suggestion invalid or longer than 1200 characters. Used local interpretation.'));
   const suggestion = validHint && hint.trim() ? read(normalize(hint)) : {};
   const get = key => local[key] ?? suggestion[key];
+
+  // The general normalizer splits hyphenated words. Keep a signed
+  // quantity distinguishable from a positive count for the floor contract.
+  const floorText=/(?:^|\s)[−-]\d/.test(text) ?
+    normalize(text.replace(/(^|\s)[−-](?=\d)/g,'$1minus ')) : input;
+  const surface=surfacePlan(floorText,validHint?normalize(hint):'',{approximated,open,questions},say);
+  if (surface) {
+    for (const [pattern,de,en] of unsupported) {
+      const match=input.match(pattern);
+      if (match && !negative.test(prefix(input,match.index))) open.push(say(de,en));
+    }
+    const bridge=surface.required.kind==='boards';
+    const lighthouse=bridge && /lighthouse|leuchtturm/.test(input);
+    if (bridge && /\b(?:metal|stone|steel|stein|stahl)\w*\b/.test(input))
+      open.push(say('Die Brücke verwendet Holzplanken.', 'The bridge uses wooden planks.'));
+    const coast=coastPreferences(input);
+    return {language:german?'de':'en',world:'island',mood:get('mood')??'day',weather:get('weather')??'clear',coast,
+      surface,bridge,lighthouse,order:[],approximated,open,questions};
+  }
 
   function limit(value, max, de, en, min = 0) {
     const n = Math.max(min, Math.min(max, value));

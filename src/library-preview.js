@@ -55,6 +55,23 @@ function unavailableAnchor(group, state) {
     return 'No active goal on this map';
 }
 
+// A single broken file should not discard the other verified placements.
+// Deduplicate attempts within this preview, including failed downloads.
+export function modelLoader(signal, allowOnline, errors) {
+  const models = new Map();
+  return function load(group) {
+    signal.throwIfAborted();
+    const id = group.assetId;
+    if (!models.has(id)) models.set(id, prepareAssets([group], { signal, allowOnline }).then(() => true, error => {
+      signal.throwIfAborted();
+      const prefix = 'Could not load ' + assetById(id).name;
+      errors.push(error.message.startsWith(prefix) ? error.message : prefix + '. ' + error.message);
+      return false;
+    }));
+    return models.get(id);
+  };
+}
+
 // Work on a draft. Never download a model until it has a safe position.
 // The UI applies the returned set together, or discards it on cancellation.
 export async function libraryPreview({ groups, missing, pinned, allowOnline, onlineUnavailable, hints }, state, signal, describe, { combined = false } = {}) {
@@ -67,18 +84,7 @@ export async function libraryPreview({ groups, missing, pinned, allowOnline, onl
     errors.push('Not found locally: ' + missing.join(', ') + '.');
     errors.push('Enable “Check online for missing models” to look for ' + [...new Set(hints)].join(', ') + '.');
   } else if (missing.length) errors.push((combined && !allowOnline ? 'Not found locally: ' : 'Not found in the 3D libraries: ') + missing.join(', ') + '.');
-  const models = new Map();
-  function load(group) {
-    signal.throwIfAborted();
-    const id = group.assetId;
-    if (!models.has(id)) models.set(id, prepareAssets([group], { signal, allowOnline }).then(() => true, error => {
-      signal.throwIfAborted();
-      const prefix = 'Could not load ' + assetById(id).name;
-      errors.push(error.message.startsWith(prefix) ? error.message : prefix + '. ' + error.message);
-      return false;
-    }));
-    return models.get(id);
-  }
+  const load = modelLoader(signal, allowOnline, errors);
 
   const candidates = groups.filter(group => {
     const reason = unavailableAnchor(group, state);

@@ -51,6 +51,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
         const t = mirrored ? new THREE.Triangle(points[0],points[2],points[1]) : new THREE.Triangle(...points);
         if (t.getArea() < 1e-10) continue;
         t.walkNormal = t.getNormal(new THREE.Vector3());
+        t.surfaceId=entry.id;
         t.isScan = entry.kind === 'model';
         // A static landing supports props but never competes with real scan regions for auto-spawn.
         t.staticSurface = entry.kind === 'primitive' && entry.bodyType === 'static' && t.walkNormal.y > .999;
@@ -95,6 +96,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
   });
   const room = roomSized(...scanBounds.getSize(new THREE.Vector3()).toArray());
   const colliderMs = performance.now()-colliderStart;
+  const detached=new Set();
   const query = (box, narrow = false) => {
     const ids = new Set();
     cells(box, k => {
@@ -102,7 +104,8 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
         if (!narrow || box.intersectsBox(bounds[id])) ids.add(id);
       }
     });
-    return [...ids].map(id => triangles[id]);
+    const hits=[...ids].map(id => triangles[id]);
+    return detached.size ? hits.filter(t=>!detached.has(t)) : hits;
   };
   // The short chase-camera segment uses the same collision mesh and spatial
   // grid as the player. Check both sides of thin scan surfaces.
@@ -147,6 +150,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
       if (budget.contacts < 0) return;
       for (const id of walls) {
         const t = triangles[id];
+        if (detached.has(t)) continue;
         if (ray.intersectTriangle(t.a, t.b, t.c, false, hit) && hit.distanceToSquared(origin) < length * length) {
           blocked = true;
           break;
@@ -235,7 +239,7 @@ export function analyzeWalk(entries, { slope = 40, minArea = 0.1, stepHeight = 0
       }
     }
   }
-  return { inputTriangles: count, triangles, candidates, regions, activeRegion, portals: portalPairs(entries, support, clear), area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
+  return { detached, inputTriangles: count, triangles, candidates, regions, activeRegion, portals: portalPairs(entries, support, clear), area:regions.reduce((n,r)=>n+r.area,0), spawn, autoSpawn:spawn?.clone() || null,
     nearby, trianglesIn: query, clear, support, validateSpawn, wallBetween, cameraClearance, references, duplicates, filteredRegions, slopeCos, stepHeight,
     timings: { walkabilityMs, regionMs, colliderMs, totalMs:performance.now()-started }, comparisons };
 }

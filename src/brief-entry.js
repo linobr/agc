@@ -1,6 +1,6 @@
 import { containsKey } from './prompt-plan.mjs';
 import { requestedFinish } from './brief-world.js';
-import { parseBrief, overBriefLimit, overShortLimit } from './game-brief.js';
+import { surfaceRequest, parseBrief, overBriefLimit, overShortLimit } from './game-brief.js';
 import { privateSite, webPlan, webPlanURL, validWebToken } from './web-planner.js';
 
 const $ = id=>document.getElementById(id);
@@ -108,6 +108,14 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
       lang('Pfeile zum Laufen · Wischen zum Umsehen','Arrows to walk · Swipe to look'):'WASD · '+lang('Ziehen zum Umsehen','Drag to look'))+
       (plan.firstPerson?lang(' · Ich-Perspektive',' · First person'):'')+
       (jump?lang(' · Springe mit Space oder Jump',' · Space or Jump for hurdles'):'');
+    if (plan.surface) {
+      const {kind,value,count}=plan.surface.required;
+      $('createdObjective').textContent=kind==='shrink' ?
+        lang(count+' sichere Landungen · −'+value+' % Fläche pro Sprung. Leertaste oder Jump.',
+          'Land '+count+' jumps · −'+value+'% ground per jump. Space or Jump.') :
+        lang('Laufe zum Ziel. Jede verlassene Planke bricht weg. W oder ↑.',
+          'Cross to the finish. Each plank breaks as you leave it. W or ↑.');
+    }
     $('playCreated').textContent=lang('Jetzt spielen','Play now');
     $('editCreated').textContent=lang('Weiter bearbeiten','Keep editing');
     $('saveCreated').textContent=lang('Speichern','Save');
@@ -116,8 +124,9 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
       (plan.approximated.length?' · '+lang('Angenähert ','Adapted ')+plan.approximated.length:'')+
       (plan.open.length?' · '+lang('Offen ','Open ')+plan.open.length:'');
     notes.lastElementChild.textContent=[
-      plan.fork ? lang('Beide Wege bis zum Sieg geprüft.', 'Both paths tested to victory.')+(flags.length?lang(' Die Flaggen stehen hinter der Gabelung.',' Flags are beyond the fork.'):'') :
-      lang('Bis zum Sieg geprüft. Neustart mit R oder ↻.','Route tested through the win. Restart with R or ↻.'),
+      ...(plan.surface?.history || []),
+      plan.surface?.proof || (plan.fork ? lang('Beide Wege bis zum Sieg geprüft.', 'Both paths tested to victory.')+(flags.length?lang(' Die Flaggen stehen hinter der Gabelung.',' Flags are beyond the fork.'):'') :
+      lang('Bis zum Sieg geprüft. Neustart mit R oder ↻.','Route tested through the win. Restart with R or ↻.')),
       plan.fork && plan.world==='island' ?
         lang('Schaum zeigt die Strömung nach rechts. Sie bewegt die Figur nicht.', 'Foam flows right. It does not move the player.') : '',
       plan.bridge && (!plan.fork || plan.world==='island') && plan.weather==='afterRain' && plan.finish==='wood' ?
@@ -149,9 +158,9 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
     if(pending || playing() || !text.trim() || containsKey(text) || (text===draft && Date.now()-lastClick<450)) return;
     warn.dataset.brief='true';
     if(overBriefLimit(text)||helpRequest(text)) return messageHere(explainIdea(text));
-    const provider=replacement?'rules':mode.value;
+    const provider=replacement ? (privateSite && replacement.web ? 'web' : 'rules') : mode.value;
     if(provider==='local' && overShortLimit(text)) return sync();
-    if(!replacement && provider==='rules' && !overShortLimit(text) && legacy(text.trim())) return example();
+    if(!replacement && provider==='rules' && !overShortLimit(text) && !surfaceRequest(text) && legacy(text.trim())) return example();
     const de=german(text), lang=(a,b)=>de?a:b;
     if(provider!=='rules'&&(!event?.isTrusted || event.type!=='click'))
       return messageHere(lang('Klicke zum Bestätigen der möglichen Kosten auf die KI-Schaltfläche.','Click the AI button to approve one request that may use credits.'));
@@ -197,6 +206,7 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
       }
       signal.throwIfAborted();
       const plan=parseBrief(text,hint);
+      if (plan.surface) plan.surface.path=path;
       plan.finish=requestedFinish(text)||requestedFinish(hint)||'wood';
       if(issue) plan.open.push(issue);
       if(plan.questions.length) return messageHere(plan.questions.join(' '));

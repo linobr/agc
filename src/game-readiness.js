@@ -302,7 +302,7 @@ export function inspectGameReadiness(definitions, { reachedGoal, paths, hasScan,
   }
   if (hasWinCondition && walkData?.spawn) {
     const winner = byId.get(instantWin(definitions, walkData));
-    if (winner) {
+    if (winner && !(paths?.surface && paths.contacts.has(winner.id))) {
       const tip = winner.type === 'goal'
         ? 'Move the goal away from the start or require a collectible outside the start area.'
         : 'Move the object away from the start or change its Finish game rule.';

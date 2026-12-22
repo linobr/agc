@@ -150,6 +150,8 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
   const life=coastalLife(options);
   group.add(land,air.group,archipelago,shade,life,...coastLights);
   const lamps=night||options.time ? harbourLights(options) : null;
+  if(presentation.coastGlow==='off') lamps?.traverse(o=>{if(o.name==='Lamp halo') o.visible=false;});
+  if(presentation.coastDetail==='sparse') flora.visible=archipelago.visible=false;
   if (lamps) group.add(lamps);
   group.visible = false;
   scene.add(group);
@@ -214,6 +216,7 @@ export function createCoast({objects,walk,portal,scenery,scene,renderer,camera,l
       if(!group.visible) return false;
       if (!reduced.matches) elapsed+=dt;
       const light=atmosphere.update(elapsed);
+      if (presentation.coastTint==='warm') key.color.set(0xffb068);
       air.update(elapsed,light);
       life.userData.update(elapsed,light,reduced.matches);
       flora.userData.update?.(elapsed,reduced.matches?0:options.weather==='rain'?1:.58);

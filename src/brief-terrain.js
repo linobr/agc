@@ -1,3 +1,4 @@
+import { surfaceFrom, drawSurface } from './surface-rules.js';
 import { crossingFrom } from './route-layout.js';
 // This recipe is also used to reopen a generated landscape without asking for
 // a second file. Keep v1 byte-stable. Other models always use the GLB picker.
@@ -9,7 +10,8 @@ const palettes = {
 };
 export function terrainFile(name) {
   const fork = crossingFrom(name);
-  const match = fork ? [name, name.split('-')[2], '34'] : /^agc-v[12]-(island|forest|desert|mountain)-(22|34)\.glb$/.exec(name);
+  const surface=surfaceFrom(name);
+  const match = surface ? [name,'island','0'] : fork ? [name, name.split('-')[2], '34'] : /^agc-v[12]-(island|forest|desert|mountain)-(22|34)\.glb$/.exec(name);
   if (!match) return;
   const [,world,span] = match, length = Number(span);
   const [grass,road,earth,ridge] = palettes[world];
@@ -28,7 +30,8 @@ export function terrainFile(name) {
   // both sides so the player can leave the trail or dodge the obstacles.
   let last;
   const coast = world === 'island';
-  for (let i=0;i<=length+3;i++) {
+  if (surface) drawSurface(surface,triangle);
+  else for (let i=0;i<=length+3;i++) {
     const z=3-i;
     const wing = s => {
       const t = (i*71+43*s+79)%29/29;

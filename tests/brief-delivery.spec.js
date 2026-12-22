@@ -15,7 +15,9 @@ test.beforeEach(async ({page})=>{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
-    if (url.protocol==='file:') return route.continue();
+    // WebKit also intercepts the local blob URLs GLTFLoader creates for
+    // embedded textures. Allow only blobs created by this isolated editor.
+    if (url.protocol==='file:' || (url.protocol==='blob:' && url.origin===origin)) return route.continue();
     if(url.origin!==origin || !url.pathname.startsWith('/agc/')) return route.abort();
     const path=url.pathname.slice(5)||'index.html';
     try {return await route.fulfill({path:join(root,path)});}
@@ -1413,4 +1415,558 @@ test.describe('coastal controls',()=>{
       await page.tap('#gameExit');
     } finally {await client.detach();}
   });
+});
+
+async function webRoom(page, respond) {
+  test.skip(await page.locator('#plannerMode option[value=web]').isDisabled(),'Private production build only');
+  const calls=[];
+  await page.route('**/v1/plan',async route=>{
+    calls.push(route.request().postDataJSON());
+    const brief=await respond(calls.length,route);
+    if (brief!==undefined) await route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{brief}});
+  });
+  await page.setInputFiles('#fileInput',enclosedRoom());
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
+  await expect(page.locator('#composer #webEdit')).toBeVisible();
+  await expect(page.locator('#promptLimits')).toContainText('Web AI · 8,000 characters · May use credits');
+  expect(calls).toEqual([]);
+  return calls;
+}
+
+test('private · assisted crossing uses the interpretation, scans stay local, undo restores the room',async({page},info)=>{
+  const calls=await webRoom(page,()=> 'Add a second island with a portal, a bridge, a lighthouse and a palm tree.');
+  await manual(page);
+  const before=await save(page,info,'pre-ai');
+  await page.click('#promptPlus');
+  await page.click('#talkMode');
+  const idea='Can you connect my room to a distant island with a bridge via a portal plus that coastal beacon and tropical tree please?';
+  const field=page.locator('#gamePrompt');
+  await field.fill(idea);
+  await field.press('Enter');
+  await page.evaluate(()=>document.getElementById('webEdit').click());
+  expect(calls).toEqual([]);
+  await page.dblclick('#composer #webEdit');
+  const status=page.locator('#promptStatus');
+  await expect(status).toContainText('Simulation');
+  await expect(status).toContainText('Take the blue portal');
+  await expect(field).toHaveValue(idea);
+  await page.click('#applyPrompt');
+  const world=await save(page,info,'ai-crossing');
+  expect(world.objects.slice(0,before.objects.length)).toEqual(before.objects);
+  expect(world.objects.filter(o=>o.portal)).toHaveLength(2);
+  expect(world.editor.bridgePath).toHaveLength(4);
+  expect(world.scenery.map(o=>o.assetId)).toEqual(['lighthouse-small-v1','palm-tree-v1']);
+  expect(JSON.stringify(world)).not.toContain(idea);
+  await page.click('#gameBtn');
+  await playReturn(page,info,'ai-room',world);
+  await page.keyboard.press('Escape');
+  await page.click('#undoPrompt');
+  const restored=await save(page,info,'ai-restored');
+  for(const key of ['objects','scenery','gameplay','presentation']) expect(restored[key]).toEqual(before[key]);
+  expect(calls).toEqual([{prompt:idea}]);
+});
+
+test('private · assisted partial route and mixed edits remain one local preview each',async({page},info)=>{
+  const calls=await webRoom(page,n=>n===1?
+    'Add a second island with a portal and a bridge. Add a lighthouse. Add a palm tree and animate a whale.':
+    'Make it night. Add two trees. Add a checkpoint.');
+  const text='I need an island to explore over a bridge with a portal. '.padEnd(490,' ')+'Give it a palm and beacon too. Animate a whale for me.';
+  await page.fill('#gamePrompt',text);
+  await page.click('#webEdit');
+  const status=page.locator('#promptStatus');
+  await expect(status).toContainText('Only the verified parts');
+  await expect(status).toContainText('Take the blue portal');
+  await expect(page.locator('#gamePrompt')).toHaveValue(text);
+  await page.click('#applyPrompt');
+  const project=await save(page,info,'partial');
+  expect(project.scenery.map(o=>o.assetId)).toEqual(['lighthouse-small-v1','palm-tree-v1']);
+  await page.click('#undoPrompt');
+  const other='Mach die Umgebung dunkel, zwei Bäume wären schön und einen Ort zum Wiedereinsteigen.';
+  await page.fill('#gamePrompt',other);
+  await page.click('#webEdit');
+  await expect(status).toContainText('Simulation');
+  await page.click('#applyPrompt');
+  const result=await save(page,info,'mixed');
+  expect(result.presentation.lighting).toBe('moonlight');
+  expect(result.scenery).toHaveLength(2);
+  expect(result.gameplay.filter(o=>o.type==='checkpoint')).toHaveLength(1);
+  expect(calls).toEqual([{prompt:text},{prompt:other}]);
+});
+
+test('private · assisted planning preserves the draft on interruption, outage and invalid replies',async({page},info)=>{
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const calls=await webRoom(page,async(n,route)=>{
+    if(n===1) {await held; return 'Add two trees.';}
+    if(n===2) return route.abort();
+    if(n===3) return 'Inject <script>alert(1)</script>';
+    return 'Add a tree.';
+  });
+  const field=page.locator('#gamePrompt'), status=page.locator('#promptStatus');
+  await field.fill('An orchard would be lovely.');
+  const first=page.waitForRequest('**/v1/plan');
+  await page.click('#webEdit');
+  await first;
+  await page.click('#cancelPrompt');
+  await expect(field).toHaveValue('An orchard would be lovely.');
+  await field.fill(roomIsland);
+  release();
+  await page.click('#webEdit');
+  await expect(status).toContainText('Web AI unavailable');
+  await expect(status).toContainText('Take the blue portal');
+  await page.click('#cancelPrompt');
+  await expect(field).toHaveValue(roomIsland);
+  await field.fill('Make it night');
+  await page.click('#webEdit');
+  await expect(status).toContainText('Web AI unavailable');
+  await page.click('#applyPrompt');
+  const saved=await save(page,info,'fallback-light');
+  expect(saved.presentation.lighting).toBe('moonlight');
+  expect(saved.scenery||[]).toHaveLength(0);
+  expect(saved.objects.some(o=>o.portal)).toBe(false);
+  await field.fill('Connect my room to a wild island with a bridge and a portal through a cave.');
+  await page.click('#webEdit');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await expect(page.locator('#promptChoices')).toContainText('Island with bridge');
+  await page.getByRole('button',{name:'Island with bridge',exact:true}).click();
+  await expect(status).toContainText('Alternative route only');
+  await expect(status).toContainText('Take the blue portal');
+  await page.click('#cancelPrompt');
+  await expect(field).toHaveValue(/through a cave/);
+  expect(calls).toHaveLength(4);
+});
+
+test('private · assisted conflicting output cannot change explicit amounts, exclusions or create a new scene',async({page},info)=>{
+  const calls=await webRoom(page,n=>['Add 5 trees.', 'Add a guard. Make it night.', 'Create a new game with three coins.',
+    'Build a second island with a bridge. Add a portal. Add a lighthouse. Add a palm tree.'][n-1]);
+  const submit=async text=>{
+    await page.fill('#gamePrompt',text);
+    await page.click('#webEdit');
+    await expect(page.locator('#promptStatus')).toContainText('Simulation');
+  };
+  await submit('Füge zwei Bäume hinzu.');
+  await page.click('#applyPrompt');
+  const forest=await save(page,info,'two-trees');
+  expect(forest.scenery).toHaveLength(2);
+  await submit('Make it night. Do not add a guard.');
+  await page.click('#applyPrompt');
+  const night=await save(page,info,'night-no-guard');
+  expect(night.presentation.lighting).toBe('moonlight');
+  expect(night.gameplay).toEqual(forest.gameplay);
+  expect(night.scenery).toEqual(forest.scenery);
+  await submit('Please add a bench.');
+  await page.click('#applyPrompt');
+  const bench=await save(page,info,'bench');
+  expect(bench.objects).toEqual(forest.objects);
+  expect(bench.scenery).toHaveLength(3);
+  await submit('Ich will durch ein Portal auf eine Insel gelangen, dort über eine Brücke laufen, mit Leuchtturm und Palme.');
+  await expect(page.locator('#promptStatus')).toContainText('Take the blue portal');
+  await page.click('#applyPrompt');
+  const final=await save(page,info,'split');
+  expect(final.scenery.slice(0,3)).toEqual(bench.scenery);
+  expect(final.scenery.slice(3).map(o=>o.assetId)).toEqual(['lighthouse-small-v1','palm-tree-v1']);
+  expect(calls).toHaveLength(4);
+});
+
+test('private · assisted prompt is reachable on phone, drafts survive changes and local tools cost no request',async({page},info)=>{
+  const calls=await webRoom(page,()=> 'Add a tree.');
+  await page.setViewportSize({width:375,height:667});
+  await page.click('#promptShortcut');
+  const field=page.locator('#gamePrompt'), button=page.locator('#composer #webEdit');
+  await field.fill('A little greenery to the left, please.');
+  await reachable(button);
+  await expect(page.locator('#promptMode')).toBeHidden();
+  await page.screenshot({path:info.outputPath('ai-composer.png')});
+  await field.fill('x'.repeat(8001));
+  await expect(button).toBeHidden();
+  await expect(field).toHaveValue('x'.repeat(8001));
+  await expect(page.locator('#promptLimits')).toContainText('Over 8,000');
+  await field.fill('Make it night');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#applyPrompt')).toBeEnabled();
+  await page.click('#cancelPrompt');
+  expect(calls).toEqual([]);
+  await field.fill('A little greenery please.');
+  await button.click();
+  await expect(page.locator('#promptStatus')).toContainText('Simulation');
+  await expect(page.locator('#applyPrompt')).toBeEnabled();
+  expect(calls).toEqual([{prompt:'A little greenery please.'}]);
+});
+
+test('private · assisted new game requires an explicit request and still protects the unsaved room',async({page},info)=>{
+  const calls=await webRoom(page,()=> 'Build a new game. A forest with two crystals.');
+  await manual(page);
+  const before=await save(page,info,'keep-room');
+  await manual(page);
+  const text='Build a new game with a shady trail and two shiny prizes.';
+  await page.fill('#gamePrompt',text);
+  await expect(page.locator('#webEdit')).toHaveText('AI · New game');
+  await page.click('#webEdit');
+  await page.click('#cancelChange');
+  await expect(page.locator('#gamePrompt')).toHaveValue(text);
+  const saved=await save(page,info,'still-room');
+  expect(saved.objects.slice(0,before.objects.length)).toEqual(before.objects);
+  expect(saved.objects).toHaveLength(before.objects.length+1);
+  expect(calls).toEqual([{prompt:text}]);
+});
+
+test('private · assisted missing library file keeps the other models on the verified landing',async({page},info)=>{
+  let attempts=0;
+  await page.route('**/library/lighthouse-small-v1.glb',route=>{
+    attempts++;
+    return route.fulfill({status:404,body:''});
+  });
+  const calls=await webRoom(page,()=>roomIsland);
+  await page.fill('#gamePrompt',roomIsland);
+  await page.click('#webEdit');
+  await expect(page.locator('#promptStatus')).toContainText(/Could not load [^.]*lighthouse/i);
+  await expect(page.locator('#promptStatus')).toContainText('Take the blue portal');
+  await page.click('#applyPrompt');
+  const saved=await save(page,info,'surviving-palm');
+  expect(saved.scenery.map(o=>o.assetId)).toEqual(['palm-tree-v1']);
+  expect(saved.objects.filter(o=>o.portal)).toHaveLength(2);
+  expect(attempts).toBe(1);
+  expect(calls).toHaveLength(1);
+  await page.click('#undoPrompt');
+  const previous=await save(page,info,'undo-partial');
+  expect(previous.scenery||[]).toEqual([]);
+  expect(previous.objects.filter(o=>o.portal)).toHaveLength(0);
+});
+
+const shrinkRequest='Die begehbare Fläche der Insel schrumpft bei jedem Absprung um 20 %. Überlebe vier Sprünge.';
+const plankRequest='Build a wooden bridge to a lighthouse. Each plank must collapse as soon as I step off it. Win when I reach the lighthouse.';
+
+async function startFloorReview(page,request) {
+  await page.fill('#firstIdea',request);
+  await page.click('#sendIdea');
+  await expect(page.locator('#surfaceReview')).toBeVisible();
+  await expect(page.locator('#createdGame')).toBeHidden();
+  await expect(page.locator('#firstIdea')).toHaveValue(request);
+  return page.locator('#surfaceReport');
+}
+async function playFloor(page,info,kind,tag,planks=12) {
+  const score=page.locator('#gameScore'), msg=page.locator('#gameMessage'), win=page.locator('#gameWin');
+  const assertScore=n=>expect(score).toHaveText(n+' / '+(kind==='shrink'?4:planks));
+  const overboard=async()=>{
+    await expect(win).toBeVisible();
+    await expect(page.locator('#gameResult')).toHaveText('Overboard!');
+    await page.click('#gameWinRestart');
+    await move(page,'',10);
+    await assertScore(0);
+  };
+  await move(page,'',10);
+  await assertScore(0);
+  if(kind==='shrink') {
+    await expect(msg).toContainText('100 m²');
+    await move(page,'d',39);
+    await page.keyboard.down('d');
+    await page.keyboard.press('Space');
+    await move(page,'',48);
+    await page.keyboard.up('d');
+    await overboard();
+    await expect(msg).toContainText('100 m²');
+    for (const [i,area] of [80,64,51.2,40.96].entries()) {
+      await page.keyboard.down('Space');
+      await move(page,'',6);
+      await assertScore(i);
+      await expect(win).toBeHidden();
+      await expect(msg).toContainText(area+' m²');
+      if(i===1) {
+        await page.keyboard.up('Space');
+        await page.keyboard.down('Space');
+      }
+      if (tag==='offline' && i===1) await page.screenshot({path:info.outputPath('jump.png')});
+      await move(page,'',28);
+      await page.keyboard.up('Space');
+      await assertScore(i+1);
+      if(i<3) await expect(win).toBeHidden();
+    }
+  } else {
+    await move(page,'w',55);
+    await assertScore(5);
+    await page.keyboard.down('s');
+    await page.keyboard.press('Space');
+    await move(page,'',5);
+    await assertScore(6);
+    if (tag==='offline') await page.screenshot({path:info.outputPath('jump-back.png')});
+    await move(page,'',43);
+    await page.keyboard.up('s');
+    await overboard();
+    await move(page,'w',136);
+    await assertScore(planks);
+  }
+  await expect(win).toBeVisible();
+  await expect(page.locator('#gameResult')).toHaveText(kind==='shrink'?'Island survived!':'Game complete!');
+  await page.click('#gameWinRestart');
+  await move(page,'',5);
+  await assertScore(0);
+  await expect(win).toBeHidden();
+  if(tag!=='offline') await page.click('#gameExit');
+}
+
+for (const [kind,text,evidence] of [
+  ['shrink',shrinkRequest,'100 → 80 → 64 → 51.2 → 40.96 m²'],
+  ['boards',plankRequest,'12 planks · return jump falls']
+]) test('surface · '+kind+' success and failure in editor, reopened project and offline HTML',async({page},info)=>{
+  const report=await startFloorReview(page,text);
+  await expect(report).toContainText(evidence);
+  await page.click('#approveSurface');
+  await expect(page.locator('#createdGame')).toBeVisible();
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#playCreated');
+  await playFloor(page,info,kind,'editor');
+  const saved=await save(page,info,kind);
+  expect(saved.objects[0].source.fileName).toContain('agc-v6-'+kind);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath(kind+'.agc'));
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#gameBtn');
+  await playFloor(page,info,kind,'reopen');
+  const url=await exportGame(page,info,kind);
+  await offline(page,url);
+  await playFloor(page,info,kind,'offline');
+});
+
+test('private · surface · static proposal, two mismatches, cancellation and undo',async({page},info)=>{
+  test.skip(await page.locator('#plannerMode option[value=web]').isDisabled(),'Private production build only');
+  const responses=['Static island. Win by reaching the finish.',
+    'Shrink the island by 35 percent every jump. Survive two jumps.',
+    'Walk to a lighthouse over a wooden bridge.'];
+  let calls=0;
+  await page.route('**/v1/plan',route=>route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{brief:responses[calls++]}}));
+  let report=await startFloorReview(page,shrinkRequest);
+  await expect(report).toContainText('Simulation');
+  await expect(report).toContainText('100 m², expected 80 m²');
+  await expect(report).toContainText('40.96 m²');
+  await page.click('#discardSurface');
+  await expect(page.locator('#firstIdea')).toHaveValue(shrinkRequest);
+  await expect(page.locator('#createdGame')).toBeHidden();
+  report=await startFloorReview(page,'Build an island shrinking by 20% each jump. Survive four jumps.');
+  await expect(report).toContainText('Before fix 1 · Jump 1 · 65 m², expected 80 m²');
+  await expect(report).toContainText('Before fix 2 · Landing 2 · early win');
+  await expect(report).toContainText('40.96 m²');
+  await page.screenshot({path:info.outputPath('correction.png')});
+  await page.click('#approveSurface');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await page.click('#undoSurface');
+  await expect(page.locator('#firstIdea')).toBeVisible();
+  await expect(page.locator('#firstIdea')).toHaveValue(/Survive four jumps/);
+  report=await startFloorReview(page,plankRequest);
+  await expect(report).toContainText('A vacated plank still supports the player.');
+  await expect(report).toContainText('return jump falls');
+  await page.click('#approveSurface');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  expect(calls).toBe(3);
+});
+
+test('surface · protect an existing world, explicit unmet rule and one-step restore',async({page},info)=>{
+  await create(page,'Make a forest with three coins.');
+  await page.click('#editCreated');
+  await manual(page);
+  const original=await save(page,info,'manual');
+  const field=page.locator('#gamePrompt');
+  const impossible=shrinkRequest+' Sammle zusätzlich zwei Kristalle.';
+  await field.fill(impossible);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('Offen');
+  await expect(field).toHaveValue(impossible);
+  await expect(page.locator('#surfaceReview')).toBeHidden();
+  await field.fill(plankRequest);
+  await page.click('#previewPrompt');
+  await page.click('#discardSurface');
+  await expect(field).toHaveValue(plankRequest);
+  const kept=await save(page,info,'kept');
+  for(const k of ['walk','objects','presentation','scenery','gameplay']) expect(kept[k]).toEqual(original[k]);
+  await field.fill(shrinkRequest);
+  await page.click('#previewPrompt');
+  await page.click('#approveSurface');
+  await expect(page.locator('#createdTitle')).toHaveText('Tidebreak');
+  await page.click('#undoSurface');
+  await expect(field).toHaveValue(shrinkRequest);
+  const restored=await save(page,info,'restored');
+  for(const k of ['walk','objects','presentation','scenery','gameplay']) expect(restored[k]).toEqual(original[k]);
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+});
+
+test('surface · a reopened project missing plank support must not pass or export',async({page},info)=>{
+  await startFloorReview(page,plankRequest);
+  await page.click('#approveSurface');
+  const changed=await save(page,info,'unbroken');
+  changed.objects.find(o=>o.name==='Breakaway plank 3').transform.position[0]=8;
+  await page.reload();
+  await page.setInputFiles('#projectInput',{name:'missing-plank.agc',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(changed))});
+  await expect(page.locator('#playState')).toHaveText('Review game');
+  await expect(page.locator('#gameReadinessMessages')).toContainText('Missing plank support');
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  await page.click('#gameBtn');
+  await expect(page.locator('#gameHud')).toBeHidden();
+});
+
+for(const [name,request] of [
+  ['pier','Walk to a lighthouse at sunset on 9 wooden planks that break behind me. No extra collectibles.'],
+  ['coast',island],
+]) test('tidal · relight the '+name+' and preserve the hand edit on undo and reopen',async({page},info)=>{
+  if(name==='pier'){
+    await startFloorReview(page,request);
+    await page.click('#approveSurface');
+  } else await create(page,request);
+  await page.click('#editCreated');
+  await manual(page);
+  const before=await save(page,info,'original');
+  if(name==='coast') {
+    expect(before.editor.bridgePath).toBeTruthy();
+    expect(before.objects.some(o=>o.name==='Island meadow')).toBe(true);
+  } else expect(before.presentation.coastStyle).toBe('tidal');
+  const change=async (text,summary)=>{
+    await page.fill('#gamePrompt',text);
+    await page.click('#previewPrompt');
+    await expect(page.locator('#promptStatus')).toContainText(summary);
+    await page.click('#applyPrompt');
+  };
+  await change('Mach nur das Licht wärmer, lass meine Brücke und die Regeln unverändert.','Warmer light');
+  const warm={...before,presentation:{...before.presentation,coastTint:'warm'}};
+  expect(await save(page,info,'warm')).toEqual(warm);
+  await page.click('#undoPrompt');
+  expect(await save(page,info,'unchanged')).toEqual(before);
+  await change('Use warmer lighting.','Warmer light');
+  await change('Ohne Glow','Glow off');
+  await change('Weniger Deko','Less decoration');
+  await change('Stop the rain and keep the wooden boards wet.','Wet wooden planks');
+  const modified=await save(page,info,'styled');
+  expect(modified).toEqual({...before,presentation:{...warm.presentation,
+    coastGlow:'off',coastDetail:'sparse',coastBoards:'wet'}});
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('styled.agc'));
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  expect(await save(page,info,'reopened')).toEqual(modified);
+  await page.click('#gameBtn');
+  await move(page,'',10);
+  await page.screenshot({path:info.outputPath('lighting.png')});
+  await page.click('#gameExit');
+  if(name==='pier'){
+    await change('Nacht, aber die Kante muss hell bleiben.','Moonlight');
+    const night=await save(page,info,'night');
+    const expected={...modified.presentation,lighting:'moonlight',background:'dark'};
+    delete expected.coastTime;
+    expect(night).toEqual({...modified,presentation:expected});
+  }
+});
+
+test('tidal · pause and rotate, then allow one finite win pulse after landing',async({page},info)=>{
+  // Observe the actual sea shader clock. A redraw of the base mesh alone
+  // would produce no sea samples when the paused canvas changes size.
+  await page.evaluate(()=>{
+    const gl=document.querySelector('#sceneCanvas').getContext('webgl2');
+    const get=gl.getUniformLocation.bind(gl);
+    window.tideSamples=[];
+    // A cached uniform need not be uploaded again after a resize.
+    const draw=gl.drawElements.bind(gl);
+    gl.drawElements=(...args)=>{
+      const loc=get(gl.getParameter(gl.CURRENT_PROGRAM),'clockTime');
+      if(loc) window.tideSamples.push(gl.getUniform(gl.getParameter(gl.CURRENT_PROGRAM),loc));
+      return draw(...args);
+    };
+  });
+  await startFloorReview(page,'A windy island at sunset. Each jump shrinks it by 12 percent. Win after two safe landings.');
+  await page.click('#approveSurface');
+  await page.click('#playCreated');
+  await move(page,'',16);
+  await page.keyboard.press('Space');
+  await move(page,'',27);
+  await page.click('#gamePause');
+  await expect(page.locator('#pauseDialog')).toBeVisible();
+  const sample=()=>page.evaluate(()=>window.tideSamples.slice());
+  const before=await sample();
+  expect(before.length).toBeGreaterThan(5);
+  await page.setViewportSize({width:390,height:720});
+  await move(page,'',10);
+  const rotated=await sample();
+  expect(rotated.length).toBeGreaterThan(before.length);
+  expect(rotated.at(-1)).toBe(before.at(-1));
+  await page.screenshot({path:info.outputPath('paused.png')});
+  await page.click('#gameResume');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#pauseDialog')).toBeHidden();
+  await move(page,'',24);
+  await expect(page.locator('#gameWin')).toBeVisible();
+  const atWin=(await sample()).length;
+  await move(page,'',24);
+  const settled=await sample();
+  expect(settled.length).toBeGreaterThan(atWin);
+  await move(page,'',6);
+  expect((await sample()).length).toBe(settled.length);
+  await page.click('#gameWinRestart');
+  await move(page,'',8);
+  await expect(page.locator('#gameMessage')).toContainText('100 m²');
+});
+
+const countRequest='Baue einen Steg aus acht verwitterten Planken zum Leuchtturm.';
+const departure=' Jede Planke stürzt ein, sobald ich sie verlasse.';
+for(const [id,extra] of [['B2',''],['B4',' Neben dem Steg stehen zwei Laternen.']])
+test('plank quantity · '+id+' from idea to project',async({page},info)=>{
+  const report=await startFloorReview(page,countRequest+extra+departure);
+  await expect(report).toContainText('Geprüft · 8 Planken');
+  const preview=await report.innerText();
+  await page.click('#approveSurface');
+  await page.click('#playCreated');
+  await expect(page.locator('#gameScore')).toHaveText('0 / 8');
+  const score=await page.innerText('#gameScore');
+  if(id==='B4') await playFloor(page,info,'boards','editor',8);
+  else await page.click('#gameExit');
+  const saved=await save(page,info,id);
+  const planks=saved.objects.filter(o=>o.name.startsWith('Breakaway plank '));
+  expect(planks).toHaveLength(8);
+  expect(new Set(planks.map(o=>o.id)).size).toBe(8);
+  expect(saved.objects[0].source.fileName).toBe('agc-v6-boards-1-8.glb');
+  expect(saved.presentation.coastStyle).toBe('tidal');
+  expect(saved.gameplay.map(o=>o.type)).toEqual(['goal']);
+  expect(saved.gameplay[0].requireAll).toBe(false);
+  expect(saved.gameplay[0].position[2]).toBeCloseTo(saved.scenery[0].position[2]);
+  await writeFile(info.outputPath(id+'.json'),JSON.stringify({id,preview,score,planks:planks.length,
+    floor:saved.objects[0].source.fileName,objectives:saved.gameplay.map(o=>o.name)},null,2));
+  if(id==='B4') {
+    await page.reload();
+    await page.setInputFiles('#projectInput',info.outputPath(id+'.agc'));
+    await expect(page.locator('#playState')).toHaveText('Ready to play');
+    await page.click('#gameBtn');
+    await playFloor(page,info,'boards','reopen',8);
+    await offline(page,await exportGame(page,info,id));
+    await playFloor(page,info,'boards','offline',8);
+  }
+});
+
+test('plank quantity · unresolved counts leave the edited project and text untouched',async({page},info)=>{
+  await create(page,'A forest with three coins.');
+  await page.click('#editCreated');
+  await manual(page);
+  const saved=await save(page,info,'before');
+  for(const number of ['acht oder zehn','31','acht Planken und zehn']){
+    const request='Baue einen Steg aus '+number+' verwitterten Planken.'+departure;
+    await page.fill('#gamePrompt',request);
+    await page.click('#previewPrompt');
+    await expect(page.locator('#promptStatus')).toContainText('Wie viele Planken');
+    await expect(page.locator('#surfaceReview')).toBeHidden();
+    await expect(page.locator('#gamePrompt')).toHaveValue(request);
+    expect(await save(page,info,'after')).toEqual(saved);
+  }
+});
+
+test('private · plank quantity · reject and repair a playable twelve-board suggestion',async({page})=>{
+  test.skip(await page.locator('#plannerMode option[value=web]').isDisabled(),'Private production build only');
+  let requests=0;
+  await page.route('**/v1/plan',route=>{
+    requests++;
+    return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{
+      brief:'Cross twelve weathered boards that collapse behind me. Reach the lighthouse.'}});
+  });
+  const report=await startFloorReview(page,countRequest+departure);
+  await expect(report).toContainText('Simulation');
+  await expect(report).toContainText('Vor Korrektur 1 · Erwartet waren 8 Planken, der Entwurf hat 12.');
+  await expect(report).toContainText('Geprüft · 8 Planken');
+  await expect(report).not.toContainText('Geprüft · 12 Planken');
+  await page.click('#approveSurface');
+  await page.click('#playCreated');
+  await expect(page.locator('#gameScore')).toHaveText('0 / 8');
+  expect(requests).toBe(1);
 });
