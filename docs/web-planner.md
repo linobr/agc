@@ -13,6 +13,14 @@ Leave both settings unset for the standard build. Choose at most one for a web-e
 
 Only public endpoint information belongs in Vite variables. Keep credentials out of frontend builds, projects, logs and version control.
 
+## Editing a scene
+
+On an authenticated private build, **AI preview** is the primary action after import, reopening a project or creating a game with Web AI. One deliberate click sends the current message once, up to 8,000 characters. Typing, pressing Enter in the text field, picking a library model and using scan tools spend no credits. Use **Local · Free** for one local preview or select built-in rules before starting to keep them as the default.
+
+AGC checks the interpretation against the original request and runs the same local placement, collision and gameplay tools as the free editor. For a compound change the preview lists what will happen. Independent parts can still work when one part is unsupported. If a route cannot be validated, the editor offers free alternatives where possible. Review the preview before applying. Discard it to keep editing your original message.
+
+An interrupted session, invalid reply or exhausted budget triggers local planning without another provider attempt. Cancelling the request stops the preview. Cancellation cannot refund a previously reserved attempt.
+
 ## Local development
 
 With Node.js 22 or later, use a fresh synthetic pass for a loopback simulation. The mock never calls a model and always returns the same sample brief. Use the displayed pass only with this mock.

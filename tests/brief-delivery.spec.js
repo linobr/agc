@@ -15,7 +15,9 @@ test.beforeEach(async ({page})=>{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
-    if (url.protocol==='file:') return route.continue();
+    // WebKit also intercepts the local blob URLs GLTFLoader creates for
+    // embedded textures. Allow only blobs created by this isolated editor.
+    if (url.protocol==='file:' || (url.protocol==='blob:' && url.origin===origin)) return route.continue();
     if(url.origin!==origin || !url.pathname.startsWith('/agc/')) return route.abort();
     const path=url.pathname.slice(5)||'index.html';
     try {return await route.fulfill({path:join(root,path)});}
@@ -1413,4 +1415,220 @@ test.describe('coastal controls',()=>{
       await page.tap('#gameExit');
     } finally {await client.detach();}
   });
+});
+
+async function webRoom(page, respond) {
+  test.skip(await page.locator('#plannerMode option[value=web]').isDisabled(),'Private production build only');
+  const calls=[];
+  await page.route('**/v1/plan',async route=>{
+    calls.push(route.request().postDataJSON());
+    const brief=await respond(calls.length,route);
+    if (brief!==undefined) await route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{brief}});
+  });
+  await page.setInputFiles('#fileInput',enclosedRoom());
+  await expect(page.locator('#playState')).toHaveText('Walk ready');
+  await expect(page.locator('#composer #webEdit')).toBeVisible();
+  await expect(page.locator('#promptLimits')).toContainText('Web AI · 8,000 characters · May use credits');
+  expect(calls).toEqual([]);
+  return calls;
+}
+
+test('private · assisted crossing uses the interpretation, scans stay local, undo restores the room',async({page},info)=>{
+  const calls=await webRoom(page,()=> 'Add a second island with a portal, a bridge, a lighthouse and a palm tree.');
+  await manual(page);
+  const before=await save(page,info,'pre-ai');
+  await page.click('#promptPlus');
+  await page.click('#talkMode');
+  const idea='Can you connect my room to a distant island with a bridge via a portal plus that coastal beacon and tropical tree please?';
+  const field=page.locator('#gamePrompt');
+  await field.fill(idea);
+  await field.press('Enter');
+  await page.evaluate(()=>document.getElementById('webEdit').click());
+  expect(calls).toEqual([]);
+  await page.dblclick('#composer #webEdit');
+  const status=page.locator('#promptStatus');
+  await expect(status).toContainText('Simulation');
+  await expect(status).toContainText('Take the blue portal');
+  await expect(field).toHaveValue(idea);
+  await page.click('#applyPrompt');
+  const world=await save(page,info,'ai-crossing');
+  expect(world.objects.slice(0,before.objects.length)).toEqual(before.objects);
+  expect(world.objects.filter(o=>o.portal)).toHaveLength(2);
+  expect(world.editor.bridgePath).toHaveLength(4);
+  expect(world.scenery.map(o=>o.assetId)).toEqual(['lighthouse-small-v1','palm-tree-v1']);
+  expect(JSON.stringify(world)).not.toContain(idea);
+  await page.click('#gameBtn');
+  await playReturn(page,info,'ai-room',world);
+  await page.keyboard.press('Escape');
+  await page.click('#undoPrompt');
+  const restored=await save(page,info,'ai-restored');
+  for(const key of ['objects','scenery','gameplay','presentation']) expect(restored[key]).toEqual(before[key]);
+  expect(calls).toEqual([{prompt:idea}]);
+});
+
+test('private · assisted partial route and mixed edits remain one local preview each',async({page},info)=>{
+  const calls=await webRoom(page,n=>n===1?
+    'Add a second island with a portal and a bridge. Add a lighthouse. Add a palm tree and animate a whale.':
+    'Make it night. Add two trees. Add a checkpoint.');
+  const text='I need an island to explore over a bridge with a portal. '.padEnd(490,' ')+'Give it a palm and beacon too. Animate a whale for me.';
+  await page.fill('#gamePrompt',text);
+  await page.click('#webEdit');
+  const status=page.locator('#promptStatus');
+  await expect(status).toContainText('Only the verified parts');
+  await expect(status).toContainText('Take the blue portal');
+  await expect(page.locator('#gamePrompt')).toHaveValue(text);
+  await page.click('#applyPrompt');
+  const project=await save(page,info,'partial');
+  expect(project.scenery.map(o=>o.assetId)).toEqual(['lighthouse-small-v1','palm-tree-v1']);
+  await page.click('#undoPrompt');
+  const other='Mach die Umgebung dunkel, zwei Bäume wären schön und einen Ort zum Wiedereinsteigen.';
+  await page.fill('#gamePrompt',other);
+  await page.click('#webEdit');
+  await expect(status).toContainText('Simulation');
+  await page.click('#applyPrompt');
+  const result=await save(page,info,'mixed');
+  expect(result.presentation.lighting).toBe('moonlight');
+  expect(result.scenery).toHaveLength(2);
+  expect(result.gameplay.filter(o=>o.type==='checkpoint')).toHaveLength(1);
+  expect(calls).toEqual([{prompt:text},{prompt:other}]);
+});
+
+test('private · assisted planning preserves the draft on interruption, outage and invalid replies',async({page},info)=>{
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const calls=await webRoom(page,async(n,route)=>{
+    if(n===1) {await held; return 'Add two trees.';}
+    if(n===2) return route.abort();
+    if(n===3) return 'Inject <script>alert(1)</script>';
+    return 'Add a tree.';
+  });
+  const field=page.locator('#gamePrompt'), status=page.locator('#promptStatus');
+  await field.fill('An orchard would be lovely.');
+  const first=page.waitForRequest('**/v1/plan');
+  await page.click('#webEdit');
+  await first;
+  await page.click('#cancelPrompt');
+  await expect(field).toHaveValue('An orchard would be lovely.');
+  await field.fill(roomIsland);
+  release();
+  await page.click('#webEdit');
+  await expect(status).toContainText('Web AI unavailable');
+  await expect(status).toContainText('Take the blue portal');
+  await page.click('#cancelPrompt');
+  await expect(field).toHaveValue(roomIsland);
+  await field.fill('Make it night');
+  await page.click('#webEdit');
+  await expect(status).toContainText('Web AI unavailable');
+  await page.click('#applyPrompt');
+  const saved=await save(page,info,'fallback-light');
+  expect(saved.presentation.lighting).toBe('moonlight');
+  expect(saved.scenery||[]).toHaveLength(0);
+  expect(saved.objects.some(o=>o.portal)).toBe(false);
+  await field.fill('Connect my room to a wild island with a bridge and a portal through a cave.');
+  await page.click('#webEdit');
+  await expect(page.locator('#applyPrompt')).toBeHidden();
+  await expect(page.locator('#promptChoices')).toContainText('Island with bridge');
+  await page.getByRole('button',{name:'Island with bridge',exact:true}).click();
+  await expect(status).toContainText('Alternative route only');
+  await expect(status).toContainText('Take the blue portal');
+  await page.click('#cancelPrompt');
+  await expect(field).toHaveValue(/through a cave/);
+  expect(calls).toHaveLength(4);
+});
+
+test('private · assisted conflicting output cannot change explicit amounts, exclusions or create a new scene',async({page},info)=>{
+  const calls=await webRoom(page,n=>['Add 5 trees.', 'Add a guard. Make it night.', 'Create a new game with three coins.',
+    'Build a second island with a bridge. Add a portal. Add a lighthouse. Add a palm tree.'][n-1]);
+  const submit=async text=>{
+    await page.fill('#gamePrompt',text);
+    await page.click('#webEdit');
+    await expect(page.locator('#promptStatus')).toContainText('Simulation');
+  };
+  await submit('Füge zwei Bäume hinzu.');
+  await page.click('#applyPrompt');
+  const forest=await save(page,info,'two-trees');
+  expect(forest.scenery).toHaveLength(2);
+  await submit('Make it night. Do not add a guard.');
+  await page.click('#applyPrompt');
+  const night=await save(page,info,'night-no-guard');
+  expect(night.presentation.lighting).toBe('moonlight');
+  expect(night.gameplay).toEqual(forest.gameplay);
+  expect(night.scenery).toEqual(forest.scenery);
+  await submit('Please add a bench.');
+  await page.click('#applyPrompt');
+  const bench=await save(page,info,'bench');
+  expect(bench.objects).toEqual(forest.objects);
+  expect(bench.scenery).toHaveLength(3);
+  await submit('Ich will durch ein Portal auf eine Insel gelangen, dort über eine Brücke laufen, mit Leuchtturm und Palme.');
+  await expect(page.locator('#promptStatus')).toContainText('Take the blue portal');
+  await page.click('#applyPrompt');
+  const final=await save(page,info,'split');
+  expect(final.scenery.slice(0,3)).toEqual(bench.scenery);
+  expect(final.scenery.slice(3).map(o=>o.assetId)).toEqual(['lighthouse-small-v1','palm-tree-v1']);
+  expect(calls).toHaveLength(4);
+});
+
+test('private · assisted prompt is reachable on phone, drafts survive changes and local tools cost no request',async({page},info)=>{
+  const calls=await webRoom(page,()=> 'Add a tree.');
+  await page.setViewportSize({width:375,height:667});
+  await page.click('#promptShortcut');
+  const field=page.locator('#gamePrompt'), button=page.locator('#composer #webEdit');
+  await field.fill('A little greenery to the left, please.');
+  await reachable(button);
+  await expect(page.locator('#promptMode')).toBeHidden();
+  await page.screenshot({path:info.outputPath('ai-composer.png')});
+  await field.fill('x'.repeat(8001));
+  await expect(button).toBeHidden();
+  await expect(field).toHaveValue('x'.repeat(8001));
+  await expect(page.locator('#promptLimits')).toContainText('Over 8,000');
+  await field.fill('Make it night');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#applyPrompt')).toBeEnabled();
+  await page.click('#cancelPrompt');
+  expect(calls).toEqual([]);
+  await field.fill('A little greenery please.');
+  await button.click();
+  await expect(page.locator('#promptStatus')).toContainText('Simulation');
+  await expect(page.locator('#applyPrompt')).toBeEnabled();
+  expect(calls).toEqual([{prompt:'A little greenery please.'}]);
+});
+
+test('private · assisted new game requires an explicit request and still protects the unsaved room',async({page},info)=>{
+  const calls=await webRoom(page,()=> 'Build a new game. A forest with two crystals.');
+  await manual(page);
+  const before=await save(page,info,'keep-room');
+  await manual(page);
+  const text='Build a new game with a shady trail and two shiny prizes.';
+  await page.fill('#gamePrompt',text);
+  await expect(page.locator('#webEdit')).toHaveText('AI · New game');
+  await page.click('#webEdit');
+  await page.click('#cancelChange');
+  await expect(page.locator('#gamePrompt')).toHaveValue(text);
+  const saved=await save(page,info,'still-room');
+  expect(saved.objects.slice(0,before.objects.length)).toEqual(before.objects);
+  expect(saved.objects).toHaveLength(before.objects.length+1);
+  expect(calls).toEqual([{prompt:text}]);
+});
+
+test('private · assisted missing library file keeps the other models on the verified landing',async({page},info)=>{
+  let attempts=0;
+  await page.route('**/library/lighthouse-small-v1.glb',route=>{
+    attempts++;
+    return route.fulfill({status:404,body:''});
+  });
+  const calls=await webRoom(page,()=>roomIsland);
+  await page.fill('#gamePrompt',roomIsland);
+  await page.click('#webEdit');
+  await expect(page.locator('#promptStatus')).toContainText(/Could not load [^.]*lighthouse/i);
+  await expect(page.locator('#promptStatus')).toContainText('Take the blue portal');
+  await page.click('#applyPrompt');
+  const saved=await save(page,info,'surviving-palm');
+  expect(saved.scenery.map(o=>o.assetId)).toEqual(['palm-tree-v1']);
+  expect(saved.objects.filter(o=>o.portal)).toHaveLength(2);
+  expect(attempts).toBe(1);
+  expect(calls).toHaveLength(1);
+  await page.click('#undoPrompt');
+  const previous=await save(page,info,'undo-partial');
+  expect(previous.scenery||[]).toEqual([]);
+  expect(previous.objects.filter(o=>o.portal)).toHaveLength(0);
 });

@@ -65,7 +65,7 @@ Try “A forest fork with a safe bridge and a shortcut over stepping stones. One
 
 The built-in planner reads up to 8,000 characters in English or German. It checks a route with the player controller before opening the game. Review adaptations and unsupported details in the result. **Keep editing** lets you change the same world. Try “Widen the stone bridge and add fog”, preview the change and apply it. **Save Project** keeps a generated world editable without a separate model. **Export playable ZIP** creates a standalone game.
 
-The [optional web planner](docs/web-planner.md) is configured separately. The standard build uses built-in rules by default. AGC Local and existing short chat commands remain available.
+The [optional web planner](docs/web-planner.md) is configured separately. The standard build uses built-in rules by default. AGC Local and existing short chat commands remain available. On a private build with Web AI selected, use **AI preview** to interpret a scene edit. AGC verifies it locally, offers supported changes if part of a request fails and keeps the draft if the service is unavailable. **Local · Free** skips the AI request.
 
 The label by the input shows the current mode and message limit. Built-in game creation and the web planner accept 8,000 characters. AGC Local chat accepts 400. If you exceed the limit, your draft stays in the field and nothing is sent.
 

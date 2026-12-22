@@ -149,7 +149,7 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
     if(pending || playing() || !text.trim() || containsKey(text) || (text===draft && Date.now()-lastClick<450)) return;
     warn.dataset.brief='true';
     if(overBriefLimit(text)||helpRequest(text)) return messageHere(explainIdea(text));
-    const provider=replacement?'rules':mode.value;
+    const provider=replacement ? (privateSite && replacement.web ? 'web' : 'rules') : mode.value;
     if(provider==='local' && overShortLimit(text)) return sync();
     if(!replacement && provider==='rules' && !overShortLimit(text) && legacy(text.trim())) return example();
     const de=german(text), lang=(a,b)=>de?a:b;

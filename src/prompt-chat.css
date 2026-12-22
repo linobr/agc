@@ -352,3 +352,17 @@
 #onlineOption label { display: flex; justify-content: center; align-items: center; gap: 6px; cursor: pointer; }
 #searchOnline { accent-color: var(--green); }
 #onlineInfo { margin: 3px auto 0; max-width: 32ch; text-align: center; font-size: 11px; line-height: 1.4; color: var(--muted); }
+
+/* The web planner is opt-in at build time. Keep its consent action next to
+   the input and keep the free alternative distinct even at phone widths. */
+.composer-tools #webEdit.chat-send { width: auto; padding: 0 13px; font-weight: 650; }
+#composer #previewPrompt.free-preview {
+  margin-left: auto;
+  width: auto;
+  background: none;
+  color: #d7e9e1;
+  font-size: 12px;
+  padding: 0 8px;
+}
+#composer #previewPrompt.free-preview:enabled:hover { background: #ffffff20; }
+#composer:has(.free-preview) #chatMode { display: none; }
