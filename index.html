@@ -268,6 +268,7 @@
                 </details>
                 <button id="resumeIdea" hidden class="quiet-button">Restore last idea</button>
                 <button id="promptImport" class="quiet-button"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg> Choose a 3D model</button>
+                <button id="welcomeShelf" class="quiet-button" aria-haspopup="dialog">My items</button>
               </section>
               <section id="promptPaused" class="panel-section" hidden>
                 <h2>Return to editing</h2>
@@ -409,6 +410,7 @@
                 </div>
                 <div id="scanShortcuts" hidden>
                   <button id="openScanItems" aria-haspopup="dialog"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="4"/></svg> <span id="scanItemsLabel" aria-live="polite">Scan items</span></button>
+                  <button id="openShelf" aria-haspopup="dialog">My items</button>
                   <button id="quickEnhance"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v6m-3-3h6"/></svg> Enhance scan</button>
                 </div>
                 <div class="chat-options">
@@ -888,6 +890,11 @@
             </div>
           </section>
           <section>
+            <div class="studio-row">
+              <button id="studioSuggest" aria-haspopup="dialog">Suggest raised item</button>
+              <button id="studioOpen" class="primary-button" aria-haspopup="dialog" hidden>Refine 3D item</button>
+            </div>
+            <small>Tap an object on a flat surface or try a geometry suggestion. No download needed.</small>
             <form id="itemsSearch" hidden>
               <label for="itemQuery">Find an object</label>
               <div><input id="itemQuery" type="search" placeholder="Object name (optional)" maxlength="80" autocomplete="off"/><button class="primary-button" id="itemFind">Find items</button></div>
@@ -929,6 +936,49 @@
             <button id="forgetBrowserModels" hidden>Remove saved browser models</button>
           </section>
         </div>
+      </dialog>
+      <dialog id="itemStudio" class="item-workspace" aria-labelledby="studioTitle">
+        <header><div><small>SCAN ITEMS / LOCAL</small><h2 id="studioTitle">Refine 3D item</h2></div><button id="studioClose" aria-label="Back to scan">×</button></header>
+        <div class="studio-layout">
+          <div class="studio-view">
+            <canvas id="studioCanvas" aria-label="3D selection, orange boundary and blue pivot"></canvas>
+            <div class="studio-row">
+              <button id="studioTop">Top</button><button id="studioOrbit">3D</button><button id="studioBottom">Bottom</button>
+              <label><input type="checkbox" id="studioEdges" checked> Outline</label>
+            </div>
+            <p id="studioSize"></p>
+            <p id="studioNote" role="status"></p>
+          </div>
+          <div>
+            <label>Item name<input id="studioName" maxlength="65" autocomplete="off"></label>
+            <div class="studio-row"><strong>Trim edges · mm</strong><button id="studioReset">Reset cut</button></div>
+            <div id="studioCrop"></div>
+            <details>
+              <summary>Pivot and alignment</summary>
+              <p id="studioPivotHint"></p>
+              <div id="studioPivot" class="studio-numbers"></div>
+            </details>
+            <label>Underside
+              <select id="studioBase">
+                <option value="original">As scanned</option>
+                <option value="cap">Add flat underside · generated</option>
+                <option value="second">Align a second scan</option>
+              </select>
+            </label>
+            <div id="studioAlign" hidden>
+              <p>Turn the object over and scan the same side edge again. Choose a GLB with the object on a level surface. Inspect the fit from below.</p>
+              <input type="file" accept=".glb" id="studioFile" aria-label="Flipped scan">
+              <div id="studioFit" class="studio-numbers"></div>
+            </div>
+          </div>
+        </div>
+        <footer><button id="studioExport">Export GLB</button><button id="studioSave" class="primary-button">Save to My items</button></footer>
+      </dialog>
+      <dialog id="itemShelf" class="item-workspace" aria-labelledby="shelfTitle">
+        <header><div><small>ON THIS DEVICE</small><h2 id="shelfTitle">My items</h2></div><button id="shelfClose" aria-label="Close My items">×</button></header>
+        <p>Items stay in this browser. Export a GLB before clearing site data. A placed copy travels with your project and game.</p>
+        <p id="shelfStatus" role="status"></p>
+        <div id="shelfList"></div>
       </dialog>
       <dialog id="aiDialog" class="help-dialog" aria-labelledby="aiTitle">
         <div class="dialog">

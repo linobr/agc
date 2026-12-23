@@ -50,6 +50,7 @@ import { createSceneryLayer, sceneryName } from './scenery-layer.js';
 import { prepareBuild, buildPreview } from './build-layer.js';
 import { textureEditor } from './scan-texture.js';
 import { makeScanCopy, prepareCopy } from './scan-copy.js';
+import { prepareItems, forgetItems } from './item-model.js';
 import { initScanItems } from './scan-items.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { detectLandmarks } from './landmarks.js';
@@ -255,13 +256,21 @@ if (!offlineGame) initMobileEditor(showPanel);
 const constructionPreview = buildPreview(scene, camera, orbit, cleanNode);
 const syncTexture = offlineGame ? null : textureEditor(() => objects.find(e => e.kind==='model'),download);
 const scanner = offlineGame ? null : initScanItems({
-  renderer,
+  renderer, decodeGLB, cleanNode, download,
+  insert: (data) => prompts.insertItem(data),
   entry: () => objects.find(entry => entry.kind === 'model' && entry.scan), camera,
   scanUnits: model => model.autoScale === model.root.scale.x ? model.autoScale : 1,
   getSpawn: () => walkData?.spawn, isRoom: model => scanScale(model.scan.analysis.bounds.dimensions).room,
 });
 const prompts = offlineGame ? null : initPromptEditor({
   scanner,
+  async verifyItem(scenery) {
+    const project=projectData();
+    project.scenery=scenery;
+    project.version=16;
+    serializeProject(project);
+    await prepareItems(scenery,decodeGLB);
+  },
   createGame: createFromBrief,
   play: () => startWalk(true),
   save: () => saveProject(),
@@ -813,6 +822,7 @@ async function importFile(file) {
         gameplayEditor.load(gameplayEditor.definitions.map(({scanCopy, ...object}) => object));
       for (const old of [...objects].filter(o => o.kind === 'model')) removeEntry(old);
     }
+    forgetItems(sceneryLayer.items,cleanNode);
     const entry = addEntry(root, source.fileName.replace(/\.glb$/i, ""), 'model', position);
     entry.source = source;
     entry.scan = scan;
@@ -835,7 +845,7 @@ async function importFile(file) {
       ? 'Converted locally. Keep your ' + format.toUpperCase() + ' or download its GLB copy to reopen.'
       : entry.exportScanFile
       ? "Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
-      : "Save Project downloads settings only. Keep the original GLB to reopen.";
+      : "Keep the original GLB to reopen your saved project.";
     projectMessage(`${fitMessage || scaleInfo.message || 'Scan imported.'} ${reminder}`);
     scanner?.suggest();
     notify(fitMessage || `Imported ${source.fileName} · ${entry.meshes} ${entry.meshes === 1 ? 'mesh' : 'meshes'}`);
@@ -1322,6 +1332,7 @@ async function applyProject(project, {
     const copies = project.gameplay.filter(o => o.scanCopy);
     if (copies.length && token === loadToken)
       await restoreScanCopies(prepared.find(e => e.root === modelRoot), copies, token);
+    await prepareItems(project.scenery,decodeGLB);
     // Complete library checks before replacing or discarding any current work.
     if (project.scenery?.some(item => item.kind === 'asset')) {
       const count = offlineAssets === undefined ? onlineDownloadsNeeded(project.scenery) : 0;
@@ -1374,6 +1385,7 @@ async function applyProject(project, {
   for (const entry of [...objects]) removeEntry(entry);
   sceneryLayer.load(project.scenery || []);
   releaseUnusedAssets(sceneryLayer.items);
+  forgetItems(sceneryLayer.items,cleanNode);
   setTimeLimit(project.timeLimit);
   collidersVisible = !offlineGame && project.editor.collidersVisible;
   $("colliderToggle").classList.toggle("on", collidersVisible);

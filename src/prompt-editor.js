@@ -150,7 +150,7 @@ function describeScenery(groups, combined = false) {
   return 'Add ' + labels.join(', ') + (combined ? '.' : '. Decorative only. Your game stays the same.');
 }
 
-export function initPromptEditor({ createGame, revision, captureDeck, captureBuildView, play, edit, save, scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
+export function initPromptEditor({ verifyItem, createGame, revision, captureDeck, captureBuildView, play, edit, save, scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
   const redo = $('redoPrompt'), localPreview = $('localPreview'), meter = $('promptUsage');
@@ -1645,5 +1645,19 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     $('aiSettings').click();
     $('aiKeyHelp').open = true;
   }
-  return { refresh, reset, selectObject, controls, navigate, placePad, prepareOpenAiTest, get picking() { return picking(); } };
+  async function insertItem({label,glb}) {
+    if (busy() || pending || proposal || openingProject()) throw Error('Finish your current edit first.');
+    const source=snapshot(),state=read();
+    const group={kind:'item',count:1,placement:'spawn',scale:1,label,glb,parts:[]};
+    checkCapacity({groups:[group]},state);
+    const [item]=placeScenery([group],state);
+    const scenery=[...state.scenery,item];
+    await verifyItem(scenery);
+    if(!current(source)||busy()||pending||proposal||openingProject()) throw Error('The scene changed. Choose the item again.');
+    record({scenery});
+    refresh();
+    selectObject(item.id);
+    message('Item added near the start at original scale. Use Move to reposition it.');
+  }
+  return { insertItem, refresh, reset, selectObject, controls, navigate, placePad, prepareOpenAiTest, get picking() { return picking(); } };
 }

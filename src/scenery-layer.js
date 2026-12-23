@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 export { sceneryName } from './scenery-reference.js';
+import { detachItem } from './item-model.js';
 import { detachAsset } from './asset-loader.js';
 import { makeScenery, scenerySize } from './scenery.js';
 
@@ -13,6 +14,7 @@ export function createSceneryLayer(scene, dispose) {
   let items = [], meshCount = 0;
   function release(root) {
     detachAsset(root);
+    detachItem(root);
     dispose(root);
   }
   function reset(group) {

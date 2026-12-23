@@ -26,7 +26,7 @@ Turn a 3D scan into a playable collection game in your browser. Import a GLB, em
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
-  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v15-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 15" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v16-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 16" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
@@ -157,6 +157,17 @@ In **AI Prompt → Scan items**, tap a surface and choose a jump pad, collectibl
 Try “Make the fidget spinner on the table spin and launch me up. Put a star above it.” in an empty game. Tap the magnified view or use the arrow keys to correct the mark. Adjust **Surface size** before extracting. A change to the mark clears the previous cutout. Check the proposed start and return goal, then apply. Try “Make it spin faster” or “Stop the spinner spinning” to preview a speed change locally. Choose the copy if several match.
 
 You can combine a scan action with models, lighting or a gameplay change in one preview. For example, try “Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.” After applying, try “Make it spin faster and add a guard”. AGC checks the jump and return again with the guard in place. **Undo** restores the whole previous step.
+
+### Reuse a scanned object
+
+1. Tap the object in **Scan items**, then choose **Refine 3D item**. **Suggest raised item** can also propose a connected part above a level surface. Both paths work without an AI model.
+2. Orbit the preview and inspect the orange edges. Trim the six planes in millimetres. The blue pivot stays fixed when you trim. Correct it under **Pivot and alignment** if needed.
+3. **As scanned** leaves missing surfaces open. **Add flat underside** labels its generated fill. **Align a second scan** uses a flipped GLB at the same scale with a matching side rim. Inspect the seam from below and adjust it before saving.
+4. **Export GLB** saves the object alone. **Save to My items** keeps a copy in this browser profile at this site address. In another project with a walkable surface, choose **My items → Place in scene**. Placed copies travel with the project, drafts and offline game even after removal from the shelf.
+
+Back up items as GLBs before clearing site data. Each [v16 project](AGC_PROJECT_FORMAT.md#embedded-items-in-version-16) must fit 2 MiB including placed copies. Standalone exports support up to 8 MiB, 40,000 triangles, 16 materials and single-tile base colour textures on UV0. Check the crop and textures. **Prepare a library copy** requires a source, licence and separate approval per item. It produces a local ZIP with the GLB, thumbnail and credit record. Nothing is uploaded.
+
+### Optional recognition
 
 **In a browser**, open **Scan items**. Choose **Search by name** to find a specific item (about 360.5 MB) or **Discover items** to suggest objects (about 433.6 MB). Both are optional and reuse the shared CLIP model. Installing both uses about 638 MB of verified models from Hugging Face in total, plus about 28 MB of tools from AGC. Use Wi-Fi and a recent browser with available storage and memory. The first search can take several minutes. **Cancel** stops it. Choose **Current view** for a faster single view. **Remove saved browser models** clears the search and cutout models for this site. Browser storage can also be cleared automatically. You can always mark a point by hand.
 
@@ -339,7 +350,7 @@ Choose **Open Project** and select the `.agc` file. For a GLB, use **Choose orig
 
 Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub or tevy.dev to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
 
-AGC opens [project versions 1–15](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Bonus pickups and gates that wait for checkpoints use **v15**. Other gates and required checkpoints use **v14**. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. The editor can resume collected items in simple untimed gate missions. Restarts and offline games start fresh.
+AGC opens [project versions 1–16](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Placed **My items** decorations use **v16**. Bonus pickups and gates that wait for checkpoints use **v15**. Other gates and required checkpoints use **v14**. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. The editor can resume collected items in simple untimed gate missions. Restarts and offline games start fresh.
 
 <details>
 <summary>Recover an edit or a download</summary>

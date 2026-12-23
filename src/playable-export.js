@@ -126,6 +126,17 @@ function archive(html, scan, scanCRC) {
   const page = encoder.encode(html);
   const entries = [['index.html', page, page.length, updateCRC(page)]];
   if (scan) entries.push([externalName, scan, scan.size, scanCRC]);
+  return storedArchive(entries);
+}
+
+// A share package is built only from the selected item. File names are fixed,
+// never derived from a scan name, project label or user-entered credit.
+export function itemArchive(item,thumbnail,manifest) {
+  const entries=[['item.glb',item],['preview.png',thumbnail],['item.json',new TextEncoder().encode(JSON.stringify(manifest,null,2))]];
+  return storedArchive(entries.map(([name,bytes])=>[name,bytes,bytes.length,updateCRC(bytes)]));
+}
+function storedArchive(entries) {
+  const encoder = new TextEncoder();
   const parts = [], directory = [];
   let offset = 0, directorySize = 0;
   for (const [filename, data, size, crc] of entries) {

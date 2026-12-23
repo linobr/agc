@@ -1,10 +1,11 @@
-# AGC project format, versions 5–15
+# AGC project format, versions 5–16
 
 `.agc` files are UTF-8 JSON with `format: "agc-project"` and an integer `version`.
-The editor reads versions 1–15. It saves the first matching version in this table.
+The editor reads versions 1–16. It saves the first matching version in this table.
 
 | Version | Required feature |
 | --- | --- |
+| 16 | At least one embedded My items decoration in `scenery` |
 | 15 | A collectible with an `optional` flag or a gate with a `checkpointGate` flag |
 | 14 | A trigger with a gate flag or a goal with a required checkpoint flag |
 | 13 | A scan and at least one `scanCopy` on a jump pad or collectible |
@@ -17,7 +18,7 @@ The editor reads versions 1–15. It saves the first matching version in this ta
 | 6 | An enemy or a route |
 | 5 | All other projects |
 
-Later versions support earlier features. Files declaring v6 through v15 must use
+Later versions support earlier features. Files declaring v6 through v16 must use
 at least one feature introduced in that version.
 
 Versions 1–4 migrate to v5 in memory. Version 1 receives
@@ -33,9 +34,9 @@ and one model/scan.
 | Field | Meaning |
 | --- | --- |
 | `gameplay[]` | Up to 100 declarative gameplay objects, separate from physical scene objects |
-| `scenery[]` | Required in v9 and v11, optional in v10, v12, v13, v14 and v15, forbidden in v1–v8. Requires a scan and 1–48 decorations. |
-| `route[]` | Optional in v6–v15. An ordered list of 2–128 player foot positions in world coordinates |
-| `timeLimit` | Optional in v8–v15. Integer seconds from 10 through 600. Omit for Classic. |
+| `scenery[]` | Required in v9, v11 and v16, optional in v10, v12, v13, v14 and v15, forbidden in v1–v8. Requires a scan and 1–48 decorations. |
+| `route[]` | Optional in v6–v16. An ordered list of 2–128 player foot positions in world coordinates |
+| `timeLimit` | Optional in v8–v16. Integer seconds from 10 through 600. Omit for Classic. |
 | `objects[]` | Ordered scene objects, including the scan and test primitives |
 | `objects[].id`, `name`, `kind` | Unique string ID, display name, `model` or `primitive` |
 | `objects[].transform` | Edited position, rotation and scale |
@@ -44,7 +45,7 @@ and one model/scan.
 | `objects[].collider` | `box` or `compound`; derived bounds are rebuilt from geometry |
 | `objects[].source` | Models only: `fileName` (basename), `byteLength`, `sha256` (lowercase hex or null) |
 | `objects[].color` | Primitives only: sRGB `#rrggbb`; geometry is the MVP's unit box |
-| `objects[].portal` | v12–v15 primitives only. A shared UUID v4 links the two pads. |
+| `objects[].portal` | v12–v16 primitives only. A shared UUID v4 links the two pads. |
 | `editor.selectedId` | Selected object ID, or null |
 | `editor.firstPerson` | Optional boolean. Start and reset in first person. Omitted for the chase camera. |
 | `editor.tool` | `select`, `translate`, `rotate`, `scale` |
@@ -94,13 +95,13 @@ In v14, a trigger with `gate: true` has no custom rules. Its physical barrier op
 
 In v14, an optional `resume` array contains distinct existing enabled pickup IDs for an untimed gate mission without custom rules or mandatory checkpoints. The editor offers a separate resume action. It restores those items at the safe start. An exported game always starts fresh.
 
-In v15, optional collectibles count towards the displayed score and never satisfy a required pickup. A checkpoint gate also needs at least one enabled checkpoint and stays closed until every enabled checkpoint has been reached in order. An untimed gate mission with no custom rules can also resume at a checkpoint when its goal requires checkpoints. In addition to unique pickup IDs, `resume` may include a prefix of the enabled checkpoint IDs in definition order. The editor validates the checkpoint position again before restoring the player. No player coordinates or script state are saved.
+From v15, optional collectibles count towards the displayed score and never satisfy a required pickup. A checkpoint gate also needs at least one enabled checkpoint and stays closed until every enabled checkpoint has been reached in order. An untimed gate mission with no custom rules can also resume at a checkpoint when its goal requires checkpoints. In addition to unique pickup IDs, `resume` may include a prefix of the enabled checkpoint IDs in definition order. The editor validates the checkpoint position again before restoring the player. No player coordinates or script state are saved.
 
 For a branching trail, the generated terrain name is `agc-v3-{world}-{left|right}.glb`. The side indicates the bridge. The deck, rails and stepping stones are editable primitives. The editor simulates both approaches against the current collisions and rules before marking the route ready. Reopening regenerates the terrain only if the source metadata matches.
 
 The application can regenerate terrain named `agc-v1-{world}-{length}.glb` or `agc-v2-{world}-{length}.glb` from the built-in recipe. It compares byte length and SHA-256 before use. Any mismatch uses the standard model picker. Imported scans still need their original mesh. No prompt, account or provider credential is required to load these worlds.
 
-## Scan copies in versions 13–15
+## Scan copies in versions 13–16
 
 A project may have up to six `scanCopy` selections. The editor and the offline
 player reconstruct each item from the original scan. The source remains intact.
@@ -117,7 +118,7 @@ The saved selection is independent of later cleanup changes and object transform
 Only the visible surface is sampled. The copy uses its gameplay object's own
 position, size and trigger rules. Reduced motion disables spinning.
 
-## Portal pairs in versions 12–15
+## Portal pairs in versions 12–16
 
 Each blue floor pad is a primitive with its own `id` and transform. Exactly two
 primitives share each `portal` value. A project can contain multiple pairs.
@@ -129,7 +130,7 @@ Step off the arrival pad to use the pair again. The file stores no activation st
 
 ## Walk state, validation and migration
 
-Versions 2–15 require the complete `walk` object. Invalid numeric types, missing
+Versions 2–16 require the complete `walk` object. Invalid numeric types, missing
 fields, out-of-range values or malformed spawn vectors are rejected before the
 current scene is replaced. Coordinates must be finite and each component within
 ±1,000,000. Manual mode requires a non-null position. Extra walk fields are ignored
@@ -157,9 +158,9 @@ performance measurements and debug visibility are derived/session data and are
 not stored. Opening a project recalculates these, so no large mesh payloads or
 private scan data are introduced into `.agc`.
 
-## Gameplay definitions (v3–v15)
+## Gameplay definitions (v3–v16)
 
-`gameplay` is required in v3–v15 and is an array of at most 100 objects. Versions 1 and 2
+`gameplay` is required in v3–v16 and is an array of at most 100 objects. Versions 1 and 2
 receive `gameplay: []`. The editor checks feature versions before that migration.
 IDs must be non-empty strings of at most 100 characters and unique across both
 scene `objects` and `gameplay`. All gameplay object, rule and action field sets
@@ -169,18 +170,18 @@ are strict: unknown fields such as `code`, `script`, `collected`, `elapsed` or
 | Field | Definition |
 | --- | --- |
 | `id`, `name` | ID as above; non-blank display name, at most 100 characters |
-| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v15), `checkpoint` (v8–v15) or `launchpad` (v10–v15) |
+| `type` | `trigger`, `goal`, `collectible`, `enemy` (v6–v16), `checkpoint` (v8–v16) or `launchpad` (v10–v16) |
 | `position` | Center in world coordinates `[x,y,z]`, finite numbers within ±1,000,000 |
 | `size` | Full axis-aligned extents `[x,y,z]`, each finite and within 0.1–100 |
 | `enabled` | Boolean authored initial activation, restored on every restart |
 | `rules` | Required array of at most eight ordered rules. Empty for goals, enemies, checkpoints and jump pads |
-| `scanCopy` | Optional in v13–v15 for a collectible without `shape` or a jump pad with `surface: true`. Requires the original model. |
+| `scanCopy` | Optional in v13–v16 for a collectible without `shape` or a jump pad with `surface: true`. Requires the original model. |
 | `surface` | Optional boolean on jump pads only. Use `true` for a ring on the scan. Omit or set to `false` for the standalone pad. |
-| `shape` | Optional on collectibles in v7–v15. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
-| `optional` | Optional boolean in v15 for collectibles. A bonus is excluded from the required count. |
-| `checkpointGate` | Optional boolean in v15 on a trigger with `gate: true`. Also require the enabled checkpoint sequence. |
-| `gate` | Optional boolean in v14–v15 for triggers only. An enabled gate blocks the player while required items remain. A gate has no custom rules. |
-| `requireCheckpoints` | Optional boolean in v14–v15 for goals only. Require enabled checkpoints in definition order. |
+| `shape` | Optional on collectibles in v7–v16. Allowed values are `coin`, `star` and `chest`. Omit for a gem. Appearance never changes the contact bounds or rules. |
+| `optional` | Optional boolean from v15 for collectibles. A bonus is excluded from the required count. |
+| `checkpointGate` | Optional boolean from v15 on a trigger with `gate: true`. Also require the enabled checkpoint sequence. |
+| `gate` | Optional boolean in v14–v16 for triggers only. An enabled gate blocks the player while required items remain. A gate has no custom rules. |
+| `requireCheckpoints` | Optional boolean in v14–v16 for goals only. Require enabled checkpoints in definition order. |
 | `requireAll` | Required boolean for goals only; other object types must omit it |
 
 Each rule contains exactly `event` and `action`. Trigger events are `enter` and
@@ -230,7 +231,7 @@ so the last collectible may unlock an already occupied goal. A finish action
 stops further actions and freezes the run. Strings are rendered with text APIs,
 never HTML interpretation.
 
-## Jump pads in versions 10–15
+## Jump pads in versions 10–16
 
 A jump pad counts toward the 100 gameplay objects. Even a disabled pad requires
 v10 or later. Versions 1–9 reject `launchpad`. After removing the last jump pad, AGC saves the earliest compatible version.
@@ -256,7 +257,7 @@ ellipse horizontally rearms the pad. The file stores no runtime launch state.
 <a id="scenery-in-version-9"></a>
 <a id="scenery-in-versions-911"></a>
 
-## Scenery in versions 9–15
+## Scenery in versions 9–16
 
 Each entry holds one applied decoration on a scan. Decorations have no collision
 or gameplay rules and cannot be rule targets. The editor expands repeated designs
@@ -295,7 +296,28 @@ base remains independent. No extra field or new file version is required.
 
 <a id="library-models-in-version-11"></a>
 
-### Library models in versions 11–15
+### Embedded items in version 16
+
+An item has exactly seven fields. It uses the same `id`, `position`, `yaw` and
+`scale` as other decorations, plus `kind: "item"`, a nonblank `label` of at
+most 65 characters and `glb` containing canonical base64. This is a bounded
+AGC Item GLB, in metres relative to the chosen pivot. Placement lifts its
+lowest vertex to the ground without moving the horizontal pivot.
+
+The decoder checks a single mesh with local, non-indexed triangles, finite
+attributes, material factors and optional masked PNGs on UV0. It rejects
+external references and additional data. A generated or aligned underside
+is identified in the node name. Each item can have up to 40,000 triangles
+and 16 materials. The 2 MiB project limit includes each encoded copy and the
+project allows at most 16 embedded item textures. The editor checks these
+limits before placement. A larger standalone item can still be exported.
+
+The project and offline game can reopen after the local item is deleted.
+The rest of the shelf, credit form, approval and unselected source atlas
+are never included in this record. The original scene's own model still
+follows the source rules below.
+
+### Library models in versions 11–16
 
 ```json
 {
@@ -332,7 +354,7 @@ inside the embedded game data. This is separate from the 2 MiB project limit
 and the 16 MiB embedded scan limit. The offline player rejects missing,
 duplicate, unknown or additional files and never fetches a replacement.
 
-## Checkpoints and time limits in versions 8–15
+## Checkpoints and time limits in versions 8–16
 
 A checkpoint has the same fields as a trigger, with `type: "checkpoint"` and
 `rules: []`. Triggers and collectibles can activate or deactivate it by ID.
@@ -361,7 +383,7 @@ For a 45-second race, set `"timeLimit": 45` at the project root. Classic omits
 the field. Zero, `null`, fractions and numeric strings are invalid.
 **Change mode** in the exported player affects only that session.
 
-## Enemies and routes in versions 6–15
+## Enemies and routes in versions 6–16
 
 A v6 file must contain at least one enemy or a route. Versions 1–5 reject both
 features to prevent loading a different game by dropping data during migration.
@@ -419,7 +441,7 @@ This route runs 2.25 metres along the negative Z axis and returns.
 
 ## Local scan reference
 
-A model stores a GLB reference in `source`. The project contains no filesystem paths, object URLs, mesh data or textures. The basename ends in `.glb` and allows up to 255 characters without colons.
+A model stores a GLB reference in `source`. This reference contains no filesystem paths, object URLs, mesh data or textures. The basename ends in `.glb` and allows up to 255 characters without colons.
 
 | Imported file | Saved `source.fileName` | Accepted when reopening |
 | --- | --- | --- |
@@ -451,7 +473,7 @@ to their original filename before opening.
 
 The editor stores unsaved settings per scene in browser localStorage.
 Drafts contain validated project data, including filenames, object names and rule text.
-No GLB data, prompt history or API session is included. Storage failure preserves
+Drafts include placed v16 items. They omit the source GLB, prompt history and API session. Storage failure preserves
 the unsaved-change warning and the option to download the current project.
 Restore checks the project, the original scan and the current revision of the
 draft before applying a scene. A second tab restores its own working copy.
@@ -484,10 +506,10 @@ The v4 baseline recipe (migrated to the expanded v5 schema below):
 - `offset` is a finite three-number translation in scan-root coordinates, applied after filtering.
   Auto Clean derives it from the active root pose to center world X/Z and place the lower bound on world Y=0.
   The root's editable transform and transform-reset baseline remain independent.
-- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v15), `exposure`
+- Root `presentation` requires `lighting` (`studio`, `neutral`, `original` or `moonlight` in v7–v16), `exposure`
   (finite number 0.2–3), and `background` (`light`, `dark`). Original lighting means the previous editor rig.
 
-No triangle lists, textures, geometry buffers or local paths are saved. Opening verifies the
+The cleanup recipe saves no triangle lists, textures, geometry buffers or local paths. Opening verifies the
 imported GLB and deterministically rebuilds derived geometry before replacing the current scene.
 Original mode still retains the recipe for comparison; Reset Cleanup clears it. Unsupported
 recipes, numeric strings, invalid bounds and unknown modes are rejected. The previous scene
@@ -498,7 +520,7 @@ budget is separate from the unchanged 100,000-triangle walk budget.
 
 ## Version 5: optimization, sequential crops and collision proxies
 
-Every v5–v15 model requires the following complete `cleanup` object (algorithm 1 continues to
+Every v5–v16 model requires the following complete `cleanup` object (algorithm 1 continues to
 identify the existing Auto Clean/filter semantics; new fields extend that recipe):
 
 ```json
@@ -545,7 +567,7 @@ visual only. Walking and physics keep using the underlying mesh or proxy.
 The project and playable export reconstruct this layer from the source.
 Comparisons, detection candidates, rendered views and masks are temporary.
 Accepted item actions use the existing gameplay and spawn fields.
-An extracted item or an AI-textured GLB is a separate source file.
+A standalone item export or an AI-textured GLB is a separate source file. Placed v16 decorations are embedded.
 
 ### Optional v5 preset / automatic tuning extension
 
