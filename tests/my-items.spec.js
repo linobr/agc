@@ -55,6 +55,21 @@ async function mark(page,joined,info) {
   return file;
 }
 
+// The movement loop caps each frame at 50 ms. Limit raster work on software
+// runners during the walk, keeping the real controller and the same deadline.
+async function walkToFinish(page, start) {
+  await page.setViewportSize({width: 960, height: 540});
+  await page.click(start);
+  await expect(page.locator('#walkTelemetry')).toContainText('grounded');
+  await page.keyboard.down('w');
+  try {
+    await expect(page.locator('#gameWin')).toBeVisible({timeout:25000});
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+  } finally {
+    await page.keyboard.up('w');
+  }
+}
+
 for(const joined of [false,true]) test('cut and reuse · '+(joined?'connected':'separate')+' textured spinner',async({context,page},info)=>{
   const blocked=await secure(context), errors=[];
   context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
@@ -131,13 +146,11 @@ for(const joined of [false,true]) test('cut and reuse · '+(joined?'connected':'
   await expect(page.locator('#projectStatus')).toContainText('Generated world opened');
   const reopened=parseProject((await get(page,'#exportBtn',info,'reopened.agc')).toString());
   expect(reopened.scenery).toEqual(project.scenery);
-  await page.click('#gameBtn');
-  await expect(page.locator('#walkTelemetry')).toContainText('grounded');
-  await page.keyboard.down('w');
-  await expect(page.locator('#gameWin')).toBeVisible({timeout:25000});
-  await page.keyboard.up('w');
+  const viewport=page.viewportSize();
+  await walkToFinish(page, '#gameBtn');
   await page.screenshot({path:info.outputPath('editor-win.png')});
   await page.click('#gameWinExit');
+  await page.setViewportSize(viewport);
   if(build) {
     const archive=await get(page,'#exportPlayableBtn',info,'play.zip');
     const offset=30+archive.readUInt16LE(26)+archive.readUInt16LE(28);
@@ -154,11 +167,7 @@ for(const joined of [false,true]) test('cut and reuse · '+(joined?'connected':'
     await offline.route(/^https?:/,route=>{blocked.push(route.request().method()); return route.abort()});
     if (context.browser().browserType().name()!=='webkit') await context.setOffline(true);
     await offline.goto(pathToFileURL(info.outputPath('play.html')).href);
-    await offline.click('#offlineGamePlay');
-    await expect(offline.locator('#walkTelemetry')).toContainText('grounded');
-    await offline.keyboard.down('w');
-    await expect(offline.locator('#gameWin')).toBeVisible({timeout:25000});
-    await offline.keyboard.up('w');
+    await walkToFinish(offline, '#offlineGamePlay');
     await offline.screenshot({path:info.outputPath('win.png')});
     await offline.close();
     await context.setOffline(false);
