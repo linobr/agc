@@ -5,6 +5,7 @@ import { describeCopy, prepareCopy } from './scan-copy.js';
 import { extractScanItem } from './scan-cutout.js';
 import { itemActions } from './scan-actions.js';
 import { containsKey } from './prompt-plan.mjs';
+import { initItemStudio } from './item-studio.js';
 import './scan-items.css';
 
 const $ = id => document.getElementById(id);
@@ -16,7 +17,8 @@ const tips = {
   challenge: 'Start a new game with a jump pad, a star overhead and a return goal. Requires an empty game.',
 };
 
-export function initScanItems({ entry, camera, renderer, getSpawn, isRoom, scanUnits }) {
+export function initScanItems({ entry, camera, renderer, getSpawn, isRoom, scanUnits, decodeGLB, cleanNode, insert, download }) {
+  const studio=initItemStudio({decodeGLB,cleanNode,insert,download});
   const dialog = $('scanItemsDialog'), image = $('itemImage'), box = $('itemBox');
   const buttons = [...$('itemViews').children], results = $('itemResults');
   const query = $('itemQuery'), name = $('itemName'), action = $('itemAction');
@@ -168,7 +170,7 @@ export function initScanItems({ entry, camera, renderer, getSpawn, isRoom, scanU
   }
   function lock(s,busy) {
     s.busy = busy;
-    for (const control of [query, find, name, size, zoom, preview, copy, cut, browserCut, enable, discover, forget, autoItems, batch, perspective, ...buttons, ...results.children]) control.disabled = busy;
+    for (const control of [$('studioOpen'), $('studioSuggest'), query, find, name, size, zoom, preview, copy, cut, browserCut, enable, discover, forget, autoItems, batch, perspective, ...buttons, ...results.children]) control.disabled = busy;
     syncSearch(s);
     cancel.hidden = !busy || !s.work;
     if (!cancel.hidden) cancel.scrollIntoView({block:'nearest'});
@@ -290,7 +292,7 @@ export function initScanItems({ entry, camera, renderer, getSpawn, isRoom, scanU
   }
   function select(s,pick,percentage=100) {
     clearCut();
-    $('itemSelection').hidden = box.hidden = !pick;
+    $('studioOpen').hidden = $('itemSelection').hidden = box.hidden = !pick;
     s.pick = pick;
     updateBatch(s);
     [...results.children].forEach((btn,i)=>btn.setAttribute('aria-pressed',!!pick && s.matches[i]===pick));
@@ -342,6 +344,15 @@ export function initScanItems({ entry, camera, renderer, getSpawn, isRoom, scanU
     select(s,{...hit,view:s.index,label:s.pick ? name.value : query.value.trim() || 'Scanned item'},
       old ? size.valueAsNumber : 100);
   }
+  for (const id of ['studioOpen','studioSuggest']) $(id).onclick=()=>{
+    const s=session;
+    if(!active(s)||s.busy) return;
+    try {
+      const manual=id==='studioOpen';
+      const pick=manual?{...s.pick,diameter:diameter(s)}:null;
+      studio(s.model.root,pick,manual?name.value:'');
+    } catch(error) {message(error.message,true);}
+  };
   image.onclick = event => {
     const rect=image.getBoundingClientRect();
     mark(session,(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);

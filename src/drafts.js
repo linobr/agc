@@ -1,4 +1,4 @@
-import { parseProject } from './project.js';
+import { parseProject, projectForStorage } from './project.js';
 import { containsKey } from './prompt-plan.mjs';
 
 const $ = id => document.getElementById(id);
@@ -7,30 +7,65 @@ const preference = 'agc.disableDrafts';
 const downloadCopy = 'agc.lastDownload.v1';
 const isDownload = key => key === downloadCopy || key.startsWith(downloadCopy + '.');
 const maxDownloads = 8;
+const backupKind = 'backup-saved';
+const savedNotice = 'Local backup saved.';
+const editedNotice = savedNotice + ' Current edits still need saving.';
+const draftWarning = 'Draft unavailable. Recent edits are not backed up. Use Save Project and check the downloaded file.';
+// Older writers overwrite a resumed copy without checking its version. A tab
+// cloned across that boundary may read the old copy but must not own it.
+const tabIdentity = 'agc.tab.checked.v1';
 
 // Camera navigation and tool selection are saved, but are not edits by themselves.
 function signature({ editor, ...settings }) {
-  return JSON.stringify(settings);
+  return JSON.stringify(projectForStorage(settings));
 }
 
 // Only a reload may reuse this tab's slots. New tabs, including duplicated
 // tabs with cloned sessionStorage, must never take ownership of the originals.
-export function initDrafts({ read, serialize, open, save, newId, busy }) {
+export function initDrafts({ read, serialize, open, save, newId, busy, notify }) {
   const button = $('draftsBtn'), panel = $('draftsDialog'), guard = $('unsavedDialog');
   let baseline = signature(read()), slot = null, timer, enabled = true, dirty = false;
   let failed = false, last = baseline;
   let owner = newId();
   try {
     if (performance.getEntriesByType('navigation')[0]?.type === 'reload')
-      owner = sessionStorage.getItem('agc.tab') || owner;
-    sessionStorage.setItem('agc.tab', owner);
+      owner = sessionStorage.getItem(tabIdentity) || owner;
+    sessionStorage.setItem(tabIdentity, owner);
   } catch { /* An isolated slot still works when tab storage is unavailable. */ }
   // Repeat saves of this working scene replace its own copy. Starting another
   // scene must not erase the only backup of a cancelled download in this tab.
-  const newDownloadKey = () => downloadCopy + '.' + newId();
-  let downloadKey = newDownloadKey(), backup = null;
+  // Keep the opened version even if the unsaved-change guard loses its backup.
+  // A fresh handle also distinguishes two openings of the same storage key.
+  const newTarget = () => ({ key: downloadCopy + '.' + newId(), raw: null });
+  let target = newTarget(), backup = null;
   try { enabled = localStorage.getItem(preference) !== '1'; } catch { failed = true; }
+  const rescue = $('draftRescue'), de = navigator.language.startsWith('de');
+  let backupFailed = false;
+  $('rescueDownload').textContent = de ? 'Entwurf herunterladen' : 'Download project';
+  const toggle = $('rescueMinimize');
+  toggle.setAttribute('aria-controls', 'rescueWarning');
+  function compactWarning(compact) {
+    rescue.classList.toggle('compact', compact);
+    toggle.setAttribute('aria-expanded', String(!compact));
+    toggle.textContent = compact ? (de ? 'Warnung anzeigen' : 'Show warning')
+      : (de ? 'Verkleinern' : 'Minimize');
+  }
+  toggle.onclick = () => compactWarning(!rescue.classList.contains('compact'));
+  $('rescueDownload').onclick = () => $('exportBtn').click();
   const status = () => {
+    // Keep this separate from the status line, which may carry a newer error.
+    const show = dirty && (failed || backupFailed);
+    if (show && rescue.hidden) compactWarning(false);
+    rescue.hidden = !show;
+    if (show) {
+      const warning = failed
+        ? (de ? 'Autosicherung fehlgeschlagen.' : 'Autosave failed.')
+        : (de ? 'Lokale Kopie fehlgeschlagen.' : 'Local backup failed.');
+      const message = warning + (de
+        ? ' Tab offen lassen. Projekt herunterladen und die .agc-Datei vor dem Schliessen prüfen.'
+        : ' Keep this tab open. Download and check the .agc file before closing.');
+      if ($('rescueWarning').textContent !== message) $('rescueWarning').textContent = message;
+    }
     button.textContent = failed ? 'Draft unavailable' : !enabled ? 'Drafts off'
       : dirty && slot ? 'Draft saved' : 'Drafts';
     button.classList.toggle('draft-warning', failed);
@@ -45,7 +80,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     slot = null;
   }
   function snapshot(data) {
-    const raw = JSON.stringify({ time: Date.now(), owner, project: data });
+    const raw = JSON.stringify({ time: Date.now(), owner, project: projectForStorage(data) });
     // Avoid persisting a credential accidentally pasted into an object name.
     if (containsKey(raw)) throw new Error();
     return raw;
@@ -61,10 +96,18 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
   function verifyBackup() {
     // The browser never confirms a download. If its local fallback vanished,
     // protect the scene again without re-creating a deliberately deleted copy.
-    if (!backup || isCurrent(backup)) return;
+    if (!backup) return;
+    let stored = null;
+    try { stored = localStorage.getItem(backup.key); } catch { /* keep the guard */ }
+    if (stored === backup.raw) return;
     backup = null;
     baseline = null;
     dirty = true;
+    if (stored !== null) {
+      // A deliberate replacement in another editor leaves this version at risk.
+      last = null;
+      notify('The local backup changed in another tab. Check your download before discarding this version.');
+    }
     status();
   }
   function check() {
@@ -73,7 +116,7 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     try {
       const data = read(), current = signature(data);
       dirty = current !== baseline;
-      if (!dirty) release();
+      if (!dirty) { backupFailed = false; release(); }
       else if (canStore()) {
         const stored = slot && localStorage.getItem(slot.key);
         // Respect deletion in another tab until this scene actually changes.
@@ -93,6 +136,9 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
       // Even if the draft cannot be written, protect the in-memory scene.
       dirty = true;
       failed = true;
+      // Retire only the prior successful-save notice, never newer instructions.
+      // A saved, unchanged import has no backup guard but still shows this notice.
+      notify(draftWarning, { replaceKind: backupKind });
     }
     status();
     return dirty;
@@ -104,22 +150,24 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
   function beginScene(restored = null) {
     // A tab recovering its own download resumes that specific scene. Copies
     // opened from other tabs keep a separate identity even across reloads.
-    downloadKey = restored && isDownload(restored.key) && JSON.parse(restored.raw).owner === owner
-      ? restored.key : newDownloadKey();
+    target = restored && isDownload(restored.key) && JSON.parse(restored.raw).owner === owner
+      ? { ...restored } : newTarget();
     markSaved(restored);
   }
   function beginEditedScene() {
     // A new scan with retained objects needs its own download backup.
     // Keep those objects recoverable as unsaved work, even before the next edit.
-    downloadKey = newDownloadKey();
+    backupFailed = false;
+    target = newTarget();
     backup = null;
     baseline = last = null;
     check();
     render();
   }
-  function markSaved(restored = null, download = null) {
+  function markSaved(restored) {
+    backupFailed = false;
     clearTimeout(timer);
-    backup = download;
+    backup = null;
     if (!restored || restored.key !== slot?.key) release();
     // A restoration is a new working copy unless this tab owns the draft.
     // Saving or discarding it cannot release another tab's recovery slot.
@@ -134,33 +182,49 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     status();
     render();
   }
-  function exported(keepDraft = false) {
-    // A download click cannot tell us whether the browser saved the file.
-    // Without a recoverable copy, keep the ordinary unsaved-change guard.
-    let download;
+  async function exported(keepDraft = false) {
+    // Downloading a file is synchronous at the button. Only the recovery copy
+    // waits for the other tabs. Keep both the scene key and the clicked version.
+    const opened = target, { key } = opened;
+    const unavailable = reason => {
+      if (opened !== target) return;
+      backupFailed = true;
+      const warn = check() ? ' Unsaved-change warnings stay on.' : '';
+      return { text: 'No local backup was made. ' + reason + warn };
+    };
     try {
-      if (!canStore()) {
-        check();
-        return false;
-      }
-      const copies = Object.keys(localStorage).filter(isDownload);
-      if (!copies.includes(downloadKey) && copies.length >= maxDownloads) throw new Error();
-      const data = read(), raw = snapshot(data), unchanged = signature(data) === baseline;
-      localStorage.setItem(downloadKey, raw);
-      // An unchanged imported project still has its original file.
-      if (backup || !unchanged) download = { key: downloadKey, raw };
-      if (keepDraft && unchanged) backup = download;
-      failed = false;
+      if (!canStore()) return unavailable('Drafts are off.');
+      // Without a shared lock there is no atomic count-and-insert in Web Storage.
+      if (!navigator.locks?.request) return unavailable('This browser cannot lock the backup list.');
+      const data = read(), saved = signature(data), raw = snapshot(data);
+      return await navigator.locks.request(downloadCopy, { mode: 'exclusive' }, () => {
+        if (opened !== target) return;
+        if (!canStore()) return unavailable('Drafts are off.');
+        // Check inside the lock. Another writer may have committed while we waited.
+        const stored = localStorage.getItem(key);
+        if (stored !== null && stored !== opened.raw)
+          return unavailable('The local backup changed in another tab. Open Drafts to review the newer copy.');
+        if (stored === null && Object.keys(localStorage).filter(isDownload).length >= maxDownloads)
+          return unavailable(`All ${maxDownloads} slots are full. Delete an older copy in Drafts.`);
+        localStorage.setItem(key, raw);
+        opened.raw = raw;
+        backupFailed = false;
+        // An unchanged imported project still has its original file.
+        const unchanged = saved === baseline;
+        if (!keepDraft || unchanged) backup = backup || !unchanged ? { key, raw } : null;
+        if (!keepDraft) baseline = last = saved;
+        failed = false;
+        // A later edit must retain its draft and guard, even if the user typed
+        // while this save was waiting for another tab.
+        const edited = check();
+        if (!keepDraft) render();
+        // Only the clicked version reached storage. Don't mask a failed newer draft.
+        if (edited && failed) return { text: draftWarning };
+        return { kind: backupKind, text: edited ? editedNotice : savedNotice };
+      });
     } catch {
-      // Keep any existing recovery slot and the unsaved-change warning.
-      dirty = signature(read()) !== baseline;
-      failed = true;
-      status();
-      return false;
+      if (opened === target) return unavailable('Check browser storage or try again.');
     }
-    if (keepDraft) check();
-    else markSaved(null, download);
-    return true;
   }
   function isCurrent(item) {
     if (!item) return true;
@@ -275,7 +339,8 @@ export function initDrafts({ read, serialize, open, save, newId, busy }) {
     document.addEventListener(event, schedule, true);
   }
   window.addEventListener('storage', event => {
-    if (event.key === downloadKey || event.key === null) verifyBackup();
+    if (backup && event.key === target.key && event.newValue !== null) check();
+    else if (event.key === target.key || event.key === null) verifyBackup();
     if (event.key === preference) {
       enabled = event.newValue !== '1';
       if (!enabled) release();

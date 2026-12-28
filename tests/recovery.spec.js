@@ -195,6 +195,8 @@ test('a cancelled project download leaves one recoverable copy, separate from su
     if (event.target.download === 'scene.agc') event.preventDefault();
   }, true));
   await page.locator('#exportBtn').click();
+  // The backup commits independently of the cancelled file download.
+  await expect(page.locator('#projectStatus')).toContainText('Local backup saved.');
   await page.reload();
   await expect(page.locator('#recoverDraft')).toBeHidden();
   await page.locator('#draftsBtn').click();
@@ -276,6 +278,8 @@ test.describe('download safeguards', () => {
     const pending = page.waitForEvent('download');
     await page.locator(button).click();
     expect(await (await pending).failure()).toBeTruthy();
+    if (button === '#exportBtn')
+      await expect(page.locator('#projectStatus')).toContainText(/Local backup saved|No local backup/);
   }
 
   test('saving a different scene in this tab preserves the previous download backup', async ({ page }) => {

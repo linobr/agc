@@ -141,7 +141,7 @@ export class GameplayEditor {
       return root;
     }
     if (o.type === 'collectible') {
-      const root = makeCollectibleModel(o.shape);
+      const root = makeCollectibleModel(o.shape,o.optional);
       root.userData.gameId = o.id;
       return root;
     }
@@ -238,7 +238,7 @@ export class GameplayEditor {
     try {
       change(this.selected);
       validateGameplay(this.definitions);
-      if (this.selected.shape !== old.shape || this.selected.gate !== old.gate) {
+      if (this.selected.shape !== old.shape || this.selected.optional !== old.optional || this.selected.gate !== old.gate) {
         this.disposeNode(this.nodes.get(old.id));
         this.createNode(this.selected);
       } else this.updateNode(this.selected);

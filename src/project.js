@@ -1,7 +1,9 @@
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validateCleanup, validatePresentation } from './scan-cleanup.js';
 import { validateGameplay } from "./gameplay.js";
 import { containsKey, validSceneryPlan } from './prompt-plan.mjs';
-// Write the earliest version that understands every feature in the project.
+import { itemSize } from './item-model.js';
+const hasItems = scenery => Array.isArray(scenery) && scenery.some(item=>item?.kind==='item');
+// Choose the editable schema. Only the storage boundary needs the shared model table.
 const hasBranchRules = gameplay => Array.isArray(gameplay) && gameplay.some(o => o &&
   (Object.hasOwn(o, 'checkpointGate') || Object.hasOwn(o, 'optional')));
 const hasLocks = gameplay => Array.isArray(gameplay) && gameplay.some(o => o &&
@@ -17,6 +19,7 @@ const hasCheckpoint = gameplay => Array.isArray(gameplay) && gameplay.some(objec
 export const validTimeLimit = seconds => Number.isInteger(seconds) && seconds >= 10 && seconds <= 600;
 export const MAX_SCENERY = 48;
 export function projectVersion(gameplay, route, presentation, timeLimit, scenery, objects) {
+  if (hasItems(scenery)) return 16;
   if (hasBranchRules(gameplay)) return 15;
   if (hasLocks(gameplay)) return 14;
   if (hasCopy(gameplay)) return 13;
@@ -30,6 +33,7 @@ export function projectVersion(gameplay, route, presentation, timeLimit, scenery
 }
 
 export const DEFAULT_WALK = Object.freeze({ slope:40, stepHeight:0.2, minArea:0.1, spawnMode:"auto", spawn:null });
+export const MAX_PROJECT_VERSION = 17;
 export const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
 export const MAX_GLB_BYTES = 250 * 1024 * 1024;
 export const fileName = (name) => name.split(/[\\/]/).at(-1);
@@ -79,6 +83,47 @@ export function checkImportPose(root, position) {
     throw new Error("Scan coordinates are too far from the origin. Recenter the model near (0, 0, 0) and export it again.");
   pose(transform, "scan transform");
 }
+// In memory, item.glb stays directly usable by the renderer and history.
+// Only repeated, byte-identical canonical GLBs need the v17 disk format.
+export function projectForStorage(project) {
+  if (project.version !== 16 || !hasItems(project.scenery)) return project;
+  const indices = new Map();
+  let shared = false;
+  const scenery = project.scenery.map(item => {
+    if (item.kind !== 'item') return item;
+    const { glb, ...placement } = item;
+    requireValue(!Object.hasOwn(placement, 'modelIndex'), 'ambiguous item reference');
+    if (indices.has(glb)) shared = true;
+    else indices.set(glb, indices.size);
+    return { ...placement, modelIndex: indices.get(glb) };
+  });
+  return shared ? { ...project, version: 17, itemModels: [...indices.keys()], scenery } : project;
+}
+
+function expandSharedItems(project) {
+  const { itemModels, scenery } = project;
+  requireValue(Array.isArray(scenery) && scenery.length <= MAX_SCENERY &&
+    Array.isArray(itemModels) && itemModels.length > 0 && itemModels.length < scenery.length &&
+    itemModels.every(value => typeof value === 'string') && new Set(itemModels).size === itemModels.length,
+    'version 17 requires a unique item model table');
+  const used = new Set();
+  let count = 0;
+  project.scenery = scenery.map(item => {
+    if (item?.kind !== 'item') return item;
+    const { modelIndex, ...placement } = item;
+    requireValue(Number.isInteger(modelIndex) && modelIndex >= 0 && modelIndex < itemModels.length &&
+      !Object.hasOwn(placement, 'glb'), 'invalid shared item reference');
+    used.add(modelIndex);
+    count++;
+    return { ...placement, glb: itemModels[modelIndex] };
+  });
+  requireValue(used.size === itemModels.length && count > used.size, 'missing or unused shared item model');
+  // Always run v16 validation for every placement, including the cumulative
+  // texture budget. Never resolve a reference against local browser storage.
+  delete project.itemModels;
+  project.version = 16;
+}
+
 export function parseProject(text) {
   requireValue(typeof text === "string", "expected JSON text");
   // A UTF-16 code unit takes at most three bytes in UTF-8.
@@ -88,16 +133,18 @@ export function parseProject(text) {
   try { p = JSON.parse(text); }
   catch { throw new Error("Invalid AGC project: the file is not valid JSON."); }
   requireValue(isRecord(p) && p.format === "agc-project", "expected format agc-project");
-  if (!Number.isInteger(p.version) || p.version < 1 || p.version > 15) {
+  if (!Number.isInteger(p.version) || p.version < 1 || p.version > MAX_PROJECT_VERSION) {
     const label = typeof p.version === "number" ? `: ${p.version}` : "";
-    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through 15.`);
+    throw new Error(`Unsupported AGC project version${label}. This editor supports versions 1 through ${MAX_PROJECT_VERSION}.`);
   }
+  if (p.version === 17) expandSharedItems(p);
   requireValue(Array.isArray(p.objects) && p.objects.length <= 500, "objects must be an array with at most 500 entries");
   // Check the declared version before migration clears gameplay in v1 and v2.
   const usesV6 = p.route !== undefined || hasEnemy(p.gameplay);
   const usesV7 = hasShape(p.gameplay) || p.presentation?.lighting === 'moonlight';
   const usesV8 = hasCheckpoint(p.gameplay) || p.timeLimit !== undefined;
-  requireValue((p.version === 15) === hasBranchRules(p.gameplay), 'bonus pickups and checkpoint gates need version 15');
+  requireValue((p.version === 16) === hasItems(p.scenery), 'embedded items need version 16');
+  if (p.version < 16) requireValue((p.version === 15) === hasBranchRules(p.gameplay), 'bonus pickups and checkpoint gates need version 15');
   if (p.version < 15) requireValue((p.version === 14) === hasLocks(p.gameplay), 'gates or required checkpoints need version 14');
   if (p.version === 13) requireValue(hasCopy(p.gameplay), 'version 13 requires a scan copy');
   else if (p.version < 13) requireValue(!hasCopy(p.gameplay), 'scan copies require version 13');
@@ -185,6 +232,7 @@ export function parseProject(text) {
   const sceneIds = new Set(ids);
   if (p.scenery) {
     requireValue(hasModel, 'scenery requires a scan');
+    let textures=0;
     for (const item of p.scenery) {
       requireValue(isRecord(item) && Object.keys(item).length === (item.kind === 'asset' ? 8 : 7), 'scenery fields');
       const { id, position, yaw, ...design } = item;
@@ -192,6 +240,13 @@ export function parseProject(text) {
       sceneIds.add(id);
       vector(position, 3, 'scenery position');
       requireValue(Number.isFinite(yaw) && Math.abs(yaw) <= 2 * Math.PI, 'scenery rotation');
+      if(item.kind==='item') {
+        requireValue(typeof item.label==='string' && item.label.trim() && item.label.length<=65 &&
+          !containsKey(item.label) && Number.isFinite(item.scale) && item.scale>=.5 && item.scale<=2, 'item name or size');
+        textures+=itemSize(item.glb).textures;
+        requireValue(textures<=16,'too many embedded item textures');
+        continue;
+      }
       requireValue(validSceneryPlan({ groups: [{ ...design, count: 1, placement: 'auto' }] }),
         design.kind === 'asset' ? 'unknown library asset or invalid settings' : 'scenery design');
     }
@@ -209,7 +264,7 @@ export function parseProject(text) {
   // Only active pickups and a prefix of the ordered flags. Never accept
   // coordinates or arbitrary rule state from a saved run.
   if (p.resume !== undefined) {
-    const flags = p.version===15 && p.gameplay.some(o=>o.requireCheckpoints)
+    const flags = p.version>=15 && p.gameplay.some(o=>o.requireCheckpoints)
       ? p.gameplay.filter(o=>o.type==='checkpoint' && o.enabled).map(o=>o.id) : [];
     const allowed=new Set(p.gameplay.filter(o=>o.type==='collectible' && o.enabled).map(o=>o.id));
     let next=0;
@@ -256,7 +311,7 @@ export function parseProject(text) {
   };
   // Inspect decoded, retained values, including JSON escapes, before any
   // imported name or message reaches the editor or the offline player.
-  if (containsKey(JSON.stringify(project))) {
+  if (containsKey(JSON.stringify(projectForStorage(project)))) {
     throw new Error("Remove the API key from the project file before opening it.");
   }
   return project;

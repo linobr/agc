@@ -1,8 +1,10 @@
-import { surfaceFrom, surfaceName, boardName, boardLength } from './surface-rules.js';
+import { pickupPositions, surfaceFrom, surfaceName, boardName, boardLength } from './surface-rules.js';
 import { crossingFrom, itineraries } from './route-layout.js';
 import { MathUtils, Vector3 } from 'three';
 import { DEFAULT_CLEANUP, DEFAULT_PRESENTATION, validatePresentation, coastSettings } from './scan-cleanup.js';
 import { DEFAULT_WALK, projectVersion, scanMetadata, parseProject } from './project.js';
+import { straightReturn } from './starter-game.js';
+import { nextDirection } from './route-guidance.js';
 import { GameSession } from './gameplay.js';
 import { constrainGates } from './gate.js';
 import { WalkPlayer } from './walk.js';
@@ -47,10 +49,47 @@ export function replaceMissingAsset(item) {
   item.parts = tower?structuredClone(beacon):[];
 }
 
-export async function buildWorld(plan) {
+// Retain authored objects, IDs and transforms. Use the generated definitions
+// only for additions and find free positions around the existing items.
+function editIsland(previous,rule,source,generated) {
+  const project=structuredClone(previous);
+  const model=project.objects.find(o=>o.kind==='model');
+  if(surfaceFrom(model?.source.fileName)?.kind!=='shrink')
+    throw Error('Open the shrinking island again.');
+  model.source=source;
+  const added=generated.filter(o=>o.type==='collectible');
+  project.gameplay=project.gameplay.filter(item=>{
+    if(item.type!=='collectible') return true;
+    const index=added.findIndex(o=>o.shape===item.shape && !!o.optional===!!item.optional);
+    if(index===-1) return false;
+    added.splice(index,1);
+    return true;
+  });
+  const spots=pickupPositions(rule,true);
+  for(const item of added) {
+    const slot=spots.find(([x,z])=>!project.gameplay.some(o=>o.type==='collectible' &&
+      Math.max(Math.abs(x-o.position[0]),Math.abs(z-o.position[2]))<1.2));
+    if(!slot) throw Error('No separate island position. Move the pickups apart or reduce the area loss.');
+    item.position=[slot[0],item.position[1],slot[1]];
+    project.gameplay.push(item);
+  }
+  const goal=project.gameplay.find(o=>o.type==='goal');
+  if(goal) goal.requireAll=generated[0].requireAll;
+  project.version=projectVersion(project.gameplay,project.route,project.presentation,project.timeLimit,project.scenery,project.objects);
+  return project;
+}
+
+export async function buildWorld(plan,previous) {
   const {world,bridge,gate,collectibles,checkpoints,seconds,language,fork,bonus=[],approach=[]} = plan;
   const de = language==='de', length = bridge && !fork ? 22 : 34;
-  const surface=plan.surface?.candidate;
+  let surface=plan.surface?.candidate;
+  if(surface?.choice?.fixed) {
+    const prior=surfaceFrom(previous?.objects.find(o=>o.kind==='model')?.source.fileName);
+    if(prior?.members && !prior.members.every(key=>previous.gameplay.some(o=>o.id===key && o.type==='collectible' && !o.optional && !o.shape)))
+      throw Error('Restore the original A, B and C before revising their roles.');
+    const ids=prior?.members ?? previous?.gameplay.filter(o=>o.type==='collectible' && !o.optional && !o.shape && !o.scanCopy).map(o=>o.id) ?? [];
+    surface={...surface,members:Array.from({length:3},(_,i)=>ids[i]??id())};
+  }
   if (plan.surface && !surface) throw Error(plan.questions[0] || 'Open · Specify the floor rule.');
   const file = terrainFile(surface ? surfaceName(surface) : fork ? 'agc-v3-'+world+'-'+fork.side+'.glb' : 'agc-v2-'+world+'-'+length+'.glb');
   const bytes = await file.arrayBuffer(), source = await scanMetadata(file,bytes);
@@ -64,6 +103,10 @@ export async function buildWorld(plan) {
   const scenery=[], gameplay=[], spawn=[0,.04,0], finish=fork?fork.finish:bridge?-36:-31;
   const editor={...(plan.firstPerson&&{firstPerson:true}),selectedId:null,tool:'select',collidersVisible:false,
     camera:{position:[12,18,10],target:[0,0,finish*.44],near:.02,far:260}};
+  const names = {light:de?'Licht':'Light',chest:de?'Schatztruhe':'Chest',gem:de?'Kristall':'Crystal',star:de?'Stern':'Star',coin:de?'Münze':'Coin'};
+  const appearance=kind=>kind==='gem'?{}:{shape:kind==='light'?'star':kind};
+  const pickup=(shape,x,z,label=names[shape])=>stamp(label,'collectible',[x,.76,z],[.54,.54,.54],
+    appearance(shape));
   if (surface) {
     const island=surface.kind==='shrink';
     const end=-2-boardLength*surface.count;
@@ -75,13 +118,34 @@ export async function buildWorld(plan) {
       block('Far shore',[0,-.16,end-3],[7,.32,6],'#72b562');
     }
     const goal=stamp(island?(de?'Sichere Landung':'Safe landing'):plan.lighthouse?(de?'Leuchtturm':'Lighthouse'):'Finish',
-      'goal',[0,.8,island?0:end-3],island?[12,1.6,12]:[2.6,1.6,2.6],{requireAll:false});
+      'goal',[0,.8,island?0:end-3],island?[12,1.6,12]:[2.6,1.6,2.6],{requireAll:!!surface.pickups?.some(o=>!o.optional)});
     if (plan.lighthouse) {
       const tower={id:id(),kind:'custom',parts:structuredClone(beacon),position:[0,0,end-3],scale:1.4,yaw:0,color:null};
       scenery.push(tower);
       goal.id='agc-prop:'+tower.id;
     }
     gameplay.push(goal);
+    if (island && surface.pickups) {
+      const positions=pickupPositions(surface);
+      const seen={};
+      for (const [i,{shape,optional}] of surface.pickups.entries()) {
+        const [x,z]=positions[i];
+        const name=(optional?'Bonus · ':'')+names[shape];
+        const number=seen[name]=(seen[name] || 0)+1;
+        const repeated=surface.pickups.some((o,j)=>j!==i && o.shape===shape && o.optional===optional);
+        const item=pickup(shape,x,z,repeated?name+' '+number:name);
+        if(surface.choice?.fixed && shape==='gem' && !optional) {
+          item.id=surface.members[number-1];
+          item.name=name+' '+'ABC'[number-1];
+        }
+        if(optional) item.optional=true;
+        gameplay.push(item);
+      }
+    }
+    if(plan.surface.revision) {
+      const revised=editIsland(previous,surface,source,gameplay);
+      return {project:parseProject(JSON.stringify(revised)),file,bytes};
+    }
     const presentation=lightForBrief({...DEFAULT_PRESENTATION,coastStyle:'tidal',...plan.coast},plan);
     const project={format:'agc-project',version:projectVersion(gameplay,null,presentation,0,scenery,objects),
       editor,objects,gameplay,presentation,walk:{...DEFAULT_WALK,spawnMode:'manual',spawn},
@@ -111,7 +175,7 @@ export async function buildWorld(plan) {
   }
   const slots=collectibles+checkpoints-bonus.length-approach.length;
   const begin=fork?-fork.merge:2, end=fork?27:bridge?20:28;
-  const names = {chest:de?'Schatztruhe':'Chest',gem:de?'Kristall':'Crystal',star:de?'Stern':'Star',coin:de?'Münze':'Coin'};
+  const trip=plan.returnDock ? straightReturn(new Vector3(...spawn),collectibles) : null;
   // Interleave flags and pickups. Leave room to settle before the first
   // checkpoint and reserve the entire bridge for the lock, never its key.
   let flags=0, items=0;
@@ -119,13 +183,14 @@ export async function buildWorld(plan) {
   for (const [index,slot] of bonus.entries()) {
     const shape=plan.shapes[slot];
     gameplay.push(stamp('Bonus · '+names[shape],'collectible',[fork.bonusX,.76,-5+index*1.25],[.54,.54,.54],
-      {optional:true,...(shape==='gem'?{}:{shape})}));
+      {optional:true,...appearance(shape)}));
   }
   function requiredPickup(shape,z) {
     items++;
     amounts[shape]=(amounts[shape]||0)+1;
-    gameplay.push(stamp(names[shape]+' '+amounts[shape],'collectible',[0,.76,z],[.54,.54,.54],
-      shape==='gem'?{}:{shape}));
+    const x=plan.beside?.includes(shape) && z<fork.merge ? 1.8 : 0;
+    const name=names[shape]+' '+amounts[shape];
+    gameplay.push(trip ? {...trip.definitions[items-1],name,...appearance(shape)} : pickup(shape,x,z,name));
   }
   for(const [i,slot] of approach.entries()) requiredPickup(plan.shapes[slot],fork.split*(i+1)/approach.length);
   const required=plan.shapes.filter((_,i)=>!bonus.includes(i) && !approach.includes(i));
@@ -154,10 +219,19 @@ export async function buildWorld(plan) {
     gameplay.push(stamp('Patrol '+(i+1),'enemy',[(i%2?-1:1)*1.97,.6,-(fork?18:0)-(i+1)*(fork?7:end)/(plan.enemies+1)],
       [.7,1.2,.7],{behavior:'patrol',speed:.85,radius:1.12,axis:'x'}));
 
-  const goal=stamp(plan.lighthouse?(de?'Leuchtturm':'Lighthouse'):(de?'Ziel':'Finish'),'goal',
+  const goal=trip?.definitions.at(-1) ?? stamp(plan.lighthouse?(de?'Leuchtturm':'Lighthouse'):(de?'Ziel':'Finish'),'goal',
     [0,.8,finish],[2.6,1.6,2.6],{requireAll:!!items,...(flags && {requireCheckpoints:true})});
   gameplay.push(goal);
-  if (plan.lighthouse) {
+  if (trip) {
+    goal.name=de?'Zurück zum Steg':'Return to the dock';
+    editor.camera.position=[7,10,9];
+    editor.camera.target=[0,0,trip.route[collectibles][2]*.4];
+    // Start and finish at the foot of the pier, on the continuous island floor.
+    for(let i=0;i<8;i++)
+      block('Pier plank',[0,-.09,.85+i*.62],[3.2,.2,.62],i%2?'#b67b4c':'#a1683d');
+    for(const side of [-1,1]) for(const z of [1,4.8])
+      block('Pier post',[side*1.5,.1,z],[.22,1.4,.22],'#67422e');
+  } else if (plan.lighthouse) {
     const tower={id:id(),kind:'asset',assetId:'lighthouse-small-v1',position:[0,0,finish],scale:1.45,yaw:0,color:null,parts:[]};
     scenery.push(tower);
     goal.id='agc-prop:'+tower.id;
@@ -201,7 +275,8 @@ export async function buildWorld(plan) {
   if (shore && plan.mood==='cycle') plan.open.push(de?'Kein Tageswechsel an der Gabelung.':'No day cycle at the fork.');
   if ((!bridge || fork && !shore) && (plan.weather!=='clear'||plan.mood==='cycle'))
     plan.open.push(de?'Wetter und Tageswechsel nur an Küstenbrücken.':'Weather and day cycles require a coastal crossing.');
-  const project={format:'agc-project',version:projectVersion(gameplay,null,presentation,seconds,scenery,objects),
+  const project={format:'agc-project',version:projectVersion(gameplay,trip?.route,presentation,seconds,scenery,objects),
+    ...(trip && {route:trip.route}),
     editor,objects,gameplay,presentation,walk:{...DEFAULT_WALK,spawnMode:'manual',spawn},
     ...(scenery.length&&{scenery}),...(seconds&&{timeLimit:seconds})};
   return {project:parseProject(JSON.stringify(project)),file,bytes};
@@ -225,7 +300,8 @@ export function rehearse(walk,project) {
   for(;ticks<2150 && !game.won;ticks++){
     before.copy(player.position);
     const jump=hurdles.some(z=>before.z-z>1 && before.z-z<=1.26);
-    player.step(1/120,0,-1,jump);
+    const direction=project.route && nextDirection(project.route,game,before);
+    player.step(1/120,direction?.x ?? 0,direction?.z ?? -1,jump);
     if (player.respawnVersion!==1 || (project.timeLimit && ticks/120>=project.timeLimit)) break;
     if(game.gates.length) constrainGates(game,player,before);
     if(game.tick(player.position,1/120,walk,player.grounded)==='caught') break;
@@ -382,10 +458,20 @@ export function proveCrossing(walk, project, layout) {
     const target=tasks.find(o=>o.type==='checkpoint') || locked;
     throw Object.assign(Error(locked.name+' needs an active checkpoint. Enable one or change the gate.'),{target:target.id});
   }
+  const mandatory=tasks.filter(o=>o.type==='collectible' && !o.optional);
+  if (finish?.requireAll && !mandatory.length)
+    throw Object.assign(Error('Restore the required pickup or change the finish.'),{target:finish.id});
+  if (mandatory.length && !finish?.requireAll)
+    throw Object.assign(Error('Set the finish to require every mandatory pickup.'),{target:finish?.id});
+  // A side trip after the merge must be reachable from either crossing.
+  const detours=mandatory.filter(o=>o.position[2]<layout.merge && Math.abs(o.position[0])>.55)
+    .sort((a,b)=>b.position[2]-a.position[2])
+    .flatMap(({position:[x,,z]})=>[[0,z],[x,z],[0,z]]);
   const bonus=tasks.filter(o=>o.optional && o.enabled);
   const hurdles=project.objects.filter(o=>o.name==='Hurdle' && Math.abs(o.transform.position[0])<o.transform.scale[0]/2+.3)
     .map(o=>o.transform.position[2]+1.26);
   const routes=itineraries(layout);
+  for (const {points} of routes) points.splice(-1,0,...detours);
   if (bonus.length) {
     const stops=bonus.map(o=>[o.position[0],o.position[2]]);
     routes.push({kind:'bonus',jumps:[],points:[[0,layout.split],...stops]});

@@ -45,7 +45,9 @@ export function initMobileEditor(showPanel) {
   }
   for (const node of [document.querySelector('.project-title'), $('exportBtn'), $('newSceneBtn'),
     $('openExampleBtn'), $('draftsBtn'), $('helpBtn')]) move(node, $('projectLinks'));
-  move(document.querySelector('.intro-actions'), welcome);
+  const introActions = document.querySelector('.intro-actions');
+  move(introActions, welcome);
+  move($('welcomeShelf'), introActions);
   move($('aiWelcome'), welcome);
 
   function layout() {
@@ -75,7 +77,7 @@ export function initMobileEditor(showPanel) {
   // iOS can reduce the visual viewport while retaining the full layout
   // height. Keep the text AND the send row above the software keyboard.
   const view = window.visualViewport;
-  let frame;
+  let frame, replyOffset;
   function revealComposer() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
@@ -88,15 +90,17 @@ export function initMobileEditor(showPanel) {
         shell.style.removeProperty('--keyboard-space');
         shell.style.removeProperty('--prompt-height');
       }
-      if (field !== $('firstIdea') && field !== $('gamePrompt')) return;
-      const composer = field.closest('.chat-composer');
+      const reply=field===$('islandAnswer');
+      if (reply) replyOffset = view?.offsetTop;
+      if (!reply && field !== $('firstIdea') && field !== $('gamePrompt')) return;
+      const composer = reply ? $('islandReply') : field.closest('.chat-composer');
       if (keyboard) shell.style.setProperty('--keyboard-space', gap + 'px');
       if (keyboard || height < 240 && view?.scale === 1) {
         // The editor has a mode label and the buttons may wrap to two rows.
         const tools = composer.offsetHeight - field.offsetHeight;
         shell.style.setProperty('--prompt-height', Math.max(26, height - tools - 18) + 'px');
       }
-      revealCaret(field);
+      if (!reply) revealCaret(field);
       const rect = composer.getBoundingClientRect();
       const margin = Math.max(0, Math.min(8, (height - rect.height) / 2));
       const top = (view?.offsetTop ?? 0) + margin;
@@ -105,10 +109,16 @@ export function initMobileEditor(showPanel) {
       else if (rect.top < top) window.scrollBy(0, rect.top - top);
     });
   }
-  for (const field of [$('firstIdea'), $('gamePrompt')]) {
+  for (const field of [$('firstIdea'), $('gamePrompt'), $('islandAnswer')]) {
     field.addEventListener('focus', revealComposer);
     field.addEventListener('input', revealComposer);
   }
+  // After rotation the keyboard can pan the visible area without resizing
+  // it again. Follow that offset only for an active reply, not page scroll.
+  view?.addEventListener('scroll', () => {
+    if (view.offsetTop !== replyOffset && view.scale === 1 && innerHeight - view.height >= 80 &&
+        document.activeElement === $('islandAnswer')) revealComposer();
+  });
   view?.addEventListener('resize', revealComposer);
   window.addEventListener('resize', revealComposer);
 }

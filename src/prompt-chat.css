@@ -102,7 +102,7 @@
 #chatFeed:has(#chatIntro[hidden]):has(#chatHistory:empty) { min-height: 0; margin-bottom: 0; }
 #createTools:has(#nextStep:not([hidden])) #chatIntro,
 #promptPanel:has(#sceneryManager:not([hidden])) #chatIntro { display: none; }
-#chatResponse:not(:has(p:not([hidden]))) { display: none; }
+#chatResponse:not(:has(:is(p, #islandReply):not([hidden]))) { display: none; }
 #promptStatus { margin: 0; border-radius: 11px; overflow-wrap: anywhere; }
 #promptPanel:not(.reviewing) #promptStatus:not(.warning) { font-size: 12px; background: none; padding: 2px 4px; }
 #chatResponse { margin: 0 0 10px; }
@@ -376,9 +376,52 @@
   color: #163f33;
   background: white;
 }
+#surfaceReview.reply-review[open] { display: flex; flex-direction: column; padding: 1rem; }
+#surfaceReview.reply-review > :is(h2, div) { flex: none; }
+#surfaceReview.reply-review #surfaceReport { overflow-y: auto; overscroll-behavior: contain; }
+#surfaceReview.actions-first > div { order: -1; margin-bottom: .6rem; }
 #surfaceReview::backdrop { background: #09292099; }
 #surfaceReview h2 { margin: 0; font-size: 1.3rem; }
 #surfaceReport { white-space: pre-line; font-size: .97rem; line-height: 1.4; }
+#surfaceReport > span { display: block; overflow-wrap: anywhere; }
+#surfaceReport .review-change {
+  color: #09543e; background: #def5ea; border-radius: 9px;
+  padding: .6rem .75rem; font-size: 1.08rem; font-weight: 700;
+}
+#surfaceReport .review-goal { margin: 1rem 0 .35rem; font-weight: 700; }
+#surfaceReport .review-condition { padding-left: 1em; position: relative; margin-bottom: .25rem; }
+#surfaceReport .review-condition::before { content: '•'; position: absolute; left: .14em; }
+#surfaceReport .review-note { color: #406454; margin-top: .25rem; }
+#surfaceReport .review-open {
+  color: #743800; background: #fff0d6; margin-top: .8rem; padding: .6rem .75rem; border-radius: 9px;
+}
+#surfaceReport .review-proof {
+  font-size: .9rem; color: #426858; border-top: 1px solid #dbe8e2; margin-top: .9rem; padding-top: .7rem;
+}
 #surfaceReview > div { display: flex; flex-wrap: wrap; gap: .6rem; }
 #surfaceReview button { min-height: 44px; flex: 1 0 auto; }
 #undoSurface { align-self: center; }
+
+#islandReply:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+  padding: 9px;
+  border-radius: 10px;
+  background: var(--mint);
+}
+#islandReply #reviseIslandAnswer {
+  grid-column: 1 / -1;
+  text-align: left;
+  white-space: normal;
+  color: #12543e;
+  background: #fff;
+  border: 1px solid #a2cdb9;
+  font-size: 14px;
+}
+#islandReply label { grid-column: 1 / -1; color: #154939; font-size: 14px; font-weight: 650; }
+#islandReply :is(input,button) { min-width: 0; min-height: 44px; padding: 6px 9px; }
+#islandReply input { width: 100%; font-size: 16px; }
+#islandReply input[aria-invalid=true] { outline: 2px solid #a04a00; }

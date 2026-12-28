@@ -115,7 +115,10 @@ export class GameSession {
     this.pausedAt = null;
   }
   get paused() { return this.pausedAt !== null; }
-  get hasRequiredItems() { return this.requiredItems.every(o => this.collected.has(o.id)); }
+  get hasRequiredItems() {
+    if(this.crystalTarget) return this.requiredCount>=this.crystalTarget;
+    return this.requiredItems.every(o => this.collected.has(o.id));
+  }
   gateOpen(gate) {
     return this.hasRequiredItems && (!gate.checkpointGate ||
       (this.checkpointProgress.total>0 && !this.nextCheckpoint));
@@ -144,8 +147,17 @@ export class GameSession {
       this.pausedAt = null;
     }
   }
+  get requiredCount() {
+    if(this.crystalSlots) {
+      const found=s=>!!s.item && this.collected.has(s.id);
+      return Number(this.crystalSlots.some(s=>s.fixed && found(s)))+
+        Number(this.crystalSlots.some(s=>!s.fixed && found(s)));
+    }
+    return this.requiredItems.reduce((n,o)=>n+Number(this.collected.has(o.id)),0);
+  }
   get requiredScore() {
-    return this.requiredItems.filter(o=>this.collected.has(o.id)).length+'/'+this.requiredItems.length;
+    const target=this.crystalTarget ?? this.requiredItems.length;
+    return Math.min(target,this.requiredCount)+'/'+target;
   }
   get showingGoalHint() { return this.goalLocked && !this.grace && !this.won && !this.mustReenter; }
   get message() {

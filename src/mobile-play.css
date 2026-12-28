@@ -81,6 +81,15 @@
     height: var(--key);
     font: 600 25px/1 system-ui, sans-serif;
   }
+  .touch-controls [data-key=sprintJump] {
+    grid-column: 4;
+    justify-self: end;
+    width: min(100%, calc(var(--key) + 22px));
+    background: #ffe29b;
+    color: #342609;
+    font: 700 13px/1.08 system-ui, sans-serif;
+    border-radius: 18px;
+  }
   .touch-controls [data-key=jump] {
     border-radius: 30px;
     background: #11654ffa;
@@ -144,6 +153,9 @@
   #gameHud #gameHudCount { display: flex; align-items: center; gap: 6px; color: #ffebac; font-weight: 700; }
   #gameHudCount .icon { width: 16px; height: 16px; }
   #gameHudCount .count-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  /* A gem icon would confuse the landing count with the separate pickup. */
+  #gameHudCount.count-landings .icon { display: none; }
+  #gameHudCount.count-landings .count-label { position: static; clip-path: none; width: auto; height: auto; }
   #gameHud :is(strong, #gameHudObjectives, #gameCheckpoint, #gameRuleMessage) { display: none; }
   /* Use the same instruction slot for the next checkpoint. A blocking
      message takes precedence, and Pause keeps the full checkpoint name. */

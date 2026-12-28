@@ -34,6 +34,7 @@ export function customName(parts) {
 }
 
 export function sceneryName(item, index) {
+  if(item.kind==='item') return item.label+' '+(index+1);
   const kind = item.kind === 'asset' ? assetById(item.assetId).name :
     item.kind === 'custom' ? customName(item.parts) : item.kind[0].toUpperCase() + item.kind.slice(1);
   return kind + ' ' + (index + 1);

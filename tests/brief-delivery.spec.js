@@ -23,12 +23,12 @@ test.beforeEach(async ({page})=>{
     try {return await route.fulfill({path:join(root,path)});}
     catch {return route.fulfill({status:404,body:''});}
   });
-  // Only the clock advances in fixed 40 ms steps. The real WebGL app, keyboard
+  // Only the clock is controlled (40 ms by default). The real WebGL app, keyboard
   // events, player, gravity, pickups and game clock run identically in the ZIP.
   await page.addInitScript(()=>{
     let t=10;
     performance.now=()=>t;
-    window.stepFrame=()=>{t+=40;};
+    window.stepFrame=(ms=40)=>{t+=ms;};
   });
   await page.goto(origin+'/agc/');
   await expect(page.locator('#tryIslandBtn')).toBeEnabled();
@@ -39,14 +39,14 @@ test.beforeEach(async ({page})=>{
   }
 });
 test.afterEach(()=>expect(errors).toEqual([]));
-async function move(page,key,steps) {
+async function move(page,key,steps,ms=40) {
   if(key) await page.keyboard.down(key);
-  await page.evaluate(async n=>{
+  await page.evaluate(async ([n,ms])=>{
     for(let i=0;i<n;i++){
-      window.stepFrame();
+      window.stepFrame(ms);
       await new Promise(requestAnimationFrame);
     }
-  },steps);
+  },[steps,ms]);
   if(key) await page.keyboard.up(key);
 }
 async function create(page,text) {
@@ -1129,7 +1129,7 @@ test('room extras · keep existing mission, state the missing prop and preview o
   expect(after.scenery.map(o=>o.assetId)).toEqual(['palm-tree-v1']);
 });
 
-import { ideaLines, reachable, rotateDraft } from './mobile-typing.js';
+import { ideaLines, reachable, rotateDraft, keyboardView } from './mobile-typing.js';
 
 test.describe('keyboard and rotation',()=>{
   test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667}});
@@ -1765,7 +1765,7 @@ test('surface · protect an existing world, explicit unmet rule and one-step res
   await manual(page);
   const original=await save(page,info,'manual');
   const field=page.locator('#gamePrompt');
-  const impossible=shrinkRequest+' Sammle zusätzlich zwei Kristalle.';
+  const impossible=shrinkRequest+' Sammle zusätzlich zwei oder drei Kristalle.';
   await field.fill(impossible);
   await page.click('#previewPrompt');
   await expect(page.locator('#promptStatus')).toContainText('Offen');
@@ -1969,4 +1969,1539 @@ test('private · plank quantity · reject and repair a playable twelve-board sug
   await page.click('#playCreated');
   await expect(page.locator('#gameScore')).toHaveText('0 / 8');
   expect(requests).toBe(1);
+});
+
+const combinedIsland='Die Insel schrumpft bei jedem Sprung um 20 Prozent. Schaffe vier sichere Landungen und sammle einen Kristall.';
+const combinedFork='Make a forest fork with a safe bridge on the left and stepping stones on the right. Collect one required crystal off the trail. Reach one checkpoint and the exit. No gate.';
+
+async function verifyVersions(page,info,name,exercise,checkItems) {
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  const project=await save(page,info,name);
+  const pickup=project.gameplay.filter(o=>o.type==='collectible');
+  if(checkItems) checkItems(pickup,project);
+  else {
+    expect(pickup).toHaveLength(1);
+    expect(pickup[0].optional).toBeFalsy();
+  }
+  expect(project.gameplay.find(o=>o.type==='goal').requireAll).toBe(true);
+  if(name==='fork-item') {
+    expect(project.gameplay.some(o=>o.gate)).toBe(false);
+    expect(pickup[0].position[0]).toBe(1.8);
+  }
+  await page.click('#playCreated');
+  await exercise('editor');
+  await page.click('#gameExit');
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath(name+'.agc'));
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  expect((await save(page,info,name+'-again')).gameplay).toEqual(project.gameplay);
+  await page.click('#gameBtn');
+  await exercise('reopened');
+  await page.click('#gameExit');
+  const file=await exportGame(page,info,name);
+  await page.setViewportSize({width:390,height:665});
+  const requests=[];
+  page.on('request',request=>{if(/^https?:/.test(request.url())) requests.push(request.url());});
+  await offline(page,file);
+  await exercise('offline');
+  expect(requests).toEqual([]);
+}
+
+test('private · joint goal · simulated island missing its crystal, both goal orders in all three players',async({page},info)=>{
+  let calls=0;
+  await page.route('**/v1/plan',route=>{
+    calls++;
+    return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{brief:'Every jump shrinks the island by 20%. Survive four jumps.'}});
+  });
+  const report=await startFloorReview(page,combinedIsland);
+  await expect(report).toContainText('Simulation');
+  await expect(report).toContainText('Vor Korrektur 1 · Das Pflichtobjekt fehlt');
+  await expect(report).toContainText('Kristall erforderlich');
+  await expect(report).toContainText('40.96 m²');
+  await page.click('#approveSurface');
+  await expect(page.locator('#createdObjective')).toContainText('Kristall');
+  const score=page.locator('#gameScore'), msg=page.locator('#gameMessage'), win=page.locator('#gameWin');
+  const empty=async()=>{
+    await move(page,'',10);
+    await expect(page.locator('#walkTelemetry')).toContainText('grounded');
+    await expect(score).toHaveText('0 / 4');
+    await expect(msg).toContainText('100 m² · Kristall 0/1');
+    await expect(win).toBeHidden();
+  };
+  const land=async i=>{
+    await page.keyboard.down('Space');
+    await move(page,'',5);
+    await expect(score).toHaveText(i+' / 4');
+    await expect(win).toBeHidden();
+    await move(page,'',27);
+    await page.keyboard.up('Space');
+    await expect(score).toHaveText((i+1)+' / 4');
+    if(i<3) await expect(win).toBeHidden();
+  };
+  await verifyVersions(page,info,'island-item',async stage=>{
+    await empty();
+    for(let i=0;i<4;i++) await land(i);
+    await expect(win).toBeHidden();
+    await expect(msg).toContainText('40.96 m² · Kristall 0/1');
+    await expect(msg).toContainText('Collect to win');
+    await page.screenshot({path:info.outputPath(stage+'-locked.png')});
+    await move(page,'d',17);
+    await expect(win).toBeVisible();
+    await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+    await page.click('#gameWinRestart');
+    await empty();
+    await move(page,'d',39);
+    await expect(msg).toContainText('Kristall 1/1');
+    await page.keyboard.press('Space');
+    await move(page,'d',48);
+    await expect(page.locator('#gameResult')).toHaveText('Overboard!');
+    await page.click('#gameWinRestart');
+    await empty();
+    await move(page,'d',16);
+    await expect(msg).toContainText('Kristall 1/1');
+    await expect(win).toBeHidden();
+    for(let i=0;i<4;i++) await land(i);
+    await expect(win).toBeVisible();
+    await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+    await page.screenshot({path:info.outputPath(stage+'-win.png')});
+    await page.click('#gameWinRestart');
+    await empty();
+    console.log(stage,'· 4/4 alone locked → crystal wins · crystal → fall → clear · crystal alone locked → fourth landing wins → reset');
+  });
+  expect(calls).toBe(1);
+});
+
+test('joint goal · both forest paths with reachable exit, flag and side pickup, reopen and offline',async({page},info)=>{
+  await create(page,combinedFork);
+  await expect(page.locator('#createdObjective')).toContainText('Crystal');
+  const flags=page.locator('#gameCheckpoint'), score=page.locator('#gameScore'), msg=page.locator('#gameMessage');
+  const atExit=async()=>{
+    await expect(page.locator('#walkTelemetry')).toContainText('-31.');
+    await expect(page.locator('#gameWin')).toBeHidden();
+  };
+  const restart=async()=>{
+    await expect(page.locator('#gameResult')).toHaveText('Game complete!');
+    await page.click('#gameWinRestart');
+    await expect(score).toHaveText('0 / 1');
+    await expect(flags).toContainText('0 / 1');
+  };
+  await verifyVersions(page,info,'fork-item',async stage=>{
+    await move(page,'w',85);
+    await expect(page.locator('#walkTelemetry')).toContainText('falling');
+    await move(page,'',67);
+    await expect(page.locator('#walkTelemetry')).toContainText('grounded');
+    await cross(page,'bridge');
+    await move(page,'w',109);
+    await atExit();
+    await expect(flags).toContainText('1 / 1');
+    await expect(score).toHaveText('0 / 1');
+    await expect(msg).toContainText('Collect Crystal 1 (0/1)');
+    await page.screenshot({path:info.outputPath(stage+'-no-item.png')});
+    await move(page,'s',59);
+    await move(page,'d',15);
+    await expect(score).toHaveText('1 / 1');
+    await move(page,'a',15);
+    await move(page,'w',59);
+    await restart();
+    await cross(page,'stones');
+    await move(page,'d',15);
+    await move(page,'w',50);
+    await move(page,'a',15);
+    await move(page,'w',59);
+    await atExit();
+    await expect(flags).toContainText('0 / 1');
+    await expect(score).toHaveText('1 / 1');
+    await expect(msg).toContainText('Checkpoint 1');
+    await move(page,'s',85);
+    await expect(flags).toContainText('1 / 1');
+    await move(page,'w',84);
+    await restart();
+    console.log(stage,'· fall → bridge + flag alone locked → return for crystal → win · stones + crystal alone locked → return for flag → win → reset');
+  });
+});
+
+test.describe('mobile surface review',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:665},deviceScaleFactor:1});
+  test('joint goal · small keyboard viewport to review, play in both orientations and return',async({page,context,browserName},info)=>{
+    const posts=[];
+    page.on('request',r=>{if(r.method()==='POST') posts.push(r.url());});
+    const idea=page.locator('#firstIdea'), send=page.locator('#sendIdea');
+    const text=await rotateDraft(page,info,idea,send,[
+      'A small island.', 'A calm afternoon.', 'A sunny coast.',
+      'The island shrinks','by 20% per jump.','Land three times.',
+      'Collect one star.', 'Show my progress.', 'I want a clear shore.',
+      'Leave the path open.', 'END-TIDE',
+    ],'three','four');
+    await expect(page.locator('#surfaceReview')).toBeHidden();
+    await send.tap();
+    await expect(page.locator('#surfaceReport')).toContainText('Star required');
+    await expect(page.locator('#surfaceReport')).toContainText('4 safe landings');
+    await reachable(page.locator('#approveSurface'));
+    await page.setViewportSize({width:390,height:665});
+    await reachable(page.locator('#discardSurface'));
+    await expect(idea).toHaveValue(text);
+    await page.tap('#approveSurface');
+    const play=page.locator('#playCreated');
+    await expect(play).toBeFocused();
+    await reachable(play);
+    await play.tap();
+    await move(page,'',10);
+    const jump=page.locator('[data-key="jump"]');
+    for(let i=1;i<=4;i++) {
+      if(i===3) await page.setViewportSize({width:844,height:390});
+      await reachable(jump);
+      await jump.tap();
+      await move(page,'',28);
+      await expect(page.locator('#gameScore')).toHaveText(i+' / 4');
+      await expect(page.locator('#gameWin')).toBeHidden();
+    }
+    await expect(page.locator('#gameMessage')).toContainText('Star 0/1');
+    await expect(page.locator('#gameScoreLabel')).toHaveText('Landings:');
+    await expect(page.locator('#gameHudCount .icon')).toBeHidden();
+    await page.screenshot({path:info.outputPath('landscape-locked.png')});
+    const right=page.locator('[data-key="d"]');
+    await reachable(right);
+    const box=await right.boundingBox(),pos={x:box.x+box.width/2,y:box.y+box.height/2};
+    if(browserName==='chromium'){
+      const c=await context.newCDPSession(page);
+      try {
+        await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[pos]});
+        await move(page,'',17);
+        await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      } finally {await c.detach();}
+    } else {
+      await page.mouse.move(pos.x,pos.y);
+      await page.mouse.down();
+      await move(page,'',17);
+      await page.mouse.up();
+    }
+    await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+    await reachable(page.locator('#gameWinExit'));
+    await page.tap('#gameWinExit');
+    await page.setViewportSize({width:390,height:665});
+    await expect(page.locator('#gameHud')).toBeHidden();
+    await expect(page.locator('#playState')).toHaveText('Ready to play');
+    await page.tap('#promptShortcut');
+    await expect(page.locator('#gamePrompt')).toBeFocused();
+    await page.keyboard.insertText('Only change the light. END-EDIT');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#gamePrompt')).toHaveValue('Only change the light. END-EDIT');
+    expect(posts).toEqual([]);
+    console.log(browserName,'· 302/148px keyboard, landscape review → portrait start → landscape star → editor · 0 POST');
+  });
+});
+
+test('joint goal · unresolved request or missing pickup cannot replace a goal with a free win',async({page},info)=>{
+  const draft=combinedIsland.replace('einen Kristall','zwei oder drei Kristalle');
+  await page.fill('#firstIdea',draft);
+  await page.click('#sendIdea');
+  await expect(page.locator('#ideaWarning')).toContainText('Pflichtmenge (2 / 3 Kristalle)');
+  await expect(page.locator('#replyLabel')).toContainText('2 oder 3 Kristalle?');
+  await expect(page.locator('#islandAnswer')).toBeFocused();
+  await expect(page.locator('#firstIdea')).toHaveValue(draft);
+  await expect(page.locator('#surfaceReview')).toBeHidden();
+  await startFloorReview(page,combinedIsland);
+  await page.click('#approveSurface');
+  const data=await save(page,info,'safe');
+  data.gameplay=data.gameplay.filter(o=>o.type!=='collectible');
+  await page.reload();
+  await page.setInputFiles('#projectInput',{name:'missing-item.agc',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(data))});
+  await expect(page.locator('#playState')).toHaveText('Review game');
+  await expect(page.locator('#gameReadinessMessages')).toContainText('required pickup');
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  await page.click('#gameBtn');
+  await expect(page.locator('#gameHud')).toBeHidden();
+});
+
+test('private · joint goal · after two repairs the remaining mismatch is open and the draft intact',async({page})=>{
+  let requests=0;
+  await page.route('**/v1/plan',route=>{
+    requests++;
+    return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{brief:'Shrink the island by 30% per jump. Land two times.'}});
+  });
+  const text='Shrink the island by 20% per jump. Land four times. Collect one star.';
+  await page.fill('#firstIdea',text);
+  await page.click('#sendIdea');
+  const message=page.locator('#ideaWarning');
+  await expect(message).toContainText('required pickup');
+  await expect(message).toContainText('expected 80');
+  await expect(message).toContainText('Open · Wrong landing count before pickup.');
+  await expect(message).toContainText('Draft kept.');
+  await expect(page.locator('#firstIdea')).toHaveValue(text);
+  await expect(page.locator('#surfaceReview')).toBeHidden();
+  await expect(page.locator('#createdGame')).toBeHidden();
+  expect(requests).toBe(1);
+});
+
+test('private · harvest · two crystals, optional star and four landings across save, reopen and offline',async({page},info)=>{
+  let calls=0;
+  await page.route('**/v1/plan',route=>{
+    calls++;
+    return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{
+      brief:'Each jump shrinks the island by 20%. Land four times. One required crystal, one bonus crystal and a bonus star.'}});
+  });
+  const report=await startFloorReview(page,'Die Insel schrumpft bei jedem Sprung um 20 Prozent. Schaffe vier sichere Landungen, sammle zwei Kristalle und einen optionalen Stern.');
+  await expect(report).toContainText('Simulation');
+  await expect(report).toContainText('Vor Korrektur 1');
+  await expect(report).toContainText('2 × Kristall erforderlich · Bonus ◯ Stern');
+  await expect(report).toContainText('40.96 m²');
+  await page.click('#approveSurface');
+  const score=page.locator('#gameScore'), msg=page.locator('#gameMessage'), win=page.locator('#gameWin');
+  const result=page.locator('#gameResult');
+  const locked=async(n,b)=>{
+    await expect(msg).toContainText('Required '+n+'/2 · Bonus '+b+'/1');
+    await expect(win).toBeHidden();
+  };
+  const fresh=async()=>{
+    await move(page,'',10);
+    await expect(score).toHaveText('0 / 4');
+    await expect(msg).toContainText('100 m²');
+    await locked(0,0);
+  };
+  const jumpFour=async()=>{
+    for(let i=0;i<4;i++){
+      await page.keyboard.down('Space');
+      await move(page,'',5);
+      await expect(score).toHaveText(i+' / 4');
+      await expect(win).toBeHidden();
+      await move(page,'',27);
+      await page.keyboard.up('Space');
+      await expect(score).toHaveText((i+1)+' / 4');
+      if(i<3) await expect(win).toBeHidden();
+    }
+  };
+  await verifyVersions(page,info,'harvest',async stage=>{
+    await fresh();
+    await jumpFour();
+    await locked(0,0);
+    await expect(msg).toContainText('40.96 m²');
+    await expect(msg).toContainText('Collect to win');
+    await page.screenshot({path:info.outputPath(stage+'-final-area.png')});
+    for(let i=0;i<2;i++){
+      await move(page,'d',21);
+      await locked(1,0);
+      await move(page,'a',21);
+    }
+    await move(page,'w',21);
+    await locked(1,1);
+    await page.screenshot({path:info.outputPath(stage+'-locked.png')});
+    await move(page,'s',21);
+    await move(page,'a',21);
+    await expect(result).toHaveText('Island survived!');
+    await page.click('#gameWinRestart');
+    await fresh();
+    await move(page,'w',21);
+    await move(page,'s',21);
+    await move(page,'d',39);
+    await locked(1,1);
+    await page.keyboard.press('Space');
+    await move(page,'d',48);
+    await expect(result).toHaveText('Overboard!');
+    await page.click('#gameWinRestart');
+    await fresh();
+    await move(page,'a',21);
+    await locked(1,0);
+    await move(page,'d',42);
+    await move(page,'a',21);
+    await locked(2,0);
+    await jumpFour();
+    await expect(result).toHaveText('Island survived!');
+    await page.screenshot({path:info.outputPath(stage+'-win.png')});
+    await page.click('#gameWinRestart');
+    await fresh();
+    console.log(stage,'· 4 landings → same crystal twice + star locked → second wins · bonus + crystal → loss → reset · both crystals without star → fourth landing wins → reset');
+  },(items,project)=>{
+    expect(project.version).toBe(15);
+    expect(items.map(o=>[o.shape||'gem',!!o.optional])).toEqual([['gem',false],['gem',false],['star',true]]);
+    expect(new Set(items.map(o=>o.id)).size).toBe(3);
+  });
+  expect(calls).toBe(1);
+});
+
+test.describe('mobile harvest',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667},deviceScaleFactor:1});
+  test('harvest · same shape, bonus on the left and key on the right',async({page,browserName},info)=>{
+    const posts=[];
+    page.on('request',r=>{if(r.method()==='POST') posts.push(r.url());});
+    const prompt='Bei jedem Sprung schrumpft die Insel um 20 Prozent. Vier sichere Landungen. Zwei gleiche Kristalle, einer davon optional.';
+    const report=await startFloorReview(page,prompt);
+    await expect(report).toContainText('Kristall erforderlich · Bonus ◯ Kristall');
+    await page.tap('#approveSurface');
+    await page.tap('#playCreated');
+    const msg=page.locator('#gameMessage'),win=page.locator('#gameWin');
+    await move(page,'',10);
+    await expect(msg).toContainText('Kristall 0/1 · Bonus 0/1');
+    await page.screenshot({path:info.outputPath('pair.png')});
+    const land=async()=>{
+      for(let i=1;i<=4;i++) {
+        await page.tap('[data-key="jump"]');
+        await move(page,'',31);
+        await expect(page.locator('#gameScore')).toHaveText(i+' / 4');
+        if(i<4) await expect(win).toBeHidden();
+      }
+    };
+    await move(page,'a',21);
+    await move(page,'d',21);
+    await land();
+    await expect(win).toBeHidden();
+    await expect(msg).toContainText('40.96 m² · Kristall 0/1 · Bonus 1/1');
+    await page.screenshot({path:info.outputPath('bonus-only.png')});
+    await move(page,'d',21);
+    await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+    await page.tap('#gameWinRestart');
+    await move(page,'',10);
+    await expect(msg).toContainText('Kristall 0/1 · Bonus 0/1');
+    await move(page,'d',21);
+    await move(page,'a',21);
+    await expect(msg).toContainText('Kristall 1/1 · Bonus 0/1');
+    await land();
+    await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+    await page.tap('#gameWinExit');
+    await expect(page.locator('#gameHud')).toBeHidden();
+    expect(posts).toEqual([]);
+    console.log(browserName,'· 375 × 667 · equal shapes · bonus + 4/4 locked → key wins · reset → only key + 4/4 wins · simulated taps, keyboard movement · no POST');
+  });
+});
+
+test('harvest · impossible spacing leaves the previous verified island intact',async({page},info)=>{
+  const idea='Insel mit 4 sicheren Landungen, 20 % Schrumpfung, zwei geforderten Kristallen und optionalem Stern.';
+  const report=await startFloorReview(page,idea);
+  await expect(report).toContainText('2 × Kristall erforderlich · Bonus ◯ Stern');
+  await page.click('#approveSurface');
+  await page.click('#editCreated');
+  const before=await save(page,info,'before');
+  const field=page.locator('#gamePrompt');
+  const impossible=idea.replace('20 %','60 %');
+  await field.fill(impossible);
+  await page.click('#previewPrompt');
+  await expect(page.locator('#promptStatus')).toContainText('Zu wenig Restfläche');
+  await expect(field).toHaveValue(impossible);
+  await expect(page.locator('#surfaceReview')).toBeHidden();
+  const after=await save(page,info,'after');
+  for(const k of ['walk','objects','presentation','gameplay']) expect(after[k]).toEqual(before[k]);
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await expect(page.locator('#exportPlayableBtn')).toBeEnabled();
+});
+
+const islandSeed='Die Insel schrumpft bei jedem Sprung um 20 Prozent. Vier sichere Landungen, zwei Kristalle und ein Bonusstern.';
+async function initialIsland(page,info) {
+  await startFloorReview(page,islandSeed);
+  await page.click('#approveSurface');
+  await page.click('#editCreated');
+  return save(page,info,'start');
+}
+async function playRevision(page,info,tag,n,area=n===3?'40.96 m²':'31.64 m²') {
+  const msg=page.locator('#gameMessage'),win=page.locator('#gameWin'),score=page.locator('#gameScore');
+  const check=async(k,b)=>{
+    await expect(win).toBeHidden();
+    await expect(msg).toContainText('Required '+k+'/'+n+' · Bonus '+b+'/1');
+  };
+  await move(page,'',10);
+  await check(0,0);
+  await expect(score).toHaveText('0 / 4');
+  for(let i=1;i<=4;i++) {
+    await page.keyboard.press('Space');
+    await move(page,'',29);
+    await expect(score).toHaveText(i+' / 4');
+    await check(0,0);
+  }
+  await expect(msg).toContainText(area);
+  await move(page,'w',21);
+  await check(0,1);
+  await move(page,'s',21);
+  await move(page,'d',21);
+  await check(1,1);
+  await move(page,'a',21);
+  if(n===3) {
+    await move(page,'a',21);
+    await check(2,1);
+    await move(page,'d',21);
+  }
+  await page.screenshot({path:info.outputPath(tag+'-locked.png')});
+  await move(page,n===3?'s':'a',21);
+  await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+  await page.screenshot({path:info.outputPath(tag+'-win.png')});
+  await page.click('#gameWinRestart');
+  await move(page,'',10);
+  await check(0,0);
+  await expect(msg).toContainText('100 m²');
+  await expect(score).toHaveText('0 / 4');
+  console.log(tag,n,'· 4/4, bonus and all but one locked → last pickup wins → all counters cleared');
+}
+
+for(const [request,answer,n] of [['zwei oder drei Kristalle','drei',3],['Ändere die Schrumpfung auf 60 Prozent','25 %',2]]) {
+  test('island reply · '+request+' → '+answer+' · preview, undo, reopen, offline',async({page},info)=>{
+    const posts=[];
+    page.on('request',r=>{if(r.method()==='POST') posts.push(r.url());});
+    const prompt=page.locator('#gamePrompt'), reply=page.locator('#islandAnswer');
+    const initial=await initialIsland(page,info);
+    const ask=async()=>{
+      await prompt.fill(request);
+      await page.click('#previewPrompt');
+      await expect(reply).toBeFocused();
+      await expect(prompt).toHaveValue(request);
+      if(n===2) {
+        await expect(page.locator('#promptStatus')).toContainText('Zu wenig Restfläche');
+        await expect(page.locator('#promptStatus')).toContainText('60 %');
+        await expect(page.locator('#promptStatus')).toContainText('2.56 m²');
+      } else await expect(page.locator('#replyLabel')).toContainText('2 oder 3');
+    };
+    const review=async()=>{
+      await reply.fill(answer);
+      await reply.press('Enter');
+      const report=page.locator('#surfaceReport');
+      await expect(report).toBeVisible();
+      await expect(report).toContainText(n+' × Kristall erforderlich · Bonus ◯ Stern');
+      await expect(report).toContainText(n===3?'−20 %':'−25 %');
+      await expect(report).toContainText('4 sichere Landungen');
+      await expect(prompt).toHaveValue(request);
+    };
+    await ask();
+    await reply.fill(n===2?'25 oder 30 %':'vier');
+    await page.click('#checkIslandAnswer');
+    await expect(reply).toHaveAttribute('aria-invalid','true');
+    await expect(page.locator('#surfaceReview')).toBeHidden();
+    await reply.press('Escape');
+    await expect(reply).toBeHidden();
+    await expect(prompt).toHaveValue(request);
+    await ask();
+    await review();
+    await page.click('#discardSurface');
+    await expect(reply).toHaveValue(answer);
+    await expect(prompt).toHaveValue(request);
+    const equalScene=(a,b)=>{
+      for(const k of ['gameplay','objects','presentation','walk','scenery','version']) expect(a[k]).toEqual(b[k]);
+    };
+    equalScene(await save(page,info,'cancelled'),initial);
+    await review();
+    await page.click('#approveSurface');
+    await expect(page.locator('#playState')).toHaveText('Ready to play');
+    const corrected=await save(page,info,'first');
+    expect(corrected.gameplay).toHaveLength(n+2);
+    expect(corrected.gameplay.slice(0,initial.gameplay.length)).toEqual(initial.gameplay);
+    expect(corrected.objects[0].id).toBe(initial.objects[0].id);
+    expect(corrected.objects[0].source.fileName).toBe('agc-v6-shrink-'+(n===3?20:25)+'-4.glb');
+    if(n===3) expect(corrected.objects).toEqual(initial.objects);
+    await page.click('#undoSurface');
+    await expect(prompt).toHaveValue(request);
+    await expect(page.locator('#undoSurface')).toBeHidden();
+    equalScene(await save(page,info,'restored'),initial);
+    await ask();
+    await review();
+    await page.click('#approveSurface');
+    await verifyVersions(page,info,'corrected'+n,
+      stage=>playRevision(page,info,stage,n),
+      (items,project)=>{
+        expect(project.version).toBe(15);
+        expect(items.filter(o=>!o.optional&& !o.shape)).toHaveLength(n);
+        expect(items.filter(o=>o.optional)).toEqual(initial.gameplay.filter(o=>o.optional));
+        expect(project.gameplay.slice(0,initial.gameplay.length)).toEqual(initial.gameplay);
+      });
+    expect(posts).toEqual([]);
+  });
+}
+
+test.describe('mobile island clarification',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667},deviceScaleFactor:1});
+  test('private · island reply · mobile first idea with one simulated suggestion and local follow-up',async({page,browserName},info)=>{
+    const requests=[];
+    await page.route('**/v1/plan',route=>{
+      requests.push(route.request().postData());
+      return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{
+        brief:'Island. Lose 20% at every jump. Four landings and only one star.'}});
+    });
+    const draft=islandSeed.replace('zwei Kristalle','zwei oder drei Kristalle')+'\nEND-DRAFT';
+    const idea=page.locator('#firstIdea'), reply=page.locator('#islandAnswer');
+    const check=page.locator('#checkIslandAnswer'), cancel=page.locator('#cancelIslandAnswer');
+    const visible=async(tag)=>{
+      await expect(reply).toBeFocused();
+      for(const el of [reply,check,cancel]) await reachable(el);
+      await expect(idea).toHaveValue(draft);
+      const clip=await page.evaluate(()=>({x:0,y:visualViewport.offsetTop,width:innerWidth,height:visualViewport.height}));
+      await page.screenshot({path:info.outputPath(tag+'.png'),clip});
+    };
+    await idea.tap();
+    await keyboardView(page,302);
+    await page.keyboard.insertText(draft);
+    await reachable(page.locator('#sendIdea'));
+    await page.tap('#sendIdea');
+    await visible('portrait');
+    await page.keyboard.insertText('drei Kristalle');
+    await page.setViewportSize({width:667,height:375});
+    await keyboardView(page,148,18);
+    await visible('landscape');
+    await expect(reply).toHaveValue('drei Kristalle');
+    await check.tap();
+    await keyboardView(page,0);
+    const report=page.locator('#surfaceReport');
+    await expect(report).toContainText('Simulation');
+    await expect(report).toContainText('3 × Kristall erforderlich · Bonus ◯ Stern');
+    await expect(report).toContainText('40.96 m²');
+    await expect(idea).toHaveValue(draft);
+    await page.tap('#approveSurface');
+    await page.setViewportSize({width:390,height:665});
+    await page.tap('#playCreated');
+    await move(page,'',10);
+    await expect(page.locator('#gameMessage')).toContainText('Required 0/3 · Bonus 0/1');
+    await page.tap('#gameExit');
+    await page.tap('#promptShortcut');
+    const prompt=page.locator('#gamePrompt');
+    await prompt.fill('Flächenverlust auf 60 Prozent');
+    await keyboardView(page,302);
+    await reachable(page.locator('#previewPrompt'));
+    await page.tap('#previewPrompt');
+    await expect(reply).toBeFocused();
+    await expect(page.locator('#promptStatus')).toContainText('2.56 m²');
+    await reply.fill('70 %');
+    await check.tap();
+    await expect(page.locator('#promptStatus')).toContainText('0.81 m²');
+    await expect(reply).toHaveValue('70 %');
+    await expect(page.locator('#surfaceReview')).toBeHidden();
+    await expect(prompt).toHaveValue('Flächenverlust auf 60 Prozent');
+    await reply.fill('25 %');
+    await page.setViewportSize({width:844,height:390});
+    await keyboardView(page,148,18);
+    for(const el of [reply,check,cancel]) await reachable(el);
+    await expect(reply).toHaveValue('25 %');
+    await expect(prompt).toHaveValue('Flächenverlust auf 60 Prozent');
+    await check.tap();
+    await keyboardView(page,0);
+    await expect(report).toContainText('−25 %');
+    await expect(report).toContainText('3 × Kristall erforderlich · Bonus ◯ Stern');
+    await page.tap('#discardSurface');
+    await expect(reply).toHaveValue('25 %');
+    await cancel.tap();
+    await expect(reply).toBeHidden();
+    await expect(prompt).toHaveValue('Flächenverlust auf 60 Prozent');
+    expect(requests).toHaveLength(1);
+    console.log(browserName,'· 302px portrait and 148px landscape · 1 mock · 3 gems approved, 25% cancelled');
+  });
+});
+
+const jointCorrection='Zwei oder drei Kristalle und ein freiwilliger Stern. Vier sichere Landungen, pro Sprung 60 % weniger Fläche.';
+
+test('island sequence · two answers preserve a moved pickup through cancel, undo, play, reopen and export',async({page},info)=>{
+  const posts=[];
+  page.on('request',r=>{if(r.method()==='POST') posts.push(r.url());});
+  const seed=await initialIsland(page,info);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('start.agc'));
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await advanced(page,'gamePanel');
+  await page.selectOption('#gameObjectSelect',seed.gameplay[1].id);
+  await page.fill('#game-position-x','2.2');
+  await page.press('#game-position-x','Tab');
+  await page.click('#promptTab');
+  const before=await save(page,info,'moved');
+  expect(before.gameplay[1].position[0]).toBe(2.2);
+  const original=async name=>{
+    const check=await save(page,info,name);
+    for(const key of ['gameplay','objects','walk','scenery','presentation','version']) expect(check[key]).toEqual(before[key]);
+  };
+  const prompt=page.locator('#gamePrompt'),reply=page.locator('#islandAnswer');
+  const back=page.locator('#reviseIslandAnswer'),status=page.locator('#promptStatus');
+  const label=page.locator('#replyLabel'),report=page.locator('#surfaceReport');
+  const answer=async value=>{await reply.fill(value);await reply.press('Enter');};
+  const amount=async()=>{
+    await page.click('#previewPrompt');
+    await expect(label).toContainText('2 oder 3 Kristalle');
+    await expect(reply).toBeFocused();
+    await expect(prompt).toHaveValue(jointCorrection);
+  };
+  const space=async()=>{
+    await answer('drei');
+    await expect(label).toContainText('Flächenverlust');
+    await expect(status).toContainText('4 getrennte Fundstücke');
+    await expect(status).toContainText('2.56 m²');
+    await expect(reply).toHaveValue('');
+    await expect(back).toContainText('3 Kristalle');
+    await expect(page.locator('#surfaceReview')).toBeHidden();
+    await expect(prompt).toHaveValue(jointCorrection);
+  };
+  const preview=async()=>{
+    await answer('20 %');
+    for(const text of ['3 × Kristall erforderlich · Bonus ◯ Stern','−20 %','4 sichere Landungen','40.96 m²'])
+      await expect(report).toContainText(text);
+    await expect(prompt).toHaveValue(jointCorrection);
+  };
+  await prompt.fill(jointCorrection);
+  await amount();
+  await answer('vier');
+  await expect(reply).toHaveAttribute('aria-invalid','true');
+  await space();
+  await page.screenshot({path:info.outputPath('remaining.png')});
+  await answer('zwei Kristalle');
+  await expect(reply).toHaveAttribute('aria-invalid','true');
+  await expect(back).toContainText('3 Kristalle');
+  await expect(page.locator('#surfaceReview')).toBeHidden();
+  await reply.press('Escape');
+  await expect(reply).toBeHidden();
+  await expect(prompt).toHaveValue(jointCorrection);
+  await original('cancelled');
+  await page.click('#previewPrompt');
+  await expect(label).toContainText('Flächenverlust');
+  await expect(back).toContainText('3 Kristalle');
+  await back.click();
+  await expect(reply).toHaveValue('drei');
+  await answer('zwei');
+  await expect(back).toContainText('2 Kristalle');
+  await expect(status).toContainText('3 getrennte Fundstücke');
+  await back.click();
+  await space();
+  await preview();
+  await page.screenshot({path:info.outputPath('joint.png')});
+  await page.click('#discardSurface');
+  await expect(reply).toHaveValue('20 %');
+  await expect(back).toContainText('3 Kristalle');
+  await original('discarded');
+  await preview();
+  await page.click('#approveSurface');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  const first=await save(page,info,'first');
+  expect(first.gameplay.slice(0,4)).toEqual(before.gameplay);
+  expect(first.gameplay).toHaveLength(5);
+  await page.click('#undoSurface');
+  await expect(prompt).toHaveValue(jointCorrection);
+  await expect(page.locator('#undoSurface')).toBeHidden();
+  await original('restored');
+  await amount();
+  await space();
+  await preview();
+  await page.click('#approveSurface');
+  await verifyVersions(page,info,'sequence',async tag=>{
+    const result=page.locator('#gameResult');
+    await move(page,'',10);
+    await move(page,'d',39);
+    await expect(page.locator('#gameMessage')).toContainText('Required 1/3');
+    await page.keyboard.press('Space');
+    await move(page,'d',48);
+    await expect(result).toHaveText('Overboard!');
+    await page.screenshot({path:info.outputPath(tag+'-fall.png')});
+    await page.click('#gameWinRestart');
+    await playRevision(page,info,tag,3);
+    console.log(tag,'· moved pickup → fall → restart → route to victory');
+  },(items,p)=>{
+    expect(items).toHaveLength(4);
+    expect(p.gameplay.slice(0,4)).toEqual(before.gameplay);
+    for(const k of ['objects','presentation','version','walk']) expect(p[k]).toEqual(before[k]);
+  });
+  expect(posts).toEqual([]);
+});
+
+test.describe('island sequence on a phone',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667},deviceScaleFactor:1});
+  test('private · island sequence · area first, one simulated suggestion, two local answers, later count edit',async({page,browserName},info)=>{
+    const idea='Pro Sprung 60 % weniger Fläche. Vier sichere Landungen. Ein freiwilliger Stern und zwei oder drei Kristalle.';
+    const posts=[];
+    await page.route('**/v1/plan',route=>{
+      posts.push(route.request().postData());
+      return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{
+        brief:'Each jump shrinks the island by 20 percent. Four safe landings. Collect one star.'}});
+    });
+    const field=page.locator('#firstIdea'),reply=page.locator('#islandAnswer'),prompt=page.locator('#gamePrompt');
+    const back=page.locator('#reviseIslandAnswer'),label=page.locator('#replyLabel'),check=page.locator('#checkIslandAnswer');
+    const review=page.locator('#surfaceReport');
+    const visible=async(tag,question,answer)=>{
+      await expect(reply).toBeFocused();
+      await expect(label).toContainText(question);
+      await expect(reply).toHaveValue(answer);
+      await expect(field).toHaveValue(idea);
+      for(const el of [reply,check,page.locator('#cancelIslandAnswer')]) await reachable(el);
+      if(question==='Flächenverlust') {
+        await reachable(back);
+        await expect(back).toContainText('3 Kristalle');
+      }
+      await expect.poll(()=>label.evaluate(el=>{
+        const r=el.getBoundingClientRect(),v=visualViewport;
+        return r.top>=v.offsetTop && r.bottom<=v.offsetTop+v.height && r.right<=v.width;
+      })).toBe(true);
+      const clip=await page.evaluate(()=>({x:0,y:visualViewport.offsetTop,width:innerWidth,height:visualViewport.height}));
+      await page.screenshot({path:info.outputPath(tag+'.png'),clip});
+    };
+    await field.tap();
+    await keyboardView(page,302);
+    await page.keyboard.insertText(idea);
+    await reachable(page.locator('#sendIdea'));
+    await page.tap('#sendIdea');
+    await expect(reply).toBeFocused();
+    await page.keyboard.insertText('drei');
+    await visible('count','2 oder 3 Kristalle','drei');
+    await check.tap();
+    await expect(page.locator('#ideaWarning')).toContainText('2.56 m²');
+    await visible('area','Flächenverlust','');
+    await page.keyboard.insertText('20 %');
+    await page.setViewportSize({width:667,height:375});
+    await keyboardView(page,148,18);
+    await visible('landscape','Flächenverlust','20 %');
+    await check.tap();
+    await keyboardView(page,0);
+    await expect(review).toContainText('Simulation');
+    await expect(review).toContainText('3 × Kristall erforderlich · Bonus ◯ Stern');
+    await expect(review).toContainText('4 sichere Landungen');
+    await expect(review).toContainText('40.96 m²');
+    await page.tap('#approveSurface');
+    await page.setViewportSize({width:390,height:665});
+    await page.tap('#playCreated');
+    await move(page,'',10);
+    await expect(page.locator('#gameMessage')).toContainText('Required 0/3 · Bonus 0/1');
+    await page.tap('#gameExit');
+    await page.tap('#promptShortcut');
+    await prompt.fill('Ändere nur die Anzahl der Kristalle auf zwei.');
+    await page.tap('#previewPrompt');
+    for(const s of ['2 × Kristall erforderlich · Bonus ◯ Stern','−20 %','4 sichere Landungen']) await expect(review).toContainText(s);
+    await page.tap('#approveSurface');
+    await page.tap('#playCreated');
+    await move(page,'',10);
+    await expect(page.locator('#gameMessage')).toContainText('Required 0/2 · Bonus 0/1');
+    await page.tap('#gameExit');
+    expect(posts).toHaveLength(1);
+    console.log(browserName,'· 302/148 px · 3 required then 2 · star remains · one mock only');
+  });
+});
+
+const conflictingIsland='Zwei Kristalle sind Pflicht. Sammle drei Kristalle als Pflichtziel. Die Insel schrumpft pro Sprung um 20 %, an anderer Stelle steht 25 % pro Sprung. Vier sichere Landungen und ein freiwilliger Stern.';
+
+test('island conflict · keep the edited scene and both chosen values through review, undo, reopen and offline play',async({page},info)=>{
+  const posts=[];
+  page.on('request',r=>{if(r.method()==='POST') posts.push(r.url());});
+  const seed=await initialIsland(page,info);
+  await advanced(page,'gamePanel');
+  await page.selectOption('#gameObjectSelect',seed.gameplay[1].id);
+  await page.fill('#game-position-x','2.2');
+  await page.press('#game-position-x','Tab');
+  await page.click('#promptTab');
+  const before=await save(page,info,'original');
+  expect(before.gameplay[1].position[0]).toBe(2.2);
+  const unchanged=async name=>{
+    const actual=await save(page,info,name);
+    for(const k of ['objects','walk','gameplay','scenery','presentation','version']) expect(actual[k]).toEqual(before[k]);
+  };
+  const field=page.locator('#gamePrompt'),reply=page.locator('#islandAnswer');
+  const label=page.locator('#replyLabel'),back=page.locator('#reviseIslandAnswer'),review=page.locator('#surfaceReport');
+  const answer=async value=>{await reply.fill(value);await reply.press('Enter');};
+  const choose=async()=>{
+    await page.click('#previewPrompt');
+    await expect(label).toContainText('2 oder 3 Kristalle');
+    await expect(page.locator('#promptStatus')).toContainText('20 / 25');
+    await expect(reply).toBeFocused();
+    await answer('drei');
+    await expect(label).toContainText('20 oder 25 %');
+    await expect(reply).toHaveValue('');
+    await expect(back).toContainText('3 Kristalle');
+    await expect(field).toHaveValue(conflictingIsland);
+    await expect(review).toBeHidden();
+  };
+  const preview=async()=>{
+    await answer('25 %');
+    await expect(review).toBeVisible();
+    for(const text of ['3 × Kristall erforderlich · Bonus ◯ Stern','−25 %','4 sichere Landungen','31.6406 m²'])
+      await expect(review).toContainText(text);
+    await expect(field).toHaveValue(conflictingIsland);
+  };
+  await field.fill(conflictingIsland);
+  await choose();
+  await answer('20 % oder 25 %');
+  await expect(reply).toHaveAttribute('aria-invalid','true');
+  await expect(back).toContainText('3 Kristalle');
+  await expect(review).toBeHidden();
+  await reply.press('Escape');
+  await expect(reply).toBeHidden();
+  await unchanged('cancelled');
+  await page.click('#previewPrompt');
+  await expect(back).toContainText('3 Kristalle');
+  await preview();
+  await page.click('#discardSurface');
+  await expect(reply).toHaveValue('25 %');
+  await expect(back).toContainText('3 Kristalle');
+  await unchanged('discarded');
+  await preview();
+  await page.click('#approveSurface');
+  await expect(page.locator('#playCreated')).toBeVisible();
+  await page.click('#undoSurface');
+  await expect(field).toHaveValue(conflictingIsland);
+  await expect(page.locator('#undoSurface')).toBeHidden();
+  await unchanged('restored');
+  await choose();
+  await page.screenshot({path:info.outputPath('both.png')});
+  await preview();
+  await page.screenshot({path:info.outputPath('proof.png')});
+  await page.click('#approveSurface');
+  await verifyVersions(page,info,'resolved',stage=>playRevision(page,info,stage,3,'31.64 m²'),(items,p)=>{
+    expect(p.version).toBe(before.version);
+    expect(p.objects[0].id).toBe(before.objects[0].id);
+    expect(p.objects[0].source.fileName).toBe('agc-v6-shrink-25-4.glb');
+    expect(p.gameplay.slice(0,4)).toEqual(before.gameplay);
+    expect(items.filter(o=>!o.optional)).toHaveLength(3);
+    expect(items.filter(o=>o.optional)).toHaveLength(1);
+  });
+  expect(posts).toEqual([]);
+});
+
+test('island conflict · explicit corrections and one later change require no redundant answers',async({page},info)=>{
+  const prompt=page.locator('#gamePrompt'),review=page.locator('#surfaceReport');
+  const idea='Zwei Kristalle sind Pflicht. Korrektur: drei Pflichtkristalle. Die Insel schrumpft pro Sprung um 20 %. Korrektur: 25 % pro Sprung. Vier sichere Landungen und ein freiwilliger Stern.';
+  await startFloorReview(page,idea);
+  await expect(page.locator('#islandAnswer')).toBeHidden();
+  await expect(review).toContainText('3 × Kristall erforderlich · Bonus ◯ Stern');
+  await expect(review).toContainText('−25 %');
+  await page.click('#approveSurface');
+  await page.click('#editCreated');
+  const original=await save(page,info,'corrected');
+  await prompt.fill('Korrektur: 20 % pro Sprung.');
+  await page.click('#previewPrompt');
+  await expect(review).toContainText('−20 %');
+  await expect(page.locator('#islandAnswer')).toBeHidden();
+  await page.click('#approveSurface');
+  await expect(page.locator('#playCreated')).toBeVisible();
+  const changed=await save(page,info,'rate');
+  expect(changed.objects[0].source.fileName).toBe('agc-v6-shrink-20-4.glb');
+  expect(changed.gameplay).toEqual(original.gameplay);
+  await page.click('#undoSurface');
+  await expect(prompt).toHaveValue('Korrektur: 20 % pro Sprung.');
+  const restored=await save(page,info,'undo-rate');
+  expect(restored.objects).toEqual(original.objects);
+  expect(restored.gameplay).toEqual(original.gameplay);
+});
+
+test.describe('island conflict on a phone',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667},deviceScaleFactor:1});
+  test('private · island conflict · rejected rate preserves the quantity, rotation and one simulated proposal',async({page,browserName},info)=>{
+    let posts=0;
+    await page.route('**/v1/plan',route=>{
+      posts++;
+      return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{
+        brief:'Each jump shrinks the island by 20 percent. Four safe landings. Collect one star.'}});
+    });
+    const idea=conflictingIsland.replace('25 %','60 %');
+    const field=page.locator('#firstIdea'),reply=page.locator('#islandAnswer'),label=page.locator('#replyLabel');
+    const back=page.locator('#reviseIslandAnswer'),ok=page.locator('#checkIslandAnswer'),review=page.locator('#surfaceReport');
+    const visible=async(tag,question,value)=>{
+      await expect(field).toHaveValue(idea);
+      await expect(reply).toBeFocused();
+      await expect(reply).toHaveValue(value);
+      await expect(label).toContainText(question);
+      for(const el of [reply,ok,page.locator('#cancelIslandAnswer')]) await reachable(el);
+      if(tag!=='count'){
+        await reachable(back);
+        await expect(back).toContainText('3 Kristalle');
+      }
+      await expect.poll(()=>label.evaluate(el=>{
+        const v=visualViewport,r=el.getBoundingClientRect();
+        return r.top>=v.offsetTop && r.bottom<=v.offsetTop+v.height && r.right<=v.width;
+      })).toBe(true);
+      const clip=await page.evaluate(()=>({x:0,y:visualViewport.offsetTop,width:innerWidth,height:visualViewport.height}));
+      await page.screenshot({path:info.outputPath(tag+'.png'),clip});
+    };
+    await field.tap();
+    await keyboardView(page,302);
+    await page.keyboard.insertText(idea);
+    await reachable(page.locator('#sendIdea'));
+    await page.tap('#sendIdea');
+    await expect(reply).toBeFocused();
+    await page.keyboard.insertText('drei');
+    await visible('count','2 oder 3 Kristalle','drei');
+    await ok.tap();
+    await expect(label).toContainText('20 oder 60 %');
+    await reply.fill('60 %');
+    await ok.tap();
+    await expect(page.locator('#ideaWarning')).toContainText('2.56 m²');
+    await expect(review).toBeHidden();
+    await visible('space','Flächenverlust','60 %');
+    await reply.fill('20 %');
+    await page.setViewportSize({width:667,height:375});
+    await keyboardView(page,148,18);
+    await visible('landscape','Flächenverlust','20 %');
+    await ok.tap();
+    await keyboardView(page,0);
+    await expect(review).toContainText('Simulation');
+    await expect(review).toContainText('3 × Kristall erforderlich · Bonus ◯ Stern');
+    await expect(review).toContainText('−20 %');
+    await expect(review).toContainText('40.96 m²');
+    await page.tap('#approveSurface');
+    await page.tap('#playCreated');
+    await move(page,'',10);
+    await expect(page.locator('#gameMessage')).toContainText('Required 0/3 · Bonus 0/1');
+    await page.tap('#gameExit');
+    expect(posts).toBe(1);
+    console.log(browserName,'· 302/148 px · 3 required · unsafe 60% rejected → 20% confirmed · one mock');
+  });
+});
+
+const chooseCrystals='Setze drei Kristalle auf die Insel. Sammle beliebige zwei davon und lande viermal sicher. Die Insel verliert pro Sprung 20 % ihrer Fläche. Der Stern ist freiwillig.';
+const crystalRecipe='agc-v6-shrink-20-4-pick-2-of-3.glb';
+test('crystal choice · both ways to finish every ordered pair in editor, reopen and offline',async({page},info)=>{
+  test.setTimeout(440000);
+  const posts=[];
+  page.on('request',r=>{if(r.method()==='POST') posts.push(r.url());});
+  const report=await startFloorReview(page,chooseCrystals);
+  await expect(report).toContainText('Beliebige 2 von 3 Kristallen');
+  await expect(report).toContainText('Bonus ◯ Stern');
+  await expect(report).toContainText('4 sichere Landungen');
+  await expect(report).toContainText('40.96 m²');
+  await expect(page.locator('#islandAnswer')).toBeHidden();
+  await page.screenshot({path:info.outputPath('review.png')});
+  await page.click('#approveSurface');
+  await expect(page.locator('#createdObjective')).toContainText('Beliebige 2 von 3 Kristallen');
+  const msg=page.locator('#gameMessage'),win=page.locator('#gameWin'),score=page.locator('#gameScore');
+  const check=async (landed,crystals,bonus,done=false)=>{
+    await expect(score).toHaveText(landed+' / 4');
+    await expect(msg).toContainText('Crystals '+crystals+'/2 · Bonus '+bonus+'/1');
+    if(done) {
+      await expect(win).toBeVisible();
+      await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+    } else await expect(win).toBeHidden();
+  };
+  const jump=async()=>{
+    await page.keyboard.press('Space');
+    await move(page,'',29);
+  };
+  const visit=async (key,back=true)=>{
+    await move(page,key,21);
+    if(back) await move(page,({a:'d',d:'a',w:'s',s:'w'})[key],21);
+  };
+  const keys={A:'d',B:'a',C:'w'}, rows=[];
+  await verifyVersions(page,info,'crystals',async stage=>{
+    await move(page,'',10);
+    // Taking the spare before the jumps must not manufacture a bonus.
+    for(const key of ['d','a','w']) await visit(key);
+    await check(0,2,0);
+    await page.click('#gameRestart');
+    await move(page,'',10);
+    for(const pair of ['AB','AC','BA','BC','CA','CB']) for(const last of ['pickup','landing']) {
+      const pickupLast=last==='pickup', sample=pair==='AC';
+      await check(0,0,0);
+      for(let n=1;n<=(pickupLast?4:3);n++) {
+        await jump();
+        await check(n,0,0);
+      }
+      const bonus=Number(sample);
+      if(sample) {
+        await visit('s');
+        await check(pickupLast?4:3,0,1);
+      }
+      await visit(keys[pair[0]]);
+      await check(pickupLast?4:3,1,bonus);
+      const first=await msg.innerText();
+      if(sample) {
+        await visit(keys[pair[0]]);
+        await check(pickupLast?4:3,1,1);
+        if(pickupLast) await page.screenshot({path:info.outputPath(stage+'-missing.png')});
+      }
+      if(!pickupLast) {
+        await visit(keys[pair[1]]);
+        await check(3,2,bonus);
+        if(sample) await page.screenshot({path:info.outputPath(stage+'-three.png')});
+      }
+      const before=[await score.innerText(),await msg.innerText()];
+      if(pickupLast) await visit(keys[pair[1]],false);
+      else {
+        await page.keyboard.press('Space');
+        await move(page,'',7);
+        await check(3,2,bonus);
+        await move(page,'',22);
+      }
+      await check(4,2,bonus,true);
+      const after=[await score.innerText(),await msg.innerText()];
+      const at=await page.locator('#gameWinStats').innerText();
+      if(sample && !pickupLast) await page.screenshot({path:info.outputPath(stage+'-win.png')});
+      await page.click('#gameWinRestart');
+      await move(page,'',10);
+      await check(0,0,0);
+      await expect(msg).toContainText('100 m²');
+      rows.push({stage,pair,last,first,before,after,at,reset:[await score.innerText(),await msg.innerText()]});
+      await writeFile(info.outputPath('pairs.json'),JSON.stringify(rows,null,2));
+    }
+  },(items,project)=>{
+    expect(project.objects[0].source.fileName).toBe(crystalRecipe);
+    expect(items.filter(o=>!o.optional)).toHaveLength(3);
+    expect(items.find(o=>o.optional)?.shape).toBe('star');
+    expect(new Set(items.map(o=>o.id)).size).toBe(4);
+    expect(items.slice(0,3).map(o=>o.name)).toEqual(['Kristall 1','Kristall 2','Kristall 3']);
+    expect(items.map(o=>[Math.sign(o.position[0]),Math.sign(o.position[2])]))
+      .toEqual([[1,0],[-1,0],[0,-1],[0,1]]);
+  });
+  expect(rows).toHaveLength(36);
+  expect(posts).toEqual([]);
+});
+
+test('crystal choice · scoped corrections, manual IDs, cancel, undo, revision and missing crystal',async({page},info)=>{
+  const seed=await initialIsland(page,info);
+  await advanced(page,'gamePanel');
+  await page.selectOption('#gameObjectSelect',seed.gameplay[1].id);
+  await page.fill('#game-position-x','2.2');
+  await page.press('#game-position-x','Tab');
+  await page.click('#promptTab');
+  const before=await save(page,info,'fixed');
+  expect(before.gameplay[1].position[0]).toBe(2.2);
+  const prompt=page.locator('#gamePrompt'),reply=page.locator('#islandAnswer');
+  const label=page.locator('#replyLabel'),review=page.locator('#surfaceReport');
+  const bad=chooseCrystals.replace('zwei davon','vier davon')+' Kristall A ist Pflicht.';
+  const enter=async value=>{await reply.fill(value);await reply.press('Enter');};
+  await prompt.fill(bad);
+  await page.click('#previewPrompt');
+  await expect(label).toContainText('Wie viele der 3 Kristalle');
+  await enter('vier');
+  await expect(reply).toHaveAttribute('aria-invalid','true');
+  await expect(review).toBeHidden();
+  await enter('zwei');
+  await expect(label).toContainText('Freie Wahl');
+  await expect(page.locator('#reviseIslandAnswer')).toContainText('2 von 3');
+  await enter('vielleicht');
+  await expect(reply).toHaveAttribute('aria-invalid','true');
+  await expect(page.locator('#reviseIslandAnswer')).toContainText('2 von 3');
+  await reply.press('Escape');
+  await expect(prompt).toHaveValue(bad);
+  expect((await save(page,info,'cancelled')).gameplay).toEqual(before.gameplay);
+  await page.click('#previewPrompt');
+  await expect(label).toContainText('Freie Wahl');
+  await enter('frei');
+  await expect(review).toBeVisible();
+  await expect(review).toContainText('Beliebige 2 von 3 Kristallen');
+  await page.click('#approveSurface');
+  await expect(page.locator('#playCreated')).toBeVisible();
+  const changed=await save(page,info,'mixed');
+  expect(changed.objects[0].source.fileName).toBe(crystalRecipe);
+  expect(changed.gameplay.slice(0,4)).toEqual(before.gameplay);
+  await page.click('#undoSurface');
+  await expect(prompt).toHaveValue(bad);
+  const undo=await save(page,info,'undo');
+  for(const key of ['version','gameplay','objects','walk','presentation','scenery']) expect(undo[key]).toEqual(before[key]);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('mixed.agc'));
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  await prompt.fill('Sammle beliebige 1 von 3 Kristallen.');
+  await page.click('#previewPrompt');
+  await expect(review).toBeVisible();
+  await expect(review).toContainText('Beliebige 1 von 3 Kristallen');
+  await page.click('#approveSurface');
+  await expect(page.locator('#playCreated')).toBeVisible();
+  const fewer=await save(page,info,'one');
+  expect(fewer.objects[0].source.fileName).toBe('agc-v6-shrink-20-4-pick-1-of-3.glb');
+  expect(fewer.gameplay).toEqual(changed.gameplay);
+  await page.click('#undoSurface');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  const restored=await save(page,info,'restored');
+  expect(restored.objects).toEqual(changed.objects);
+  expect(restored.gameplay).toEqual(changed.gameplay);
+  await advanced(page,'gamePanel');
+  await page.selectOption('#gameObjectSelect',changed.gameplay[0].id);
+  await expect(page.locator('#gameGoalOptions')).toContainText('Any 2 of 3 crystals');
+  await page.selectOption('#gameObjectSelect',changed.gameplay[1].id);
+  await page.click('#gameDelete');
+  await expect(page.locator('#playState')).toHaveText('Review game');
+  await expect(page.locator('#gameReadinessMessages')).toContainText('3 active crystals');
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  await page.screenshot({path:info.outputPath('missing.png')});
+  const missing=await save(page,info,'missing');
+  expect(missing.gameplay).toHaveLength(4);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('missing.agc'));
+  await expect(page.locator('#gameReadinessMessages')).toContainText('3 active crystals');
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+});
+
+test.describe('crystal choice on a phone',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:667},deviceScaleFactor:1});
+  test('private · crystal choice · invalid quota, keyboard, rotation, confirmation and simulated proposal',async({page},info)=>{
+    let requests=0;
+    await page.route('**/v1/plan',route=>{
+      requests++;
+      return route.fulfill({headers:{'X-AGC-Simulation':'1'},json:{
+        brief:'Each jump shrinks the island by 20 percent. Four safe landings. One crystal and one bonus star.'}});
+    });
+    const text=chooseCrystals.replace('zwei davon','vier davon');
+    const field=page.locator('#firstIdea'),answer=page.locator('#islandAnswer'),ok=page.locator('#checkIslandAnswer');
+    await field.tap();
+    await keyboardView(page,302);
+    await page.keyboard.insertText(text);
+    await page.tap('#sendIdea');
+    await expect(answer).toBeFocused();
+    await page.keyboard.insertText('zwei');
+    const shown=async name=>{
+      await expect(field).toHaveValue(text);
+      await expect(answer).toBeFocused();
+      await expect(answer).toHaveValue('zwei');
+      await expect(page.locator('#replyLabel')).toContainText('Wie viele der 3 Kristalle');
+      for(const el of [answer,ok,page.locator('#cancelIslandAnswer')]) await reachable(el);
+      await expect.poll(()=>page.locator('#replyLabel').evaluate(el=>{
+        const v=visualViewport,b=el.getBoundingClientRect();
+        return b.top>=v.offsetTop && b.bottom<=v.offsetTop+v.height && b.right<=v.width;
+      })).toBe(true);
+      const clip=await page.evaluate(()=>({x:0,y:visualViewport.offsetTop,width:innerWidth,height:visualViewport.height}));
+      await page.screenshot({clip,path:info.outputPath(name+'.png')});
+    };
+    await shown('portrait');
+    await page.setViewportSize({width:667,height:375});
+    await keyboardView(page,148,18);
+    await shown('landscape');
+    await ok.tap();
+    await keyboardView(page,0);
+    const report=page.locator('#surfaceReport');
+    await expect(report).toBeVisible();
+    await expect(report).toContainText('Simulation');
+    await expect(report).toContainText('Beliebige 2 von 3 Kristallen');
+    await expect(report).toContainText('Bonus ◯ Stern');
+    await page.tap('#approveSurface');
+    await page.tap('#playCreated');
+    await move(page,'',10);
+    await expect(page.locator('#gameMessage')).toContainText('Crystals 0/2 · Bonus 0/1');
+    await page.tap('#gameExit');
+    expect(requests).toBe(1);
+  });
+});
+
+const mixedCrystals='Sammle Kristall A und zusätzlich einen beliebigen von B oder C. Lande viermal sicher. Die Insel verliert pro Sprung 20 % ihrer Fläche. Der Stern ist freiwillig.';
+const roles='Pflicht · Kristall A + Wahl · B oder C';
+async function mixedStart(page,info) {
+  const report=await startFloorReview(page,mixedCrystals);
+  for(const label of [roles,'Bonus ◯ Stern','4 sichere Landungen','A+B / A+C']) await expect(report).toContainText(label);
+  await expect(page.locator('#islandAnswer')).toBeHidden();
+  await page.screenshot({path:info.outputPath('preview.png')});
+  await page.click('#approveSurface');
+  await expect(page.locator('#createdObjective')).toContainText(roles);
+}
+
+test('mixed crystals · counted pairs, rejected substitutions, both finishes and resets across the three players',async({page},info)=>{
+  test.setTimeout(360000);
+  const rows=[],posts=[];
+  page.on('request',r=>{if(r.method()==='POST') posts.push(r.url());});
+  await mixedStart(page,info);
+  const msg=page.locator('#gameMessage'), win=page.locator('#gameWin');
+  async function check(n,k,bonus=0,done=false) {
+    const score=await page.locator('#gameScore').innerText(),hud=await msg.innerText();
+    expect(score).toBe(n+' / 4');
+    expect(hud).toContain(k+'/2 · Bonus '+bonus+'/1');
+    expect(await win.isVisible()).toBe(done);
+    return [score,hud];
+  }
+  const visit=async key=>{
+    const [out,back]=({A:'da',B:'ad',C:'ws',star:'sw'})[key];
+    await move(page,out,21);
+    await move(page,back,21);
+  };
+  const jump=async()=>{
+    await page.keyboard.press('Space');
+    await move(page,'',29);
+  };
+  await verifyVersions(page,info,'mixed-game',async stage=>{
+    await move(page,'',10);
+    for(let n=0;n<4;n++) await jump();
+    for(const key of ['C','C','B','star']) {
+      await visit(key);
+      await check(4,1,Number(key==='star'));
+    }
+    await expect(msg).toContainText('A→ + B✓/C✓');
+    await page.screenshot({path:info.outputPath(stage+'-blocked.png')});
+    await visit('A');
+    await check(4,2,1,true);
+    console.log('C C B star → A',stage,await page.locator('#gameWinStats').innerText());
+    await page.click('#gameWinRestart');
+    await move(page,'',10);
+    for(const pair of ['AB','BA','AC','CA']) for(const last of ['pickup','landing']) {
+      await check(0,0);
+      const n=last==='pickup'?4:0;
+      for(let i=0;i<n;i++) await jump();
+      await check(n,0);
+      await visit(pair[0]);
+      const first=await check(n,1);
+      if(pair==='AC') {
+        await visit(pair[0]);
+        await check(n,1);
+      }
+      let before=first;
+      if(last==='landing') {
+        await visit(pair[1]);
+        await check(0,2);
+        for(let i=0;i<3;i++) await jump();
+        before=await check(3,2);
+        await page.keyboard.press('Space');
+        await move(page,'',7);
+        await check(3,2);
+        await move(page,'',22);
+      } else await visit(pair[1]);
+      const after=await check(4,2,0,true);
+      await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+      const at=await page.locator('#gameWinStats').innerText();
+      if(pair==='CA' && last==='landing') await page.screenshot({path:info.outputPath(stage+'-win.png')});
+      await page.click('#gameWinRestart');
+      await move(page,'',10);
+      const reset=await check(0,0);
+      expect(reset[1]).toContain('100 m²');
+      rows.push({stage,pair,last,first,before,after,at,reset});
+      await writeFile(info.outputPath('pairs.json'),JSON.stringify(rows,null,2));
+    }
+  },(items,project)=>{
+    expect(items.map(o=>o.name)).toEqual(['Kristall A','Kristall B','Kristall C','Bonus · Stern']);
+    expect(project.objects[0].source.fileName).toBe('agc-v6-shrink-20-4-pick-2-of-3-must-A_'+items.slice(0,3).map(o=>o.id).join('_')+'.glb');
+  });
+  expect(rows).toHaveLength(24);
+  expect(posts).toEqual([]);
+});
+
+test('mixed crystals · manual moves, uncertain reach, deletion and the only winning route before shrinking',async({page},info)=>{
+  await mixedStart(page,info);
+  await page.click('#editCreated');
+  const original=await save(page,info,'original');
+  const [,a,b,c]=original.gameplay;
+  const block=async text=>{
+    await expect(page.locator('#gameReadinessMessages')).toContainText(text);
+    await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  };
+  const edit=async (slot,axis,value)=>{
+    await page.selectOption('#gameObjectSelect',slot.id);
+    await page.fill('#game-position-'+axis,''+value);
+    await page.press('#game-position-'+axis,'Tab');
+  };
+  const reopen=async f=>{
+    const scene=await save(page,info,f);
+    await page.reload();
+    await page.setInputFiles('#projectInput',info.outputPath(f+'.agc'));
+    await expect(page.locator('#playState')).not.toHaveText('No scan');
+    expect((await save(page,info,f+'-again')).gameplay).toEqual(scene.gameplay);
+    return scene;
+  };
+  await advanced(page,'gamePanel');
+  await edit(a,'x',16);
+  await block('Impossible · Crystal A');
+  await reopen('far');
+  await block('Impossible · Crystal A');
+  await advanced(page,'gamePanel');
+  await edit(a,'x',7);
+  await expect(page.locator('#gameReadinessSummary')).toContainText('Turn back in midair');
+  await expect(page.locator('#exportPlayableBtn')).toBeEnabled();
+  await edit(a,'x',8.4);
+  await block('Route unverified · Check crystal A');
+  await page.click('#gameBtn');
+  await move(page,'',10);
+  await expect(page.locator('#gameScore')).toHaveText('0 / 4');
+  await move(page,'d',73);
+  await expect(page.locator('#gameResult')).toHaveText('Overboard!');
+  await page.click('#gameWinRestart');
+  await move(page,'',10);
+  await expect(page.locator('#gameMessage')).toContainText('0/2 · Bonus 0/1');
+  await page.click('#gameExit');
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  await advanced(page,'gamePanel');
+  await edit(a,'x',4.9);
+  await edit(b,'y',20);
+  await edit(c,'z',-15);
+  await block('Impossible · Crystal B / C');
+  await page.screenshot({path:info.outputPath('impossible.png')});
+  await edit(c,'z',-2.4);
+  await expect(page.locator('#gameReadinessSummary')).toContainText('Route verified · AC · Out of reach · B');
+  await expect(page.locator('#exportPlayableBtn')).toBeEnabled();
+  const after=await reopen('early');
+  expect(after.gameplay.map(o=>o.id)).toEqual(original.gameplay.map(o=>o.id));
+  expect(after.gameplay.slice(1,4).map(o=>o.position)).toEqual([[4.9,.76,0],[b.position[0],20,0],[0,.76,-2.4]]);
+  await expect(page.locator('#gameReadinessSummary')).toContainText('Route verified · AC');
+  const play=async tag=>{
+    await move(page,'',10);
+    for(const [key,n] of [['d',40],['a',40],['w',20],['s',20]]) await move(page,key,n);
+    await expect(page.locator('#gameMessage')).toContainText('2/2 · Bonus 0/1');
+    for(let i=0;i<4;i++){
+      await expect(page.locator('#gameWin')).toBeHidden();
+      await page.keyboard.press('Space');
+      await move(page,'',29);
+    }
+    await expect(page.locator('#gameResult')).toHaveText('Island survived!');
+    console.log(tag,await page.locator('#gameWinStats').innerText());
+    await page.click('#gameWinRestart');
+    await move(page,'',10);
+    await expect(page.locator('#gameScore')).toHaveText('0 / 4');
+  };
+  await page.click('#gameBtn');
+  await play('Early AC reopen');
+  await page.click('#gameExit');
+  const file=await exportGame(page,info,'early');
+  await advanced(page,'gamePanel');
+  await page.selectOption('#gameObjectSelect',a.id);
+  await page.click('#gameDelete');
+  await block('Missing crystal · Restore A');
+  await reopen('deleted');
+  await block('Missing crystal · Restore A');
+  await offline(page,file);
+  await play('Early AC offline');
+});
+
+test('mixed crystals · narrow clarification, one undo and untouched positions on role changes',async({page},info)=>{
+  await mixedStart(page,info);
+  await page.click('#editCreated');
+  const start=await save(page,info,'start');
+  await advanced(page,'gamePanel');
+  await page.selectOption('#gameObjectSelect',start.gameplay[1].id);
+  await page.fill('#game-position-x','2.2');
+  await page.press('#game-position-x','Tab');
+  await page.fill('#gameName','Ruby');
+  await page.press('#gameName','Tab');
+  await page.click('#promptTab');
+  const before=await save(page,info,'manual');
+  expect(before.gameplay[1].name).toBe('Ruby');
+  expect(before.gameplay[1].position[0]).toBe(2.2);
+  const prompt=page.locator('#gamePrompt'), answer=page.locator('#islandAnswer');
+  await prompt.fill('Sammle Kristall B und einen von B oder C.');
+  await page.click('#previewPrompt');
+  await expect(page.locator('#replyLabel')).toContainText('Welcher Kristall ist Pflicht');
+  await answer.fill('B oder C');
+  await answer.press('Enter');
+  await expect(answer).toHaveAttribute('aria-invalid','true');
+  await answer.fill('B');
+  await answer.press('Enter');
+  await expect(page.locator('#surfaceReport')).toContainText('Pflicht · Kristall B + Wahl · A oder C');
+  await page.click('#approveSurface');
+  await expect(page.locator('#playCreated')).toBeVisible();
+  const changed=await save(page,info,'role-change');
+  expect(changed.gameplay).toEqual(before.gameplay);
+  expect(changed.objects[0].source.fileName).toBe(before.objects[0].source.fileName.replace('must-A','must-B'));
+  await page.click('#undoSurface');
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  const undo=await save(page,info,'undo');
+  for(const key of ['gameplay','objects','walk','presentation','version']) expect(undo[key]).toEqual(before[key]);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath('undo.agc'));
+  await expect(page.locator('#playState')).toHaveText('Ready to play');
+  const url=await exportGame(page,info,'undo');
+  const stages={};
+  for(const stage of ['editor','offline']) {
+    if(stage==='editor') await page.click('#gameBtn');
+    else await offline(page,url);
+    const checks=stages[stage]={};
+    // Keep the same elapsed time. A single long frame is movement-capped.
+    for(const [ms,n] of [[40,16],[16,40],[8,80],[640,1]]){
+      await move(page,'',10);
+      await move(page,'d',n,ms);
+      const end=checks[n+' x '+ms+' ms']=await islandHud(page);
+      expect(end.score).toBe('0 / 4');
+      expect(end.win).toBe('');
+      expect(end.hud).toContain((n===1?'0':'1')+'/2 · Bonus 0/1');
+      expect(end.time).toBe('Time: 1.0 s');
+      await page.click('#gameRestart');
+    }
+    await move(page,'',10);
+    for(let i=0;i<4;i++){
+      await page.keyboard.press('Space');
+      await move(page,'',29);
+    }
+    checks.landings=await islandHud(page);
+    expect(checks.landings.score).toBe('4 / 4');
+    expect(checks.landings.hud).toContain('0/2');
+    for(const name of ['B','B again']) {
+      for(const key of ['a','d']) await move(page,key,21);
+      checks[name]=await islandHud(page);
+      expect(checks[name].hud).toContain('1/2');
+      expect(checks[name].win).toBe('');
+    }
+    await page.click('#gamePause');
+    await move(page,'',25);
+    await page.click('#gameResume');
+    checks.resumed=await islandHud(page);
+    expect(checks.resumed).toEqual(checks['B again']);
+    for(const key of ['w','s']) await move(page,key,50,1000/60);
+    checks.C=await islandHud(page);
+    expect(checks.C.hud).toContain('1/2');
+    expect(checks.C.win).toBe('');
+    await move(page,'d',88,1000/120);
+    checks.Ruby=await islandHud(page);
+    expect(checks.Ruby.win).toBe('Island survived!');
+    expect(checks.Ruby.hud).toContain('2/2');
+    await writeFile(info.outputPath('timing.json'),JSON.stringify(stages,null,2));
+  }
+  expect(stages.offline).toEqual(stages.editor);
+});
+
+const islandHud=page=>page.evaluate(()=>({
+  score:document.querySelector('#gameScore').innerText,
+  hud:document.querySelector('#gameMessage').innerText,
+  win:document.querySelector('#gameWin').hidden?'':document.querySelector('#gameResult').innerText,
+  time:document.querySelector('#gameHudTime').innerText
+}));
+
+for(const alt of [false,true]) test('mixed crystals · turn jump to '+(alt?'choice C':'required A'),async({page},info)=>{
+  const name=alt?'North':'Randflug', file=!alt && process.env.AGC_EDGE_EXAMPLE;
+  const slot=alt?'C':'A', rows=[];
+  const ready=async()=>{
+    await expect(page.locator('#gameReadinessSummary')).toContainText('Sprint jump to '+slot+' first');
+    await expect(page.locator('#exportPlayableBtn')).toBeEnabled();
+  };
+  const edit=async(id,axis,value)=>{
+    await page.selectOption('#gameObjectSelect',id);
+    await page.fill('#game-position-'+axis,String(value));
+    await page.press('#game-position-'+axis,'Tab');
+  };
+  let original;
+  if(file) {
+    original=JSON.parse(await readFile(file));
+    await page.setInputFiles('#projectInput',file);
+  } else {
+    await mixedStart(page,info);
+    await page.click('#editCreated');
+    original=await save(page,info,'original');
+    await advanced(page,'gamePanel');
+    const [,a,b,c]=original.gameplay;
+    if(alt) {
+      await edit(b.id,'x',-16);
+      await edit(c.id,'z',-7.2);
+    } else {
+      await edit(a.id,'x',7);
+      await page.fill('#gameName','Ruby');
+      await page.press('#gameName','Tab');
+    }
+  }
+  await ready();
+  const play=async stage=>{
+    const sample=async(phase,lands,found)=>{
+      const row=await islandHud(page);
+      rows.push({stage,phase,...row});
+      expect(row.score).toBe(lands+' / 4');
+      expect(row.hud).toContain(found+'/2 · Bonus 0/1');
+      expect(row.win).toBe(lands===4?'Island survived!':'');
+    };
+    await move(page,'',10);
+    await move(page,alt?'w':'d',44);
+    await sample('takeoff',0,0);
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('Space');
+    await move(page,alt?'w':'d',8);
+    await sample('contact '+slot,0,1);
+    if(stage==='offline') await page.screenshot({path:info.outputPath('turn.png')});
+    await move(page,alt?'s':'a',14);
+    await page.keyboard.up('Shift');
+    await move(page,'',4);
+    await sample('safe return',1,1);
+    const path=alt?[['s',35],['d',20],['a',20]]:[['a',55],['d',20]];
+    for(const [key,n] of path) await move(page,key,n);
+    await sample('pair',1,2);
+    for(let i=2;i<=4;i++){
+      await page.keyboard.press('Space');
+      await move(page,'',29);
+      await sample('landing '+i,i,2);
+    }
+    if(stage==='offline') await page.screenshot({path:info.outputPath('win.png')});
+    await page.click('#gameWinRestart');
+    await move(page,'',10);
+    await sample('reset',0,0);
+    await writeFile(info.outputPath('flight.json'),JSON.stringify(rows,null,2));
+  };
+  await page.click('#gameBtn');
+  await play('editor');
+  await page.click('#gameExit');
+  const saved=await save(page,info,name);
+  expect(saved.gameplay.map(o=>o.id)).toEqual(original.gameplay.map(o=>o.id));
+  if(file) for(const k of ['gameplay','objects','walk','version']) expect(saved[k]).toEqual(original[k]);
+  expect(alt?saved.gameplay[3].position[2]:saved.gameplay[1].position[0]).toBe(alt?-7.2:7);
+  await page.reload();
+  await page.setInputFiles('#projectInput',info.outputPath(name+'.agc'));
+  await ready();
+  await page.click('#gameBtn');
+  await play('reopened');
+  await page.click('#gameExit');
+  const url=await exportGame(page,info,name);
+  await advanced(page,'gamePanel');
+  await edit(saved.gameplay[alt?3:1].id,alt?'z':'x',alt?-8.4:8.4);
+  await expect(page.locator('#gameReadinessMessages')).toContainText('Route unverified');
+  await expect(page.locator('#exportPlayableBtn')).toBeDisabled();
+  await offline(page,url);
+  await play('offline');
+  const view=key=>rows.filter(r=>r.stage===key).map(({stage,...row})=>row);
+  for(const stage of ['reopened','offline']) expect(view(stage)).toEqual(view('editor'));
 });

@@ -89,6 +89,18 @@ function roundTrip(path, gems) {
   return [...outward, ...outward.slice(0, -1).reverse().map(point => [...point])];
 }
 
+// A generated level trail can use the same guidance and trigger volumes
+// as a scan, with no floor search. The editor still replays the whole trip.
+export function straightReturn(spawn, count) {
+  const spacing = stride * Math.min(6, Math.floor(maxSteps / count));
+  const gems = Array.from({length:count}, (_,i) => {
+    const point = spawn.clone();
+    point.z -= (i+1) * spacing;
+    return point;
+  });
+  return {definitions:makeObjects(spawn,gems),route:roundTrip([spawn,...gems],gems)};
+}
+
 function simulationPlayer(walk, pads, budget) {
   return new WalkPlayer({
     ...walk,

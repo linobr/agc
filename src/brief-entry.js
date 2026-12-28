@@ -1,10 +1,11 @@
+import { pickupSummary } from './surface-rules.js';
 import { containsKey } from './prompt-plan.mjs';
 import { requestedFinish } from './brief-world.js';
-import { surfaceRequest, parseBrief, overBriefLimit, overShortLimit } from './game-brief.js';
+import { islandQuestion, islandChange, reviseIsland, surfaceRequest, parseBrief, overBriefLimit, overShortLimit } from './game-brief.js';
 import { privateSite, webPlan, webPlanURL, validWebToken } from './web-planner.js';
 
 const $ = id=>document.getElementById(id);
-const german = text=>/\b(baue?|erstelle?|ich|ein\w*|auf|und|insel\w*|spiel\w*|wald\w*|mit|das|wie|warum|mach\w*)\b/i.test(text) ||
+const german = text=>/\b(baue?|erstelle?|ich|ein\w*|auf|und|oder|kristall\w*|schrumpf\w*|flächenverlust|korrektur|prozent|sprung|landungen|insel\w*|spiel\w*|wald\w*|mit|das|wie|warum|mach\w*)\b/i.test(text) ||
   (!text && navigator.language.startsWith('de'));
 export const helpRequest = text=>/^(?:help\b|hilfe\b|how (?:can|do|to|does|would|should)\b|why\b|what\b|which\b|where\b|explain\b|wie\b|was\b|warum\b|wo\b|welche\w*\b|erkl[äa]r|kannst du mir (?:helfen|sagen)|can you (?:help|explain))/i.test(text.trim());
 export function explainIdea(text) {
@@ -30,6 +31,8 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
     mode.options[1].hidden=true;
     $('aiSettings').hidden=$('aiWelcome').hidden=true;
   }
+  const offlineKit=import.meta.env.VITE_AGC_STATIC_KIT==='1';
+  if (offlineKit) $('aiSettings').hidden=$('aiWelcome').hidden=true;
   let pending, draft='', lastClick=0;
   const message=s=>{warn.textContent=s; warn.hidden=!s;};
   function sync() {
@@ -57,6 +60,8 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
         +' You approve one potentially paid request by clicking the AI button.'
       : 'Built-in rules work without a connection. Up to 8,000 characters. Use AI setup for AGC Local.'+
         (webPlanURL?' Web AI is available with a service pass.':' Web AI is off for this site.');
+    if(offlineKit) $('plannerInfo').textContent=de?'Offline · Lokale Regeln. Bis zu 8’000 Zeichen.':
+      'Offline · Built-in rules. Up to 8,000 characters.';
     if(privateSite) $('plannerInfo').textContent=web ?
       'Your signed-in session sends only the idea to Web AI. One click may use project credits. Choose built-in rules for free play.' :
       'Built-in rules run in this browser. Web AI uses your signed-in session.';
@@ -111,6 +116,7 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
     if (plan.surface) {
       const {kind,value,count}=plan.surface.required;
       $('createdObjective').textContent=kind==='shrink' ?
+        (items.length || bonuses.length ? pickupSummary([...items,...bonuses],de,plan.surface.required.choice)+'\n':'')+
         lang(count+' sichere Landungen · −'+value+' % Fläche pro Sprung. Leertaste oder Jump.',
           'Land '+count+' jumps · −'+value+'% ground per jump. Space or Jump.') :
         lang('Laufe zum Ziel. Jede verlassene Planke bricht weg. W oder ↑.',
@@ -149,19 +155,120 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
     ready.scrollIntoView({block:'nearest'});
   }
 
-  async function start(event, replacement) {
+  const form=$('islandReply'), answer=$('islandAnswer'), revise=$('reviseIslandAnswer');
+  const check=$('checkIslandAnswer');
+  let follow;
+  // Keep native IME candidate selection. An implicit Enter must not click
+  // the default submit button while the answer is still provisional.
+  answer.addEventListener('compositionstart',()=>{ check.disabled=true; });
+  answer.addEventListener('compositionend',()=>{ check.disabled=false; });
+  check.addEventListener('pointerdown',event=>{
+    // A tap could blur the field and finish composition before the click.
+    if(check.disabled) event.preventDefault();
+  });
+  function clearReply() {
+    follow=null;
+    check.disabled=false;
+    form.hidden=true;
+    answer.value='';
+    answer.removeAttribute('aria-invalid');
+  }
+  // Only the visible step accepts input. Previous steps keep their own
+  // correction against the unchanged source text, never a second API call.
+  function ask(step,value='') {
+    follow=step;
+    const {question,report,reason,de,replacement,previous}=step;
+    const status=replacement?$('promptStatus'):warn;
+    report(question.context ? '' : reason);
+    status.after(form);
+    revise.hidden=!previous;
+    revise.textContent=previous ? previous.summary+(de?' · ändern':' · edit') : '';
+    $('replyLabel').textContent=question.label+' '+(question.context || (de?'· lokal':'· local'));
+    answer.setAttribute('aria-describedby',status.id);
+    answer.removeAttribute('aria-invalid');
+    answer.value=value;
+    answer.placeholder=question.hint;
+    check.disabled=false;
+    check.textContent=de?'Prüfen':'Check';
+    $('cancelIslandAnswer').textContent=de?'Abbrechen':'Cancel';
+    form.hidden=false;
+  }
+  revise.onclick=()=>{
+    if(pending || !follow?.previous) return;
+    const {step,value}=follow.previous;
+    ask(step,value);
+    answer.focus();
+    answer.select();
+  };
+  function cancelReply() {
+    if(!follow || pending) return;
+    const {input,report}=follow;
+    // Resume the same question only while both text and scene still match.
+    if(follow.previous) {
+      form.hidden=true;
+      answer.value='';
+    } else clearReply();
+    lastClick=0;
+    report('');
+    input.focus();
+  }
+  field.addEventListener('input',clearReply);
+  $('cancelIslandAnswer').onclick=cancelReply;
+  answer.onkeydown=event=>{
+    if(check.disabled) return;
+    if(event.isComposing || event.keyCode===229) {
+      if(event.key==='Enter') event.preventDefault();
+      return;
+    }
+    if(event.key==='Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelReply();
+    }
+  };
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if(!follow || pending || form.hidden || check.disabled) return;
+    const {input,report,text,question,de,replacement}=follow;
+    if(input.value!==text || replacement && !replacement.current()) {
+      clearReply();
+      report(de?'Szene geändert. Bitte erneut prüfen.':'Scene changed. Please check again.');
+      return;
+    }
+    const corrected=containsKey(answer.value) ? null : question.resolve(answer.value);
+    if(!corrected || overBriefLimit(corrected)) {
+      if(containsKey(answer.value)) answer.value='';
+      answer.setAttribute('aria-invalid','true');
+      report((de?'Bitte nur die offene Angabe beantworten. ':'Answer just the open question. ')+question.label);
+      answer.focus();
+      return;
+    }
+    answer.removeAttribute('aria-invalid');
+    start(event,replacement,{...follow,corrected,value:answer.value});
+  };
+
+  async function start(event, replacement, reply) {
     // An explicit new game goes through the same staging and draft guard.
     // Never inherit a paid planner selection from a hidden start screen.
     const input=replacement?.input ?? field;
     const messageHere=replacement?.report ?? message;
-    const text=input.value;
-    if(pending || playing() || !text.trim() || containsKey(text) || (text===draft && Date.now()-lastClick<450)) return;
+    const original=input.value;
+    const text=reply?.corrected ?? original;
+    if(pending || playing() || !text.trim() || containsKey(text) || (!reply && text===draft && Date.now()-lastClick<450)) return;
     warn.dataset.brief='true';
     if(overBriefLimit(text)||helpRequest(text)) return messageHere(explainIdea(text));
-    const provider=replacement ? (privateSite && replacement.web ? 'web' : 'rules') : mode.value;
+    if(!reply) {
+      if(follow?.input===input && follow.text===original && (!follow.replacement || follow.replacement.current())) {
+        if(form.hidden) ask(follow);
+        return answer.focus();
+      }
+      clearReply();
+    }
+    const provider=reply ? 'rules' : replacement ? (privateSite && replacement.web ? 'web' : 'rules') : mode.value;
     if(provider==='local' && overShortLimit(text)) return sync();
-    if(!replacement && provider==='rules' && !overShortLimit(text) && !surfaceRequest(text) && legacy(text.trim())) return example();
-    const de=german(text), lang=(a,b)=>de?a:b;
+    if(!reply && !replacement && provider==='rules' && !overShortLimit(text) && !surfaceRequest(text) && legacy(text.trim())) return example();
+    const de=reply?.de ?? (german(original) || !/[a-z]/i.test(original) && navigator.language.startsWith('de'));
+    const lang=(a,b)=>de?a:b;
     if(provider!=='rules'&&(!event?.isTrusted || event.type!=='click'))
       return messageHere(lang('Klicke zum Bestätigen der möglichen Kosten auf die KI-Schaltfläche.','Click the AI button to approve one request that may use credits.'));
     if(provider==='web'&&!privateSite&&(!validWebToken(pass.value)||text.includes(pass.value))) {
@@ -169,11 +276,13 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
       pass.focus();
       return messageHere('Enter your web access pass separately. Never enter an OpenAI key.');
     }
+    const submitBox=reply && replacement?.island && check.getBoundingClientRect();
+    const submitOffset=window.visualViewport?.offsetTop ?? 0;
     lastClick=Date.now();
     const controller=pending=new AbortController(), {signal}=controller;
     const cancel=$('cancelCreate'), progress=$('loadProgress'), overlay=$('loadingOverlay');
     const stage=s=>{progress.textContent=s;signal.throwIfAborted();};
-    draft=text;
+    draft=original;
     overlay.hidden=false;
     cancel.hidden=false;
     cancel.focus({preventScroll:true});
@@ -185,7 +294,7 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
     window.addEventListener('keydown',stop);
     try {
       stage(lang('Wunsch prüfen…','Reading your idea…'));
-      let hint='',path=lang('Lokale Regeln','Built-in rules'), issue='';
+      let hint=reply?.hint||'',path=reply?.path||lang('Lokale Regeln','Built-in rules'), issue=reply?.issue||'';
       if(provider!=='rules') {
         stage(provider==='web'?'Web AI…':'AGC Local · OpenAI…');
         try {
@@ -205,18 +314,36 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
         }
       }
       signal.throwIfAborted();
-      const plan=parseBrief(text,hint);
-      if (plan.surface) plan.surface.path=path;
+      const plan=replacement?.island ? reviseIsland(text,islandChange(original,true),replacement.island,de) : parseBrief(text,hint);
+      if (plan.surface) {
+        plan.surface.path=path;
+        if(submitBox) plan.surface.submitBox={
+          rect:submitBox,offset:submitOffset
+        };
+      }
       plan.finish=requestedFinish(text)||requestedFinish(hint)||'wood';
       if(issue) plan.open.push(issue);
-      if(plan.questions.length) return messageHere(plan.questions.join(' '));
+      if(plan.questions.length) {
+        const question=islandQuestion(plan,text);
+        const reason=plan.questions.join(' ');
+        if(!question) {
+          messageHere(reason);
+          if(!reply) clearReply();
+          return;
+        }
+        const advanced=reply && reply.question.key!==question.key;
+        const previous=advanced ? {step:follow,value:reply.value,summary:reply.question.summary(text)} : reply?.previous;
+        ask({input,report:messageHere,text:original,replacement,question,hint,path,issue,de,previous,reason},
+          advanced ? '' : reply?.value);
+        return;
+      }
       if(!plan.bridge&&plan.seconds&&plan.seconds<12 || plan.bridge&&plan.seconds&&plan.seconds<15) {
         plan.seconds=plan.bridge?15:12;
         plan.approximated.push(lang('Zeitlimit für die Strecke erhöht.','Time limit extended to fit the course.'));
       }
       await new Promise(resolve=>setTimeout(resolve,35));
       stage(lang('Gelände und Spielregeln aufbauen…','Building terrain and game rules…'));
-      if(input.value!==text) throw Error('The idea changed. Please try again.');
+      if(input.value!==original) throw Error('The idea changed. Please try again.');
       const result=await create(plan,signal,stage,!!replacement);
       if(result) show(plan,path,result);
       else if(replacement) lastClick=0; // Draft guard cancelled the staged local game.
@@ -230,9 +357,10 @@ export function initBriefEntry({create,ai,legacy,example,playing,edit,save,play}
       $('inspector').inert=false;
       pass.value='';
       sync();
-      if(!$('welcomeGuide').hidden)field.focus({preventScroll:true});
+      if(follow && !form.hidden) answer.focus();
+      else if(!$('welcomeGuide').hidden) field.focus({preventScroll:true});
     }
   }
   sync();
-  return {start,sync,reset:()=>{lastClick=0;}};
+  return {start,sync,clearReply,reset:()=>{clearReply();lastClick=0;}};
 }

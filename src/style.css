@@ -1700,3 +1700,34 @@ body:not(.agc-offline-player) .shell:has(#gameHud:not([hidden])) {
 @container scene (max-width: 370px) {
   .key-guide > span:first-of-type { display: none; }
 }
+
+/* Storage failure must be visible even when the project bar is off screen. */
+#draftRescue:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: #602b06;
+  background: #fff3da;
+  border: 1px solid #c77d29;
+  border-radius: 12px;
+  padding: 10px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+#draftRescue:not(.compact) {
+  position: fixed;
+  z-index: 120;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100% - 24px));
+  max-height: 85dvh;
+  overflow: auto;
+  box-shadow: 0 6px 24px #43200033;
+}
+#rescueWarning { width: 100%; font-weight: 600; }
+#draftRescue button { min-height: 44px; font-size: 13px; }
+#draftRescue #rescueDownload { background: #713707; color: white; flex: 1; }
+#draftRescue.compact { padding: 2px; }
+#draftRescue.compact #rescueWarning { display: none; }

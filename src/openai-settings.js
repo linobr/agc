@@ -114,6 +114,10 @@ export function initOpenAiSettings(onChange) {
     await prepareImport();
   }
   async function prepareImport() {
+    if (import.meta.env.VITE_AGC_STATIC_KIT==='1') {
+      showError('This offline editor uses built-in rules. Open the full AGC Local editor for OpenAI.');
+      return;
+    }
     if (!local) {
       $('aiSaveScene').textContent = 'Save Project';
       $('aiDownload').hidden = false;
