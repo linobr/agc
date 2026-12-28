@@ -12,6 +12,10 @@ const origin='https://editor.example.invalid';
 const errors=[];
 test.beforeEach(async ({page})=>{
   errors.length=0;
+  // Private scenarios require a separate build pinned to the simulated origin.
+  // Never substitute a real service or send the public build to a live planner.
+  const simulated = test.info().title.startsWith('private ·') && process.env.AGC_TEST_PRIVATE_BUILD;
+  const buildRoot = simulated || root;
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
@@ -20,7 +24,7 @@ test.beforeEach(async ({page})=>{
     if (url.protocol==='file:' || (url.protocol==='blob:' && url.origin===origin)) return route.continue();
     if(url.origin!==origin || !url.pathname.startsWith('/agc/')) return route.abort();
     const path=url.pathname.slice(5)||'index.html';
-    try {return await route.fulfill({path:join(root,path)});}
+    try {return await route.fulfill({path:join(buildRoot,path)});}
     catch {return route.fulfill({status:404,body:''});}
   });
   // Only the clock is controlled (40 ms by default). The real WebGL app, keyboard
@@ -32,6 +36,7 @@ test.beforeEach(async ({page})=>{
   });
   await page.goto(origin+'/agc/');
   await expect(page.locator('#tryIslandBtn')).toBeEnabled();
+  if(simulated) await expect(page.locator('#plannerMode')).toHaveValue('web');
   if(!test.info().title.startsWith('private ·') && await page.locator('#plannerMode').inputValue()==='web') {
     await page.click('#plannerOptions summary');
     await page.selectOption('#plannerMode','rules');
