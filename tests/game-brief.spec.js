@@ -150,3 +150,28 @@ test('simultaneously target mission, atmosphere, bridge and collectibles',()=>{
   expect(parseRevision('Ersetze Kristalle durch Münzen und verbreitere die Holzbrücke. Ohne Zeitlimit.'))
     .toEqual({seconds:0,width:'wider',replace:'coin',from:'gem'});
 });
+
+test('a dock hunt uses the requested lights without treating lighting as pickups',async()=>{
+  const {buildWorld}=await import('../src/brief-world.js');
+  const {matchesRoute}=await import('../src/starter-game.js');
+  for(const [request,n] of [
+    ['Finde zwei Lichter und kehre zum Steg zurück',2],
+    ['Find one light and head back to the pier',1],
+    ['Sammle fünf Münzen. Dann zurück zum Holzsteg.',5],
+    ['Collect three glowing lights and return to the jetty.',3],
+  ]) {
+    const plan=parseBrief(request);
+    expect(plan).toMatchObject({returnDock:true,collectibles:n,open:[]});
+    const {project:p}=await buildWorld(plan);
+    expect(matchesRoute(p.route,p.walk.spawn,p.gameplay)).toBe(true);
+    expect(p.gameplay.slice(0,n).map(o=>o.shape)).toEqual(Array(n).fill(n===5?'coin':'star'));
+    expect(p.objects.some(o=>o.name==='Pier plank')).toBe(true);
+  }
+  expect(parseBrief('Place two lights on a path at night. Find a coin.').shapes).toEqual(['coin']);
+  expect(parseBrief('Find a light blue gem in light rain.').shapes).toEqual(['gem']);
+  expect(parseBrief('Find two lights. Do not return to the dock.').returnDock).toBeUndefined();
+  const long=parseBrief('Collect six lights then return to the dock.');
+  expect(long.returnDock).toBeUndefined();
+  expect(long.open.join(' ')).toContain('1–5');
+  expect(long.shapes).toEqual(Array(6).fill('light'));
+});

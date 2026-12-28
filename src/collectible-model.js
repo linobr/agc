@@ -59,7 +59,7 @@ function modelGeometry(shape) {
 
 const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-export function makeCollectibleModel(shape) {
+export function makeCollectibleModel(shape,bonus=false) {
   const root = new THREE.Group(), geometry = modelGeometry(shape);
   const body = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
     vertexColors: true, flatShading: true, roughness: .57, metalness: .12,
@@ -70,6 +70,15 @@ export function makeCollectibleModel(shape) {
     new THREE.LineBasicMaterial(),
   );
   root.add(body, outline);
+  if (bonus) {
+    // A ring identifies the bonus even when its shape matches a key. It
+    // follows the item and never changes the contact volume or the floor.
+    const ring=new THREE.Mesh(new THREE.RingGeometry(.64,.81,32),
+      new THREE.MeshBasicMaterial({color:0x41fcff,side:THREE.DoubleSide}));
+    ring.rotation.x=-Math.PI/2;
+    ring.position.y=-.42;
+    root.add(ring);
+  }
   root.userData.animate = (elapsed, selected, enabled) => {
     const time = reducedMotion?.matches ? 0 : elapsed;
     // Keep the star readable from the elevated play camera, even mid-spin.

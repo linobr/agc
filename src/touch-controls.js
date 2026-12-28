@@ -19,11 +19,21 @@ function steering(buttons) {
 export function initTouchControls(pad, active, onPress) {
   const buttons = [...pad.querySelectorAll('[data-key]')];
   const fingers = new Map(), held = new Set();
+  // Only games with a verified sprint route need the extra thumb target.
+  const sprint = document.createElement('button');
+  sprint.type = 'button';
+  sprint.dataset.key = 'sprintJump';
+  sprint.textContent = 'Sprint jump';
+  buttons.push(sprint);
+  function setSprintJump(enabled) {
+    if (enabled) pad.insertBefore(sprint, pad.querySelector('[data-key=jump]'));
+    else sprint.remove();
+  }
 
   function refresh() {
     held.clear();
     for (const finger of fingers.values()) {
-      if (finger.key === 'jump') held.add('jump');
+      if (!finger.steer) held.add(finger.key);
       else for (const key of finger.key) held.add(key);
     }
     for (const button of buttons) button.toggleAttribute('data-held', held.has(button.dataset.key));
@@ -42,12 +52,13 @@ export function initTouchControls(pad, active, onPress) {
     event.preventDefault();
     if (event.pointerId !== undefined) button.setPointerCapture(event.pointerId);
     const key = button.dataset.key;
+    const jump = key === 'jump' || key === 'sprintJump';
     fingers.set(event.pointerId ?? 'mouse', {
-      key, steer: key === 'jump' ? null : steering(buttons),
+      key, steer: jump ? null : steering(buttons),
       x: event.clientX, y: event.clientY,
     });
     refresh();
-    onPress(key);
+    onPress(jump ? 'jump' : key);
   }
   function drag(event) {
     const id = event.pointerId ?? 'mouse';
@@ -76,5 +87,5 @@ export function initTouchControls(pad, active, onPress) {
   window.addEventListener('mouseup', event => { if (event.button === 0) release('mouse'); });
   window.addEventListener('mouseout', event => { if (!event.relatedTarget) release('mouse'); });
   matchMedia('(orientation: portrait)').addEventListener('change', clear);
-  return { held, clear };
+  return { held, clear, setSprintJump };
 }

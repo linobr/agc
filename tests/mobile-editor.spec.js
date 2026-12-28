@@ -1,3 +1,4 @@
+import { onScreen } from './mobile-visibility.js';
 import { test, expect } from '@playwright/test';
 
 test.use({ viewport: { width: 390, height: 665 }, hasTouch: true, isMobile: true });
@@ -8,22 +9,8 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#firstIdea')).toBeVisible();
 });
 
-async function onScreen(page, ids) {
-  for (const id of ids) {
-    const field = page.locator('#' + id);
-    await expect(field).toBeInViewport({ ratio: .99 });
-    if (await field.isEnabled()) {
-      await expect.poll(() => field.evaluate(el => {
-        const r = el.getBoundingClientRect();
-        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-      }), { message: id + ' must respond to a tap' }).toBe(true);
-    }
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-}
-
 test('the phone opens on the prompt and keeps the draft across the project menu and rotation', async ({ page }) => {
-  await onScreen(page, ['firstIdea', 'ideaPlus', 'sendIdea', 'importEmptyBtn', 'tryIslandBtn']);
+  await onScreen(page, ['firstIdea', 'ideaPlus', 'sendIdea', 'importEmptyBtn', 'tryIslandBtn', 'welcomeShelf', 'aiSkip']);
   await page.tap('#ideaPlus');
   await page.getByRole('button', { name: '2 gems', exact: true }).tap();
   const first = page.locator('#firstIdea');
@@ -34,7 +21,7 @@ test('the phone opens on the prompt and keeps the draft across the project menu 
   await page.keyboard.press('Escape');
   await expect(page.locator('#projectMore')).toBeFocused();
   await page.setViewportSize({ width: 844, height: 390 });
-  await onScreen(page, ['firstIdea', 'ideaPlus', 'sendIdea', 'importEmptyBtn', 'tryIslandBtn']);
+  await onScreen(page, ['firstIdea', 'ideaPlus', 'sendIdea', 'importEmptyBtn', 'tryIslandBtn', 'welcomeShelf', 'aiSkip']);
   await expect(first).toHaveValue(draft);
   await page.tap('#sendIdea');
   await expect(page.locator('#applyPrompt')).toHaveText('Replace gameplay');

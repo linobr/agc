@@ -1,3 +1,4 @@
+import { itemSize } from './item-model.js';
 import { assetById } from './asset-catalog.mjs';
 
 // Conservative horizontal radius and height. Reserve the whole crown of a
@@ -10,6 +11,7 @@ const dimensions = {
 // Model files and their clearance boxes use the same centered, grounded
 // coordinates. The catalog already accounts for the GLB's native scale.
 export function placementParts(item) {
+  if (item.kind==='item') return [itemSize(item.glb).part];
   if (item.kind === 'custom') return item.parts;
   if (item.kind === 'asset') {
     const entry = assetById(item.assetId);

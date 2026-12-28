@@ -8,12 +8,23 @@ import { buildRegions } from './walk-regions.js';
 export const LIMITS = { triangles: 100000, references: 500000, perCell: 4000, cell: 2 };
 const radius = 0.3;
 const jumpSpeed = 4.2;
+const sprintSpeed = 4.65;
 // Keep initial and alternative starts at the same capsule clearance on slopes.
 export function spawnPoint(triangle, point = triangle.getMidpoint(new THREE.Vector3())) {
   point.y += radius * (1 / triangle.walkNormal.y - 1) + .04;
   return point;
 }
 const gravity = 9.82;
+// Conservative bounds for a *successful* round on a bare flat disc.
+// A jump must return to the plane. Even allowing a full capsule radius
+// of vertical slack, an out-and-back detour uses at most half the flight
+// time on the way out. Include capsule support and the pickup contact box.
+export function outsideIslandReach({position:[x,y,z],size:[w,h,d]},spawnY,r) {
+  const flight=(jumpSpeed+Math.sqrt(jumpSpeed**2+2*gravity*radius))/gravity+2/120;
+  const distance=Math.hypot(Math.max(0,Math.abs(x)-w/2-radius),Math.max(0,Math.abs(z)-d/2-radius));
+  return distance>r+radius+sprintSpeed*flight/2 ||
+    y+h/2<spawnY-3 || y-h/2>1.8+radius+jumpSpeed**2/(2*gravity);
+}
 const launchSpeed = Math.sqrt(2 * gravity * 3); // Three metres of rise at full headroom.
 const offsets = [0.3, 0.6, 0.9, 1.2, 1.5];
 const key = (x, y, z) => `${x},${y},${z}`;
@@ -356,7 +367,7 @@ export class WalkPlayer {
       }
     }
     if (this.climb && (!moving || this.climb.x*x+this.climb.z*z<0.5 || this.climb.time>0.6)) this.climb=null;
-    const speed=sprinting && !this.climb ? 4.65 : 3;
+    const speed=sprinting && !this.climb ? sprintSpeed : 3;
     this.velocity.x=x*speed; this.velocity.z=z*speed;
     if (this.climb) {
       this.climb.time+=dt;

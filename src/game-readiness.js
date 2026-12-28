@@ -255,7 +255,8 @@ function timeLimitProblem(graph, spawn, seconds) {
 export function inspectGameReadiness(definitions, { reachedGoal, paths, hasScan, hasWalkData, hasSpawn, walkData, timeLimit = 0, scenery = [], route }) {
   const byId = new Map(definitions.map(object => [object.id, object]));
   const writes = new Map(definitions.map(o => [o, finalWrites(o)]));
-  const pickups = definitions.filter(o => o.type === 'collectible' && !o.optional);
+  const pickups = definitions.filter(o => o.type === 'collectible' && !o.optional &&
+    (!paths?.routes || paths.contacts.has(o.id)));
   const graph = { definitions, byId, writes, pickups, excluded: new Set() };
   const { active: pending, noLeave, possible: hasWinCondition, locked, disabled, activators, conflict } = finishPaths(graph);
   const inactiveCollectibles = pickups.filter(o => !pending.has(o));
@@ -283,7 +284,9 @@ export function inspectGameReadiness(definitions, { reachedGoal, paths, hasScan,
     }
   }
 
-  if (!blockers.length && timeLimit > 0 && walkData?.spawn) {
+  // A timed, simulated mixed route already includes the deadline. The
+  // generic bound assumes every non-bonus crystal is mandatory.
+  if (!blockers.length && !paths?.routes && timeLimit > 0 && walkData?.spawn) {
     const problem = timeLimitProblem(graph, walkData.spawn, timeLimit);
     if (problem) blockers.push(problem);
   }

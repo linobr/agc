@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --base /agc/",
     "build": "vite build",
+    "build:islands": "node scripts/islands/build.mjs",
+    "test:islands": "playwright test --config playwright.islands.config.js",
     "build:mac": "npm run build && node scripts/build-mac.mjs",
     "verify:mac": "node scripts/verify-mac.mjs",
     "preview": "vite preview --base /agc/",

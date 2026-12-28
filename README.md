@@ -26,7 +26,7 @@ Turn a 3D scan into a playable collection game in your browser. Import a GLB, em
 <p align="center">
   <a href="https://github.com/linobr/agc/actions/workflows/pages.yml"><img src="https://github.com/linobr/agc/actions/workflows/pages.yml/badge.svg" alt="GitHub Pages workflow status" /></a>
   <img src="https://img.shields.io/badge/Status-MVP-8b9dff?labelColor=101827" alt="Project status · MVP" />
-  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v15-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 15" />
+  <img src="https://img.shields.io/badge/Formats-GLB%20%2B%20AGC%20v17-56e4cf?labelColor=101827" alt="GLB and AGC projects through version 17" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-56e4cf?labelColor=101827" alt="Node.js 22 or later for local development" />
 </p>
 
@@ -63,7 +63,21 @@ In a new scene, type “Cross a stone bridge at dusk and collect two stars on th
 
 Two more starting ideas exercise changing floors. Try “Every jump makes the island 20 percent smaller. Survive four jumps.” or “Cross a bridge to a lighthouse. Each plank collapses when I step off it.” The island starts at 100 m². Press **Space** once per jump and land on the remaining ground. On the bridge, hold **W** to cross or try jumping back after six planks. Press **R** to reset the round.
 
-For these mechanics AGC compares the proposal with the requested rules before replacing the scene. The player tests the collisions, a win, a fall and a restart. Review any local corrections, choose **Apply game** or return to the prompt. **Undo game** restores the previous scene before further edits. The rule is tied to the generated terrain in the saved project. Reopen it in this build or share the exported offline game. Walk Test alone previews static geometry. Additional objectives and timed collapse triggers are outside this check.
+For these mechanics AGC compares the proposal with the requested rules before replacing the scene. The player tests the collisions, a win, a fall and a restart. Review any local corrections, choose **Apply game** or return to the prompt. **Undo game** restores the previous scene before further edits. The rule is tied to the generated terrain in the saved project. Reopen it in this build or share the exported offline game. Walk Test alone previews static geometry.
+
+Try “Each jump shrinks the island by 20%. Land four times, collect two crystals and add an optional star.” Collect the crystals before or after jumping. A cyan ring marks a bonus. Only distinct required items count toward victory. **Restart** clears all progress. AGC checks up to eight crystals, stars, coins or chests on the remaining ground. If there is too little room, reduce the item count or the area lost per jump. Timed collapse triggers remain unsupported.
+
+For a choice of crystals, try “Each jump shrinks the island by 20%. Land four times. Collect any two of three crystals and add a bonus star.” All three crystals are available. Any two different ones count, in either order. You can collect them before or after the jumps. The bonus star never counts as a crystal. Open the project with this build or share the offline game.
+
+For a mixed goal, try “Collect crystal A and either B or C. Land four times. The island shrinks by 20% each jump. Add a bonus star.” Arrows point from the island centre. B and C together cannot replace A. After you move a crystal, AGC also tests routes that collect it before jumping. Try **Game Test** if the route is unverified. Export needs a verified win.
+
+For a crystal beyond the rim, hold **Sprint jump** with one thumb and slide from the outward arrow to the opposite arrow after pickup. Normal **Jump** stays available. [Build the local editor, play Randflug and North, and check the export](docs/island-verification.md).
+
+On a shrinking island, try “two or three crystals” and answer “three” in the smaller field. If “60% per jump” leaves too little space, check the remaining area and enter a lower percentage, such as “25%”. AGC checks the change locally before you accept it. Cancel the preview to revise your answer. The original request stays in the editor.
+
+Answer one question at a time. Try “Two or three crystals and an optional star. Four safe landings. Each jump leaves 60% less ground.” Answer “three”, then “20%”. Use **3 crystals · edit** to revisit your first choice. Review the combined playtest and accept the changes together. Later, “Only two crystals” changes the required count on the current island.
+
+If you give two values for the same island rule, AGC asks which one to use before showing the preview. An explicit correction like “three instead of two required crystals” resolves it directly. Required and bonus items count separately. Losing 20% per jump leaves 40.96% of the original area after four jumps.
 
 Try “A forest fork with a safe bridge and a shortcut over stepping stones. One bonus crystal. Reach the checkpoint to unlock the exit.” Follow the gold lane to walk across or jump from each of the first two turquoise stones. Return to the centre trail for the flag. AGC checks both ways to the finish. If a change blocks either path, **Review gameplay** takes you to the affected object. If you fall before the first flag, the bonus crystal stays collected. Picking it up again cannot unlock the exit. **Restart** clears it.
 
@@ -157,6 +171,17 @@ In **AI Prompt → Scan items**, tap a surface and choose a jump pad, collectibl
 Try “Make the fidget spinner on the table spin and launch me up. Put a star above it.” in an empty game. Tap the magnified view or use the arrow keys to correct the mark. Adjust **Surface size** before extracting. A change to the mark clears the previous cutout. Check the proposed start and return goal, then apply. Try “Make it spin faster” or “Stop the spinner spinning” to preview a speed change locally. Choose the copy if several match.
 
 You can combine a scan action with models, lighting or a gameplay change in one preview. For example, try “Add a lighthouse and make the fidget spinner on the table spin and launch me up. Put a star above it.” After applying, try “Make it spin faster and add a guard”. AGC checks the jump and return again with the guard in place. **Undo** restores the whole previous step.
+
+### Reuse a scanned object
+
+1. Tap the object in **Scan items**, then choose **Refine 3D item**. **Suggest raised item** can also propose a connected part above a level surface. Both paths work without an AI model.
+2. Orbit the preview and inspect the orange edges. Trim the six planes in millimetres. The blue pivot stays fixed when you trim. Correct it under **Pivot and alignment** if needed.
+3. **As scanned** leaves missing surfaces open. **Add flat underside** labels its generated fill. **Align a second scan** uses a flipped GLB at the same scale with a matching side rim. Inspect the seam from below and adjust it before saving.
+4. **Export GLB** saves the object alone. **Save to My items** keeps a copy in this browser profile at this site address. In another project with a walkable surface, choose **My items → Place in scene**. Placed copies travel with the project, drafts and offline game even after removal from the shelf.
+
+Back up items as GLBs before clearing site data. The 2 MiB project limit includes your placed items. AGC [stores identical models once](AGC_PROJECT_FORMAT.md#shared-items-in-version-17). Move, rotate, resize or remove each copy separately. Each placement still counts towards the 16 item textures allowed per project. Standalone exports support up to 8 MiB, 40,000 triangles, 16 materials and single-tile base colour textures on UV0. Check the crop and textures. **Prepare a library copy** requires a source, licence and separate approval per item. It produces a local ZIP with the GLB, thumbnail and credit record. Nothing is uploaded.
+
+### Optional recognition
 
 **In a browser**, open **Scan items**. Choose **Search by name** to find a specific item (about 360.5 MB) or **Discover items** to suggest objects (about 433.6 MB). Both are optional and reuse the shared CLIP model. Installing both uses about 638 MB of verified models from Hugging Face in total, plus about 28 MB of tools from AGC. Use Wi-Fi and a recent browser with available storage and memory. The first search can take several minutes. **Cancel** stops it. Choose **Current view** for a faster single view. **Remove saved browser models** clears the search and cutout models for this site. Browser storage can also be cleared automatically. You can always mark a point by hand.
 
@@ -339,14 +364,17 @@ Choose **Open Project** and select the `.agc` file. For a GLB, use **Choose orig
 
 Projects store model IDs. When reopening a project that needs online files, confirm the download from GitHub or tevy.dev to continue. **Export playable ZIP** embeds each used model once, including online models, so the game can run offline.
 
-AGC opens [project versions 1–15](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Bonus pickups and gates that wait for checkpoints use **v15**. Other gates and required checkpoints use **v14**. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. The editor can resume collected items in simple untimed gate missions. Restarts and offline games start fresh.
+AGC opens [project versions 1–17](AGC_PROJECT_FORMAT.md) and saves the earliest compatible format. Repeated identical **My items** models use **v17**. Unique items use **v16**. Older editors cannot open v17 files. Bonus pickups and gates that wait for checkpoints use **v15**. Other gates and required checkpoints use **v14**. Rotating scan copies require **v13**, portal pairs **v12**, library models **v11**, jump pads **v10** and other decorations **v9**. Checkpoints or a time limit require **v8**, moonlight or special collectible shapes **v7**, and routes or enemies **v6**. Other projects use **v5**. Only applied edits are saved. The editor can resume collected items in simple untimed gate missions. Restarts and offline games start fresh.
 
 <details>
 <summary>Recover an edit or a download</summary>
 
 - Use **Recover draft → Restore** and select the original model or its GLB copy again. Drafts can contain file names, object names and rule text. For scan copies, drafts and projects also store a selection frame and optionally a 96 × 96 binary outline. Drafts exclude the original geometry, textures, prompt text and credentials.
+- If browser storage fails, keep the tab open and choose **Download project**. Check the new .agc file before closing. If you cancel, you can keep editing and download the latest version again. **Show warning** restores the minimized notice. Keep the source model for imported scenes.
 - When switching scenes with unsaved changes, you can download a copy, discard changes or cancel. Check your Downloads folder after saving. Browsers cannot reliably confirm that a file reached disk.
 - With drafts enabled, **Drafts → Last download → Recover copy** restores a scene’s last downloaded settings. AGC keeps up to eight such copies per browser profile and address, subject to free space. Delete an older copy to make room.
+- When two tabs save at once, each starts its own file download. Wait for **Local backup saved** before closing the editor. If the slots are full, you can still update the same project's copy. If the browser cannot lock the list across tabs, AGC skips the download backup. Check the downloaded file before discarding edits. Ordinary drafts still work where storage is available.
+- Opening the same file twice gives each working scene its own backup. If two tabs resume the same backup, only a tab with the current version can replace it. If AGC reports **changed in another tab**, check your downloaded file and keep your draft. Open **Drafts → Recover copy** to work from the newer version, or open your downloaded file separately to keep both versions.
 - If a backup disappears, AGC warns before discarding unconfirmed edits. A second tab can restore its own working copy. If the source changes during file selection, reopen **Drafts** and review that version.
 - Turning off drafts removes download copies and active drafts in open tabs. Delete older drafts individually. Keep your own backups of both project and scan.
 

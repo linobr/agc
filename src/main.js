@@ -1,5 +1,5 @@
-import { surfaceFrom } from './surface-rules.js';
-import { startSurface, proveSurface, repairSurface, supportArea, SurfaceMismatch } from './surface-game.js';
+import { surfaceFrom, pickupSummary, crystalSummary } from './surface-rules.js';
+import { startSurface, crystalRoutes, proveSurface, repairSurface, supportArea, SurfaceMismatch } from './surface-game.js';
 import { reviewSurface } from './surface-review.js';
 import { tidalScene } from './tidal-scene.js';
 import { surfaceView } from './surface-view.js';
@@ -50,6 +50,7 @@ import { createSceneryLayer, sceneryName } from './scenery-layer.js';
 import { prepareBuild, buildPreview } from './build-layer.js';
 import { textureEditor } from './scan-texture.js';
 import { makeScanCopy, prepareCopy } from './scan-copy.js';
+import { prepareItems, forgetItems } from './item-model.js';
 import { initScanItems } from './scan-items.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { detectLandmarks } from './landmarks.js';
@@ -61,7 +62,7 @@ import { inspectGameReadiness } from "./game-readiness.js";
 import { setLibraryRenderer } from './library-codecs.js';
 import { prepareAssets, onlineDownloadsNeeded, assetBytes, releaseUnusedAssets, requirePreparedAssets } from './asset-loader.js';
 import { MAX_EMBEDDED_SCAN_BYTES, archivePlayableGame, readPlayableData } from "./playable-export.js";
-import { DEFAULT_WALK, MAX_PROJECT_BYTES, fileName, checkImportPose, scanMetadata, parseProject, projectVersion, serializePose, restorePose } from "./project.js";
+import { DEFAULT_WALK, MAX_PROJECT_BYTES, fileName, checkImportPose, scanMetadata, parseProject, projectForStorage, projectVersion, serializePose, restorePose } from "./project.js";
 
 const $ = (id) => document.getElementById(id);
 const offlineGame = $("agcOfflineGame");
@@ -255,13 +256,21 @@ if (!offlineGame) initMobileEditor(showPanel);
 const constructionPreview = buildPreview(scene, camera, orbit, cleanNode);
 const syncTexture = offlineGame ? null : textureEditor(() => objects.find(e => e.kind==='model'),download);
 const scanner = offlineGame ? null : initScanItems({
-  renderer,
+  renderer, decodeGLB, cleanNode, download,
+  insert: (data) => prompts.insertItem(data),
   entry: () => objects.find(entry => entry.kind === 'model' && entry.scan), camera,
   scanUnits: model => model.autoScale === model.root.scale.x ? model.autoScale : 1,
   getSpawn: () => walkData?.spawn, isRoom: model => scanScale(model.scan.analysis.bounds.dimensions).room,
 });
 const prompts = offlineGame ? null : initPromptEditor({
   scanner,
+  async verifyItem(scenery) {
+    const project=projectData();
+    project.scenery=scenery;
+    project.version=16;
+    serializeProject(project);
+    await prepareItems(scenery,decodeGLB);
+  },
   createGame: createFromBrief,
   play: () => startWalk(true),
   save: () => saveProject(),
@@ -331,7 +340,8 @@ const prompts = offlineGame ? null : initPromptEditor({
     return change;
   },
   busy: () => gameplayEditor.busy() || !!pendingProject,
-  read: () => ({ walk: walkData, generated:objects.some(o=>o.generated), sceneName: objects.find(entry => entry.kind === 'model')?.name, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
+  read: () => ({ walk: walkData, generated:objects.some(o=>o.generated),
+    surface:surfaceFrom(objects.find(o=>o.generated)?.source?.fileName), sceneName: objects.find(entry => entry.kind === 'model')?.name, definitions: gameplayEditor.definitions, scenery: sceneryLayer.items, route: gameRoute, starter, presentation,
     spawnChange:{ spawnMode:walkSettings.spawnMode, spawn:walkSettings.spawn?.slice() || null },
     timeLimit: Number($('gameMode').value) }),
   write: state => {
@@ -610,7 +620,11 @@ function detachEntry(entry) {
     select(null);
   }
 }
-function projectMessage(message) {
+let projectNotice = {};
+function projectMessage(message, { kind, replaceKind } = {}) {
+  if (replaceKind && projectNotice.kind !== replaceKind) return;
+  // A new identity invalidates pending replies even when the kind and text repeat.
+  projectNotice = { kind };
   $("projectStatus").textContent = message;
   $("projectStatus").classList.add('has-message');
 }
@@ -813,6 +827,7 @@ async function importFile(file) {
         gameplayEditor.load(gameplayEditor.definitions.map(({scanCopy, ...object}) => object));
       for (const old of [...objects].filter(o => o.kind === 'model')) removeEntry(old);
     }
+    forgetItems(sceneryLayer.items,cleanNode);
     const entry = addEntry(root, source.fileName.replace(/\.glb$/i, ""), 'model', position);
     entry.source = source;
     entry.scan = scan;
@@ -835,7 +850,7 @@ async function importFile(file) {
       ? 'Converted locally. Keep your ' + format.toUpperCase() + ' or download its GLB copy to reopen.'
       : entry.exportScanFile
       ? "Large ZIPs include scan.glb separately. Keep your original GLB to reopen the project."
-      : "Save Project downloads settings only. Keep the original GLB to reopen.";
+      : "Keep the original GLB to reopen your saved project.";
     projectMessage(`${fitMessage || scaleInfo.message || 'Scan imported.'} ${reminder}`);
     scanner?.suggest();
     notify(fitMessage || `Imported ${source.fileName} · ${entry.meshes} ${entry.meshes === 1 ? 'mesh' : 'meshes'}`);
@@ -912,7 +927,7 @@ function projectData() {
 function serializeProject(project = projectData()) {
   // The parser cannot check world bounds without the mesh.
   for (const entry of objects) if (!testMode) boundsFor(entry.root);
-  const text = JSON.stringify(project, null, 2);
+  const text = JSON.stringify(projectForStorage(project), null, 2);
   if (containsKey(text)) throw new Error("Remove the API key from project names or rule text before saving or sharing.");
   parseProject(text); // Never export state this version cannot open.
   if (new TextEncoder().encode(text).byteLength > MAX_PROJECT_BYTES) {
@@ -938,13 +953,19 @@ function saveProject(duringSwitch = false) {
     const text = serializeProject();
     const blob = new Blob([text], { type: "application/json" });
     download(blob, "scene.agc");
-    const backedUp = !duringSwitch && drafts?.exported();
     const model = objects.find(o => o.kind === 'model');
     const reminder = model?.generated ? ' The terrain will reopen automatically.' : originalModelName(model?.source?.fileName) ? ' Keep the source file or download its GLB copy.' :
       model ? ' Keep the original GLB with it.' : '';
     const previewNote = !$('cancelPrompt').hidden ? ' Only applied changes are saved. The prompt preview is excluded.' : '';
-    projectMessage('Check Downloads for scene.agc.' + reminder + previewNote +
-      (duringSwitch || backedUp ? '' : ' No local backup was made. Unsaved-change warnings stay on.'));
+    const message = 'Check Downloads for scene.agc.' + reminder + previewNote;
+    projectMessage(message + (duringSwitch || !drafts ? '' : ' Saving local backup…'));
+    if (!duringSwitch && drafts) {
+      const notice = projectNotice;
+      drafts.exported().then(result => {
+        if (result && notice === projectNotice)
+          projectMessage(message + ' ' + result.text, { kind: result.kind });
+      });
+    }
     return true;
   } catch (error) { projectMessage(`Could not save project: ${error.message}`); }
 }
@@ -996,7 +1017,7 @@ async function exportPlayable() {
     const { blockers } = inspectGameReadiness(gameplayEditor.definitions, {
       hasScan: Boolean(model), hasWalkData: Boolean(walkData), hasSpawn: Boolean(walkData?.spawn),
       walkData, scenery: sceneryLayer.items, route: gameRoute, timeLimit: Number($('gameMode').value),
-      reachedGoal: verifyLanding(), paths:checkPaths(),
+      reachedGoal: verifyLanding(), paths:checkPaths(true),
     });
     if (blockers.length) throw new Error(blockers[0]);
     const scan = model.exportScanBytes || model.exportScanFile;
@@ -1209,9 +1230,10 @@ async function createFromBrief(plan, signal, stage, replace=false) {
   let previous,preparedLook;
   async function attemptGame() {
     signal.throwIfAborted();
-    const {project,bytes,file}=await buildWorld(plan);
+    const before=plan.surface?.revision ? projectData() : undefined;
+    const {project,bytes,file}=await buildWorld(plan,before);
     stage(de?'Modelle laden…':'Preparing models…');
-    for (const assetId of new Set(project.scenery?.filter(o=>o.kind==='asset').map(o=>o.assetId))) {
+    for (const assetId of new Set(plan.surface?.revision ? [] : project.scenery?.filter(o=>o.kind==='asset').map(o=>o.assetId))) {
       const group=project.scenery.filter(o=>o.assetId===assetId);
       try { await prepareAssets(group,{signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])}); }
       catch {
@@ -1227,7 +1249,11 @@ async function createFromBrief(plan, signal, stage, replace=false) {
     serializeProject(project);
     stage(de?'Weg und Ziele prüfen…':'Testing the route and goals…');
     const modelRoot=await decodeGLB(bytes);
+    // The review confirms a revision of this exact draft, not a switch
+    // to another world. Keep the slot and reject stale edits at commit.
+    const revision=!!plan.surface?.revision;
     const ok=await applyProject(project,{token,file,modelRoot,modelBytes:bytes,generated:true,signal,
+      revision,approval:revision?initial:null,
       async verify(prepared) {
         if(initial!==drafts?.fingerprint()) throw Error('Scene changed. Please try again.');
         stage(de?'Spiel bis zum Ziel testen…':'Playing through to the finish…');
@@ -1235,11 +1261,13 @@ async function createFromBrief(plan, signal, stage, replace=false) {
         if (plan.surface) {
           const walk=analyzeWalk(staged,project.walk);
           walk.spawn=new THREE.Vector3().fromArray(project.walk.spawn);
-          plan.surface.proof=proveSurface(walk,project,{...plan.surface.required,lighthouse:plan.lighthouse,de});
+          let verifiedPairs;
+          plan.surface.proof=proveSurface(walk,project,{...plan.surface.required,lighthouse:plan.lighthouse,de},
+            pairs=>{verifiedPairs=pairs;});
           const rule=plan.surface.required;
           const options=tidalOptions(staged,project.scenery||[],project.gameplay,project.presentation,rule);
           preparedLook=buildTide(options,plan.surface.history);
-          await reviewSurface(plan,signal);
+          await reviewSurface(plan,signal,before,verifiedPairs);
           signal.throwIfAborted();
           if (initial!==drafts?.fingerprint()) throw Error('Scene changed. Please try again.');
           previous=priorScene(replace);
@@ -1268,7 +1296,8 @@ async function createFromBrief(plan, signal, stage, replace=false) {
         }
       }});
     if (!ok) return;
-    drafts?.beginEditedScene();
+    if(revision) drafts?.check();
+    else drafts?.beginEditedScene();
     $('gamePrompt').value='';
     $('gamePrompt').oninput();
     projectMessage(de?'Spiel erstellt. Speichern sichert den Entwurf.':'Game created. Save to keep your game.');
@@ -1297,7 +1326,7 @@ async function createFromBrief(plan, signal, stage, replace=false) {
   }
 }
 async function applyProject(project, {
-  generated=false, verify, signal,
+  generated=false, verify, signal, revision=false,
   modelRoot = null, token = loadToken, modelBytes = null, file = null, recovered = null, approval = null,
 } = {}) {
   const prepared = [];
@@ -1322,6 +1351,7 @@ async function applyProject(project, {
     const copies = project.gameplay.filter(o => o.scanCopy);
     if (copies.length && token === loadToken)
       await restoreScanCopies(prepared.find(e => e.root === modelRoot), copies, token);
+    await prepareItems(project.scenery,decodeGLB);
     // Complete library checks before replacing or discarding any current work.
     if (project.scenery?.some(item => item.kind === 'asset')) {
       const count = offlineAssets === undefined ? onlineDownloadsNeeded(project.scenery) : 0;
@@ -1351,7 +1381,8 @@ async function applyProject(project, {
   // Wait until both the project and its scan have validated. A failed import
   // should not cost the current scene, or even ask whether to replace it.
   // The source may have changed while choosing a GLB or reviewing a prior scene.
-  const current = () => !signal?.aborted && token === loadToken && (!drafts || drafts.isCurrent(recovered));
+  const current = () => !signal?.aborted && token === loadToken && (!drafts || drafts.isCurrent(recovered)) &&
+    (!revision || approval===drafts?.fingerprint());
   const confirmed = approved && current() && (!drafts || approval === drafts.fingerprint() || await drafts.confirmReplacement());
   if (!confirmed || !current()) {
     for (const { root, scan } of prepared) { disposeScan(scan); cleanNode(root); }
@@ -1374,6 +1405,7 @@ async function applyProject(project, {
   for (const entry of [...objects]) removeEntry(entry);
   sceneryLayer.load(project.scenery || []);
   releaseUnusedAssets(sceneryLayer.items);
+  forgetItems(sceneryLayer.items,cleanNode);
   setTimeLimit(project.timeLimit);
   collidersVisible = !offlineGame && project.editor.collidersVisible;
   $("colliderToggle").classList.toggle("on", collidersVisible);
@@ -1424,7 +1456,7 @@ async function applyProject(project, {
   setGameRoute(project.route);
   updateGameReadiness();
   showPanel('promptPanel', false);
-  drafts?.beginScene(recovered);
+  if(!revision) drafts?.beginScene(recovered);
   projectMessage(recovered ? "Draft restored. Save Project to keep a copy."
     : generated ? "Generated world opened. Save Project keeps your edits."
     : originalModelName(project.objects.find(o => o.kind === 'model')?.source?.fileName)
@@ -2182,21 +2214,32 @@ function currentCrossing() {
 // Proofs belong to one collision mesh, spawn and rule set. A changed
 // transform replaces walkData, so a previously valid route cannot leak.
 const checkedPaths=new WeakMap();
-function checkPaths() {
+function checkPaths(exporting=false) {
   const layout=currentCrossing();
   const surface=surfaceFrom(objects.find(o=>o.generated)?.source?.fileName);
+  const toggle=$('gameRequireAll'),choice=surface?.choice;
+  if(choice || toggle.disabled) {
+    toggle.disabled=!!choice;
+    toggle.labels[0].lastChild.textContent=choice ?
+      ' '+crystalSummary(choice) : ' Require all collectibles';
+  }
   if(!(layout || surface) || !walkData?.spawn) return;
   const key=JSON.stringify([walkData.spawn,gameplayEditor.definitions,$('gameMode').value,
-    surface && objects.map(o=>[o.id,o.name]),surface && sceneryLayer.items]);
+    surface,surface && objects.map(o=>[o.id,o.name]),surface && sceneryLayer.items]);
   const cached=checkedPaths.get(walkData);
-  if(cached?.key===key) return cached.result;
+  // A mixed export needs a fresh win on the current collision data.
+  if(cached?.key===key && !(exporting && surface?.members)) return cached.result;
   let result;
   try {
-    if (surface) {
-      if (walkPlayer) return cached?.result;
+    if (surface && walkPlayer) return exporting && surface.members ?
+      {failure:'Return to the editor before exporting.'} : cached?.result;
+    if (surface?.members) result=crystalRoutes(walkData,projectData(),surface);
+    else if (surface) {
       const data=projectData();
-      proveSurface(walkData,data,{...surface,lighthouse:data.gameplay.some(o=>o.id.startsWith('agc-prop:'))});
-      result={surface:true,contacts:new Set([data.gameplay[0].id])};
+      const pickups=data.gameplay.filter(o=>o.type==='collectible');
+      proveSurface(walkData,data,{...surface,pickups,
+        lighthouse:data.gameplay.some(o=>o.id.startsWith('agc-prop:'))});
+      result={surface:true,contacts:new Set(data.gameplay.map(o=>o.id))};
     } else {
       const outcomes=proveCrossing(walkData,projectData(),layout);
       result={contacts:new Set(outcomes.flatMap(o=>[o.goal,...o.flags,...o.items]))};
@@ -2227,16 +2270,18 @@ function verifyLanding() {
 function updateGameReadiness() {
   if (gameRoute && routeKey !== routeFingerprint()) setGameRoute(null);
   drafts?.schedule();
+  const paths=checkPaths();
   const { blockers, notes } = inspectGameReadiness(gameplayEditor.definitions, {
     hasScan: objects.some(entry => entry.kind === 'model'),
     hasWalkData: Boolean(walkData),
     hasSpawn: Boolean(walkData?.spawn),
     walkData, scenery: sceneryLayer.items, route: gameRoute, timeLimit: Number($('gameMode').value),
-    reachedGoal: verifyLanding(), paths:checkPaths(),
+    reachedGoal: verifyLanding(), paths,
   });
   updateGuide(blockers, notes);
   const summary = $('gameReadinessSummary');
-  const status = blockers.length ? 'Review before testing' : notes.length ? 'Review object placement and rules' : 'Ready for a playtest';
+  const status = blockers.length ? 'Review before testing' : paths?.detail ||
+    (notes.length ? 'Review object placement and rules' : 'Ready for a playtest');
   summary.dataset.state = blockers.length || notes.length ? 'review' : 'ready';
   if (summary.textContent !== status) summary.textContent = status;
   const list = $('gameReadinessMessages');
@@ -2529,7 +2574,8 @@ $('resumeGame').onclick=()=>startWalk(true,resumeItems());
 function startWalk(withGame = false, collected=[]) {
   scanner?.stopSuggestions();
   if (withGame && reviewBeforePlay()) return;
-  if (withGame && checkPaths()?.failure) {
+  const route=withGame && checkPaths();
+  if (route?.failure && !route.canTest) {
     showPanel('promptPanel');
     $('repairBtn').focus();
     return;
@@ -2611,12 +2657,15 @@ function startWalk(withGame = false, collected=[]) {
   gameplayEditor.lock(true); gameplayEditor.sync(gameSession);
   $('gameBtn').disabled = true;
   $('gameHud').hidden = !gameSession; $('gameWin').hidden = true;
+  $('gameHudCount').classList.toggle('count-landings',!!(walkView.surfaceRun?.island && gameSession.total));
   updateGameHud();
   walkHelpers.add(makePlayer());
   showWalkHelpers();
   follow.hidden = withGame || !walkData.bridgePath;
   $('portalCue').hidden = withGame || !walkView.portal;
   positionWalkActions();
+  walkView.sprintJump = !!route?.routes?.some(r => r.jump);
+  touches.setSprintJump(walkView.sprintJump);
   $('playControls').hidden = false;
   updateGameReadiness();
   $('toast').classList.remove('show');
@@ -2724,7 +2773,7 @@ function updateWalk(dt) {
   const overhead=walkView.surfaceRun?.island && !look.firstPerson;
   let { x, z } = rotateGround(side / length, back / length, overhead?0:look.yaw);
   if (guideStep && (side || back || walkKeys.has('jump'))) stopFollowing();
-  const sprinting = !guideStep && walkKeys.has('shift') && !!(side || back);
+  const sprinting = !guideStep && (walkKeys.has('shift') || touches.held.has('sprintJump')) && !!(side || back);
   const startX = walkPlayer.position.x, startZ = walkPlayer.position.z;
   walkAccumulator += dt;
   while (walkAccumulator >= 1/120) {
@@ -2802,7 +2851,10 @@ function updateWalk(dt) {
     ? {yaw:look.yaw,pitch:Math.min(1.72,look.pitch+.385)} : look;
   walkView.floorView?.update(dt,overhead);
   if (walkView.tide && overhead) {
-    const k=Math.max(1,1/camera.aspect);
+    // Keep the pickup and the airborne player in the narrow touch view.
+    // The scale is fixed for the round, even as the island shrinks.
+    const width = walkView.sprintJump && touchInput.matches ? 1.18 : 1;
+    const k=Math.max(1,width/camera.aspect);
     camera.position.set(0,16*k,10*k);
     camera.lookAt(0,0,0);
   }
@@ -2815,7 +2867,7 @@ function updateWalk(dt) {
   if (gameSession || (walkView.portal && onCoast !== walkView.onCoast)) {
     walkView.onCoast = onCoast;
     gameplayEditor.sync(gameSession);
-    if (walkView.surfaceRun?.island) for (const root of gameplayEditor.nodes.values()) root.visible=false;
+    if (walkView.surfaceRun?.island) gameplayEditor.nodes.get(walkView.surfaceRun.goalId).visible=false;
     if (onCoast && walkView.portal) {
       for (const root of gameplayEditor.nodes.values()) {
         if (!walkView.portal.isOutside(root.position)) root.visible = false;
@@ -2896,9 +2948,30 @@ function updateGameHud(avatarInView = true) {
     surface.measuredAt=surface.jumps;
     surface.area=Number(supportArea(walkData).toFixed(2));
   }
-  const floorHint=surface?.island ? surface.area+' m² · Space / Jump · Land safely' :
+  const required=gameSession.requiredItems;
+  const bonusCount=gameSession.total-required.length;
+  let floorTask='Space / Jump · Land safely';
+  if(surface?.island && gameSession.total) {
+    const extras=bonusCount && gameSession.definitions.reduce((n,o)=>n+Number(!!o.optional && gameSession.collected.has(o.id)),0);
+    const slots=gameSession.crystalSlots;
+    const mark=s=>{
+      if(!s.item) return s.key+'×';
+      if(gameSession.collected.has(s.id)) return s.key+'✓';
+      const [x,,z]=s.item.position;
+      return s.key+'→↘↓↙←↖↑↗'[(Math.round(Math.atan2(z,x)*4/Math.PI)+8)%8];
+    };
+    const label=slots ? mark(slots.find(s=>s.fixed))+' + '+slots.filter(s=>!s.fixed).map(mark).join('/') :
+      surface.rule.choice ? 'Crystals' : required.length===1 ? required[0].name : 'Required';
+    floorTask=[required.length && label+' '+gameSession.requiredScore,bonusCount && 'Bonus '+extras+'/'+bonusCount,
+      surface.landed<surface.rule.count ? 'Jump' : !gameSession.hasRequiredItems && 'Collect to win'].filter(Boolean).join(' · ');
+  }
+  const floorHint=surface?.island ? surface.area+' m² · '+floorTask :
     surface ? 'Cross the bridge · No turning back' : '';
-  setHudText('gameMessage', surface ? floorHint : walkView.fork ? gameSession.message || forkHelp || gateHelp : direction || gameSession.message || gateHelp);
+  if(walkView.fork && gameSession.showingGoalHint && !gameSession.nextCheckpoint &&
+      gameSession.requiredItems.length===1 && !gameSession.hasRequiredItems)
+    forkHelp='Collect '+gameSession.requiredItems[0].name+' ('+gameSession.requiredScore+') to finish.';
+  else if(walkView.fork) forkHelp=gameSession.message || forkHelp || gateHelp;
+  setHudText('gameMessage', surface ? floorHint : walkView.fork ? forkHelp : direction || gameSession.message || gateHelp);
   const rule = direction ? gameSession.ruleMessage : '';
   setHudText('gameRuleMessage', rule);
   setHudHidden($('gameRuleMessage'), !rule);
@@ -3199,7 +3272,7 @@ window.addEventListener("keydown", (e) => {
 if (!offlineGame) {
   watchEditorUpdate();
   drafts = initDrafts({
-    read: projectData, serialize: serializeProject, open: openProject, save: () => saveProject(true),
+    notify: projectMessage, read: projectData, serialize: serializeProject, open: openProject, save: () => saveProject(true),
     newId: THREE.MathUtils.generateUUID, busy: () => !$('loadingOverlay').hidden || !!walkPlayer || testMode,
   });
   $('aiSaveScene').onclick = () => {
@@ -3260,10 +3333,15 @@ async function prepareOfflineGame() {
       : "Use WASD or the arrow keys to move, Space to jump, and R to restart.";
     const surface=surfaceFrom(objects.find(o=>o.generated)?.source?.fileName);
     if (surface) {
-      const problem=checkPaths()?.failure;
-      if (problem) throw Error(problem);
+      const path=checkPaths();
+      if (path?.failure) throw Error(path.failure);
+      const pickups=gameplayEditor.definitions.filter(o=>o.type==='collectible');
+      if (touchInput.matches && path?.routes?.some(r => r.jump)) {
+        status.textContent='Hold Sprint jump with one thumb. Slide between arrows with the other. Tap Jump for a normal jump.';
+      }
       status.textContent=(surface.kind==='shrink' ?
-        'Land '+surface.count+' jumps. Each takeoff removes '+surface.value+'% of the remaining ground. ' :
+        (pickups.length ? pickupSummary(pickups,false,surface.choice)+'. ' : '')+
+        (path?.hint ? path.hint+' ' : '')+'Land '+surface.count+' jumps. Each takeoff removes '+surface.value+'% of the remaining ground. ' :
         'Reach the far shore. Each plank breaks the moment you leave it. ')+status.textContent;
     }
     start.disabled = false;

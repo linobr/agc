@@ -138,3 +138,40 @@ test('step edit · reject unsafe distances and preserve hand-positioned stones',
   expect(()=>change('Move the stepping stones closer.')).toThrow(/aligned/);
   expect(project).toEqual(manual);
 });
+
+test('joint goal · a required wayside item is not a bonus on either path',async()=>{
+  const plan=parseBrief('A forest fork with a safe bridge and stepping stones. Collect one required crystal off the trail. Reach the checkpoint. No gate.',
+    'Give the player an optional coin and an open exit.');
+  expect(plan).toMatchObject({bonus:[],shapes:['gem'],checkpoints:1,gate:false,questions:[]});
+  const {walk,project}=await scene(plan);
+  const item=project.gameplay.find(o=>o.type==='collectible');
+  const finish=project.gameplay.find(o=>o.type==='goal');
+  expect(item.position[0]).toBeGreaterThan(1);
+  expect(finish).toMatchObject({requireAll:true,requireCheckpoints:true});
+  for(const run of proveCrossing(walk,project,plan.fork)) expect(run.items).toEqual([item.id]);
+  finish.requireAll=false;
+  expect(()=>proveCrossing(walk,project,plan.fork)).toThrow('mandatory pickup');
+  finish.requireAll=true;
+  item.position[0]=120;
+  expect(()=>proveCrossing(walk,project,plan.fork)).toThrow(/Crystal/);
+});
+
+test('harvest · a bonus can be part of the stated total on either branch',async()=>{
+  for(const idea of ['Wald mit zwei Wegen. Zwei Kristalle, einer davon optional. Ein Kontrollpunkt.',
+    'A forest fork. Two crystals, one of them optional. One checkpoint.']) {
+    const plan=parseBrief(idea);
+    expect(plan.questions).toEqual([]);
+    expect(plan.shapes).toEqual(['gem','gem']);
+    expect(plan.bonus).toEqual([1]);
+    const {project,walk}=await scene(plan);
+    const items=project.gameplay.filter(o=>o.type==='collectible');
+    expect(items).toHaveLength(2);
+    const key=items.find(o=>!o.optional),bonus=items.find(o=>o.optional);
+    expect(key.optional).toBeFalsy();
+    expect(bonus.optional).toBe(true);
+    expect(key.id).not.toEqual(bonus.id);
+    const paths=proveCrossing(walk,project,plan.fork);
+    expect(paths).toHaveLength(2);
+    for(const path of paths) expect(path.items).toEqual([key.id]);
+  }
+});

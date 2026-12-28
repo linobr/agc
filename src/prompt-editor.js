@@ -1,5 +1,5 @@
 import { initBriefEntry, helpRequest, explainIdea } from './brief-entry.js';
-import { surfaceRequest, parseBrief, parseRevision, overBriefLimit, overShortLimit } from './game-brief.js';
+import { islandChange, surfaceRequest, parseBrief, parseRevision, overBriefLimit, overShortLimit } from './game-brief.js';
 import { privateSite, webPlan } from './web-planner.js';
 import { acceptsBrief, joinRoute, knownAdditions, needsCrossing, partialEdit } from './assisted-edit.js';
 import { requestedFinish, lightForBrief } from './brief-world.js';
@@ -88,6 +88,7 @@ function previewPlan(text, state) {
 }
 
 async function localModelAvailable() {
+  if (import.meta.env.VITE_AGC_STATIC_KIT==='1') return false;
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) return false;
   try {
     const response = await fetch(endpoint, {
@@ -150,7 +151,7 @@ function describeScenery(groups, combined = false) {
   return 'Add ' + labels.join(', ') + (combined ? '.' : '. Decorative only. Your game stays the same.');
 }
 
-export function initPromptEditor({ createGame, revision, captureDeck, captureBuildView, play, edit, save, scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
+export function initPromptEditor({ verifyItem, createGame, revision, captureDeck, captureBuildView, play, edit, save, scanner, enhance, openExample, read, write, planBuild, busy, display, reveal, openingProject, highlight, notify, showTool }) {
   const input = $('gamePrompt'), preview = $('previewPrompt'), apply = $('applyPrompt');
   const undo = $('undoPrompt'), cancel = $('cancelPrompt'), status = $('promptStatus');
   const redo = $('redoPrompt'), localPreview = $('localPreview'), meter = $('promptUsage');
@@ -664,6 +665,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if (overBriefLimit(text)) return 'over';
     if (mode==='talk' && overShortLimit(text)) return 'long';
     if (helpRequest(text)) return !openAi.active || overShortLimit(text) ? 'help' : null;
+    if (read().surface?.kind==='shrink' && islandChange(text,true)) return 'island';
     if (!isQuestion(text) && surfaceRequest(text)) return 'new';
     if (/^(?:(?:please |bitte )?(?:start|make|build|create|design|starte|erstelle?|baue?|mach[e]?) (?:me |mir )?(?:a |an |ein |eine )?)?(?:new (?:game|world|level)|neue[sn]? (?:spiel|welt|level))\b/i.test(text)) return 'new';
     if (!isQuestion(text) && styleEdit(text)) return 'deck';
@@ -891,7 +893,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
       $('connectForObjects').hidden=localPreview.hidden=true;
       help.textContent=design==='over'?explainIdea(fullText):'Built-in rules · No API credits.';
     }
-    const webOption = privateSite && !command && !pinned && !localTool?.scan && design !== 'help' && !isQuestion(fullText);
+    const webOption = privateSite && design!=='island' && !command && !pinned && !localTool?.scan && design !== 'help' && !isQuestion(fullText);
     const automatic = webOption && $('plannerMode').value === 'web';
     if (privateSite) {
       // Never turn a click on the free button into permission to spend credits.
@@ -918,7 +920,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
         help.textContent = 'Only your message goes to Web AI. AGC checks the preview locally and keeps working if AI is unavailable.';
       } else if (!review && webOption) help.textContent = 'Local preview is free. Web AI sends only this text and may use project credits.';
     }
-    const extended=['deck','new','scan','help'].includes(design);
+    const extended=['deck','new','scan','help','island'].includes(design);
     const short=!extended && (overShortLimit(input.value) || design==='long');
     const tooLong=design==='over' || short;
     const planner=extended?'Built-in rules':(cloud || !fullText && openAi.active && !openAi.limited) ?
@@ -984,6 +986,7 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
   }
   const keyWarning = 'That looks like an API key. Enter it only in AI settings in AGC Local.';
   input.oninput = () => {
+    entry.clearReply();
     $('createdGame').hidden=true;
     chat.close();
     $('includeGameInfo').checked = false;
@@ -1195,7 +1198,11 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     if (busy() || pending || proposal || !text || $('promptPanel').hidden) return;
     const design=briefEdit(text);
     if(overBriefLimit(original) || (!web && !alternative && design==='long')) return refresh();
-    if(design==='new') return entry.start(event,{input,web,report:text=>message(text,true)});
+    if(design==='new'||design==='island') {
+      const saved=snapshot();
+      return entry.start(event,{input,web:design==='new'&&web,report:text=>message(text,!!text),
+        current:()=>!openingProject() && current(saved),island:design==='island'?read():null});
+    }
     if(design && !web && !alternative) {
       try { return briefPreview(text,design); }
       catch(error) { return message(error.message,true); }
@@ -1645,5 +1652,19 @@ export function initPromptEditor({ createGame, revision, captureDeck, captureBui
     $('aiSettings').click();
     $('aiKeyHelp').open = true;
   }
-  return { refresh, reset, selectObject, controls, navigate, placePad, prepareOpenAiTest, get picking() { return picking(); } };
+  async function insertItem({label,glb}) {
+    if (busy() || pending || proposal || openingProject()) throw Error('Finish your current edit first.');
+    const source=snapshot(),state=read();
+    const group={kind:'item',count:1,placement:'spawn',scale:1,label,glb,parts:[]};
+    checkCapacity({groups:[group]},state);
+    const [item]=placeScenery([group],state);
+    const scenery=[...state.scenery,item];
+    await verifyItem(scenery);
+    if(!current(source)||busy()||pending||proposal||openingProject()) throw Error('The scene changed. Choose the item again.');
+    record({scenery});
+    refresh();
+    selectObject(item.id);
+    message('Item added near the start at original scale. Use Move to reposition it.');
+  }
+  return { insertItem, refresh, reset, selectObject, controls, navigate, placePad, prepareOpenAiTest, get picking() { return picking(); } };
 }

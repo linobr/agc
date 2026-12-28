@@ -54,7 +54,7 @@
     line-height: 1.4;
     font-size: 12px;
   }
-  & .project-notice:not(:has(.has-message, button:not([hidden]))) { display: none; }
+  & .project-notice:not(:has(.has-message, > button:not([hidden]), > #draftRescue:not([hidden]))) { display: none; }
   & .project-notice button { min-height: 38px; }
   & #projectStatus:not(.has-message):has(~ #recoverDraft:not([hidden])) { display: none; }
   & .project-notice #projectStatus { flex: 1 1 185px; width: auto; }
@@ -167,8 +167,9 @@
   }
   & #welcomeGuide h1 span { color: #16815e; }
   & #ideaHelp { max-width: 36ch; text-wrap: balance; font-size: 14px; line-height: 1.45; }
-  & .intro-actions { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; margin-top: 14px; }
+  & .intro-actions { display: grid; grid-template-columns: 1.3fr 1.1fr .8fr; gap: 6px; margin-top: 14px; }
   & .intro-actions button { min-height: 48px; font-size: 13px; padding: 9px 5px; border-radius: 13px; }
+  & .intro-actions #welcomeShelf { margin: 0; min-height: 48px; }
   & #aiWelcome { align-self: center; padding: 0; margin: 12px 0 0; border: 0; }
   & #aiWelcome button { min-height: 42px; padding: 0 4px; }
   & #aiSkip { margin-left: 0; }
@@ -182,7 +183,7 @@
   }
   &:has(#inspector[hidden]):has(#playControls[hidden]) .viewport { height: calc(100dvh - 110px); }
   &:has(#emptyState:not([hidden])):has(#advancedTools[hidden]):has(#inspector:not([hidden])) {
-    --art-height: clamp(145px, calc(100svh - 420px), 360px);
+    --art-height: clamp(96px, calc(100svh - 468px), 360px);
     background: linear-gradient(#ecf7f0, white calc(var(--art-height) + 170px));
     & .workspace { flex: none; }
     & :is(.workspace-modes, .play-panel, .inspector-footer, .viewport-bottom, .intro-copy) { display: none; }
@@ -201,6 +202,9 @@
   }
 }
 
+@media (max-width: 460px), (max-height: 560px) and (max-width: 760px) {
+  .mobile-editor .intro-actions .icon { display: none; }
+}
 @media (max-width: 360px) {
   .mobile-editor {
     & .topbar { gap: 0; padding-inline: 9px 5px; }
@@ -208,7 +212,6 @@
     & .topbar .top-actions { gap: 0; }
     & #aiSettings, & #promptShortcut { font-size: 12px; padding-inline: 7px; }
     & #promptShortcut .icon { display: none; }
-    & .intro-actions { gap: 7px; }
     & .intro-actions button { font-size: 12px; gap: 4px; }
     & .composer-tools button { font-size: 12px; }
   }
@@ -225,9 +228,15 @@
     & #ideaHelp { font-size: 13px; max-width: none; }
     & #ideaHelp br { display: none; }
     &:has(#emptyState[hidden]) .viewport-column .viewport { height: max(230px, calc(100dvh - 105px)); }
-    & #welcomeGuide .intro-actions { margin-top: 9px; }
-    & #aiWelcome { margin-top: 4px; }
+    & #welcomeGuide .intro-actions { margin-top: 3px; }
+    & #aiWelcome { margin-top: 0; }
     & #chatFeed { max-height: 64px; }
+    @media (max-height: 385px) {
+      & #welcomeGuide { padding-top: 3px; }
+      & #welcomeGuide .chat-intro { padding-bottom: 4px; }
+      & #welcomeGuide .chat-composer { padding-block: 5px; }
+      & #welcomeGuide #firstIdea:placeholder-shown:not(:focus) { min-height: 45px; height: 2.8em; }
+    }
   }
 }
 @media (max-height: 360px) {

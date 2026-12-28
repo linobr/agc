@@ -1,4 +1,4 @@
-import { MAX_GLB_BYTES, MAX_SCENERY, parseProject } from './project.js';
+import { MAX_GLB_BYTES, MAX_SCENERY, MAX_PROJECT_VERSION, parseProject, projectForStorage } from './project.js';
 import { ALL_MODELS, assetById } from './asset-catalog.mjs';
 
 export const MAX_EMBEDDED_SCAN_BYTES = 16 * 1024 * 1024;
@@ -81,7 +81,8 @@ export function readPlayableData(text, maxProjectBytes) {
   const ids = requiredAssets(settings);
   let assets;
   if (ids.size || settings?.version === 11 || data.assets !== undefined) {
-    if (![11, 12, 13, 14, 15].includes(settings?.version) || !ids.size || !Array.isArray(data.assets) || data.assets.length !== ids.size)
+    if (!Number.isInteger(settings?.version) || settings.version < 11 || settings.version > MAX_PROJECT_VERSION ||
+        !ids.size || !Array.isArray(data.assets) || data.assets.length !== ids.size)
       throw new Error('The embedded library assets do not match this project.');
     // Validate the complete ID list and base64 sizes before decoding any GLBs.
     // The model loader verifies each digest before using the geometry.
@@ -126,6 +127,17 @@ function archive(html, scan, scanCRC) {
   const page = encoder.encode(html);
   const entries = [['index.html', page, page.length, updateCRC(page)]];
   if (scan) entries.push([externalName, scan, scan.size, scanCRC]);
+  return storedArchive(entries);
+}
+
+// A share package is built only from the selected item. File names are fixed,
+// never derived from a scan name, project label or user-entered credit.
+export function itemArchive(item,thumbnail,manifest) {
+  const entries=[['item.glb',item],['preview.png',thumbnail],['item.json',new TextEncoder().encode(JSON.stringify(manifest,null,2))]];
+  return storedArchive(entries.map(([name,bytes])=>[name,bytes,bytes.length,updateCRC(bytes)]));
+}
+function storedArchive(entries) {
+  const encoder = new TextEncoder();
   const parts = [], directory = [];
   let offset = 0, directorySize = 0;
   for (const [filename, data, size, crc] of entries) {
@@ -181,7 +193,7 @@ export async function archivePlayableGame(template, projectText, scan, { signal,
   // The player checks the original SHA-256 on file selection. Retain the File
   // in the download Blob and only read small slices to compute the ZIP CRC.
   source.fileName = externalName;
-  const html = renderGame(template, JSON.stringify(project), null, externalName, embedded);
+  const html = renderGame(template, JSON.stringify(projectForStorage(project)), null, externalName, embedded);
   const file = scan instanceof Blob ? scan : new Blob([scan]);
   const chunk = 2 * 1024 * 1024;
   let crc = 0xffffffff;
