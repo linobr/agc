@@ -172,7 +172,7 @@
   & .intro-actions #welcomeShelf { margin: 0; min-height: 48px; }
   & #aiWelcome { align-self: center; padding: 0; margin: 12px 0 0; border: 0; }
   & #aiWelcome button { min-height: 42px; padding: 0 4px; }
-  & #aiSkip { margin-left: 0; }
+  & #aiSkip { margin-left: 0; min-width: 44px; }
 
   &:has(#emptyState[hidden]):has(#playControls[hidden]):has(#advancedTools[hidden]) .viewport {
     height: clamp(172px, 36dvh, 425px);
@@ -184,6 +184,9 @@
   &:has(#inspector[hidden]):has(#playControls[hidden]) .viewport { height: calc(100dvh - 110px); }
   &:has(#emptyState:not([hidden])):has(#advancedTools[hidden]):has(#inspector:not([hidden])) {
     --art-height: clamp(96px, calc(100svh - 468px), 360px);
+    @media (max-width: 539px) and (max-height: 510px) {
+      --art-height: clamp(56px, calc(100svh - 414px), 96px);
+    }
     background: linear-gradient(#ecf7f0, white calc(var(--art-height) + 170px));
     & .workspace { flex: none; }
     & :is(.workspace-modes, .play-panel, .inspector-footer, .viewport-bottom, .intro-copy) { display: none; }
@@ -214,28 +217,54 @@
     & #promptShortcut .icon { display: none; }
     & .intro-actions button { font-size: 12px; gap: 4px; }
     & .composer-tools button { font-size: 12px; }
+    /* Keep the longer German create action beside Pine Island. */
+    & #welcomeGuide .composer-tools #sendIdea { padding-inline: 9px; }
+    & #promptExample .icon { display: none; }
+  }
+}
+/* Leave room for Skip below the action row when browser chrome is visible. */
+@media (max-height: 560px) and (max-width: 539px) {
+  .mobile-editor #welcomeGuide {
+    padding-block: 6px;
+    & .chat-intro { padding-bottom: 8px; }
+    & .chat-composer { padding-block: 7px; }
+    & .intro-actions { margin-top: 6px; }
+    & #aiWelcome { margin-top: 0; }
   }
 }
 @media (max-height: 560px) and (min-width: 540px) {
   .mobile-editor:has(#advancedTools[hidden]):has(#inspector:not([hidden])):has(#playControls[hidden]):has(#promptPaused[hidden]) {
-    & .workspace { display: grid; grid-template-columns: 41% 59%; align-items: start; }
+    &:has(#emptyState[hidden]) .workspace { display: grid; grid-template-columns: 41% 59%; align-items: start; }
     & .viewport-column { position: sticky; top: 0; }
-    & .viewport { height: max(230px, calc(100dvh - 62px)); }
     & .inspector { border-left: 1px solid #e5eee9; }
+    &:has(#emptyState[hidden]) .viewport-column .viewport { height: max(230px, calc(100dvh - 105px)); }
+    & #chatFeed { max-height: 64px; }
+  }
+}
+/* The empty editor can fit a split layout before a loaded scene can. */
+@media (max-height: 560px) and (min-width: 540px), (max-height: 390px) and (min-width: 460px) {
+  .mobile-editor:has(#emptyState:not([hidden])):has(#advancedTools[hidden]):has(#inspector:not([hidden])) {
+    & .workspace { display: grid; grid-template-columns: 1fr max(350px, 59%); align-items: start; }
+    & .viewport-column .viewport { height: max(230px, calc(100dvh - 62px)); }
     & #welcomeGuide { padding: 10px 14px; }
     & #welcomeGuide .chat-intro { padding-bottom: 10px; }
     & #welcomeGuide h1 { font-size: 24px; margin-bottom: 4px; }
     & #ideaHelp { font-size: 13px; max-width: none; }
     & #ideaHelp br { display: none; }
-    &:has(#emptyState[hidden]) .viewport-column .viewport { height: max(230px, calc(100dvh - 105px)); }
     & #welcomeGuide .intro-actions { margin-top: 3px; }
     & #aiWelcome { margin-top: 0; }
-    & #chatFeed { max-height: 64px; }
     @media (max-height: 385px) {
       & #welcomeGuide { padding-top: 3px; }
       & #welcomeGuide .chat-intro { padding-bottom: 4px; }
       & #welcomeGuide .chat-composer { padding-block: 5px; }
       & #welcomeGuide #firstIdea:placeholder-shown:not(:focus) { min-height: 45px; height: 2.8em; }
+    }
+    @media (max-height: 345px) {
+      /* Keep two scrollable lines even after typing sets an inline height. */
+      & #welcomeGuide #firstIdea {
+        min-height: min(2.8em, var(--prompt-height, 124px));
+        max-height: min(2.8em, var(--prompt-height, 124px));
+      }
     }
   }
 }

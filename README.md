@@ -113,7 +113,7 @@ If AGC cannot verify a route, move the start or [place objects manually](#build-
 
 ### Describe your game
 
-On a phone, type directly on the start screen. The arrow opens Pine Island for a preview. You can also import your own model. With a scene open, the chat sits below it in portrait and beside it on wide landscape screens. **AI Prompt** brings the input back into view. The menu in the upper right contains **Save Project**, **Drafts** and **Advanced tools**.
+On a phone, enter your idea and tap **Create game**. For an existing model, tap **Import 3D model**. Your idea follows the first model into the editor. **Try example** opens Pine Island and **My items** opens your saved objects. **Skip** dismisses optional AI setup without clearing your idea. With a scene open, the chat sits below it in portrait and beside it on wide landscape screens. **AI Prompt** brings the input back into view. The menu in the upper right contains **Save Project**, **Drafts** and **Advanced tools**.
 
 For a short editor command, type a request of up to 400 characters in **AI Prompt**. You can start before importing a model or choosing **Use Pine Island**. Your idea carries over to the first scene. If the map has no player start, follow the steps in the chat to enable previews.
 

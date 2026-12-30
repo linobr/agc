@@ -175,7 +175,7 @@ Du brauchst einen gültigen Startpunkt. Die Gameplay-Liste darf leer sein oder n
 
 ### Ein Spiel beschreiben
 
-Auf dem Handy kannst du direkt auf der Startseite tippen. Der Pfeil öffnet Pine Island für die Vorschau. Du kannst auch dein eigenes Modell importieren. Der Chat steht im Hochformat unter der Szene und auf breiten Querformaten daneben. **AI Prompt** bringt dich zurück zum Eingabefeld. Im Menü oben rechts findest du **Save Project**, **Drafts** und **Advanced tools**.
+Gib auf dem Handy deine Idee ein und tippe auf **Spiel erstellen**. Über **Import 3D model** kannst du ein eigenes Modell wählen. Beim ersten Import bleibt deine Idee im Eingabefeld. **Try example** öffnet Pine Island und **My items** deine gespeicherten Objekte. Mit **Skip** überspringst du die optionale KI-Einrichtung, ohne deinen Text zu verlieren. Der Chat steht im Hochformat unter der Szene und auf breiten Querformaten daneben. **AI Prompt** bringt dich zurück zum Eingabefeld. Im Menü oben rechts findest du **Save Project**, **Drafts** und **Advanced tools**.
 
 Kurze Editorbefehle im Chat **AI Prompt** dürfen bis zu 400 Zeichen lang sein. Du kannst schon vor dem ersten Import beginnen. Dein Text bleibt beim Öffnen der ersten Szene erhalten. Fehlt ein Startpunkt, zeigt AGC im Chat, was zu tun ist.
 
