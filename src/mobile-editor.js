@@ -77,21 +77,23 @@ export function initMobileEditor(showPanel) {
   // iOS can reduce the visual viewport while retaining the full layout
   // height. Keep the text AND the send row above the software keyboard.
   const view = window.visualViewport;
-  let frame, replyOffset;
+  // Safari can shrink innerHeight as it pans while the layout stays tall.
+  const layoutHeight = () => Math.max(innerHeight, document.documentElement.clientHeight);
+  let frame, lastOffset;
   function revealComposer() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       if (!mobile.matches) return;
       const field = document.activeElement;
       const height = view?.height ?? innerHeight;
-      const gap = Math.max(0, innerHeight - height);
+      const gap = layoutHeight() - height;
       const keyboard = gap >= 80 && view?.scale === 1;
       if (!keyboard) {
         shell.style.removeProperty('--keyboard-space');
         shell.style.removeProperty('--prompt-height');
       }
       const reply=field===$('islandAnswer');
-      if (reply) replyOffset = view?.offsetTop;
+      lastOffset = view?.offsetTop;
       if (!reply && field !== $('firstIdea') && field !== $('gamePrompt')) return;
       const composer = reply ? $('islandReply') : field.closest('.chat-composer');
       if (keyboard) shell.style.setProperty('--keyboard-space', gap + 'px');
@@ -103,9 +105,22 @@ export function initMobileEditor(showPanel) {
       if (!reply) revealCaret(field);
       const rect = composer.getBoundingClientRect();
       const margin = Math.max(0, Math.min(8, (height - rect.height) / 2));
-      const top = (view?.offsetTop ?? 0) + margin;
+      // On iOS the keyboard can leave offsetTop equal to pageTop even
+      // after the page has scrolled. The rect already includes that scroll.
+      const offset = view?.offsetTop ?? 0;
+      const repeated = view && Math.abs(view.pageTop - offset) < 1 && window.scrollY > 0;
+      const top = (repeated ? Math.max(0, offset - window.scrollY) : offset) + margin;
       const bottom = top + height - 2 * margin;
-      if (rect.bottom > bottom) window.scrollBy(0, rect.bottom - bottom);
+      // Reveal complete start rows only when they fit with the full composer.
+      // On shorter screens leave the rest within normal scrolling distance.
+      let end = rect.bottom;
+      if (keyboard && field === $('firstIdea')) {
+        for (const row of [introActions, $('aiWelcome')]) {
+          const edge = row.getBoundingClientRect().bottom;
+          if (edge > end && edge - rect.top <= bottom - top) end = edge;
+        }
+      }
+      if (end > bottom) window.scrollBy(0, end - bottom);
       else if (rect.top < top) window.scrollBy(0, rect.top - top);
     });
   }
@@ -113,11 +128,13 @@ export function initMobileEditor(showPanel) {
     field.addEventListener('focus', revealComposer);
     field.addEventListener('input', revealComposer);
   }
-  // After rotation the keyboard can pan the visible area without resizing
-  // it again. Follow that offset only for an active reply, not page scroll.
+  // Safari may finish opening the keyboard with a pan and no resize.
+  // After the first adjustment let the user scroll the page normally.
   view?.addEventListener('scroll', () => {
-    if (view.offsetTop !== replyOffset && view.scale === 1 && innerHeight - view.height >= 80 &&
-        document.activeElement === $('islandAnswer')) revealComposer();
+    if (view.scale !== 1 || layoutHeight() - view.height < 80) return;
+    const reply = document.activeElement === $('islandAnswer');
+    if (reply ? view.offsetTop !== lastOffset : !shell.style.getPropertyValue('--keyboard-space'))
+      revealComposer();
   });
   view?.addEventListener('resize', revealComposer);
   window.addEventListener('resize', revealComposer);
