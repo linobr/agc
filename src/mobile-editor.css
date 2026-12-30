@@ -155,11 +155,11 @@
   & #promptExample .icon { color: #95dfc0; }
   & .mobile-intro { display: inline; }
   & .wide-intro, & #promptImport { display: none; }
-  & #welcomeGuide { padding: 14px var(--edge); }
+  & #welcomeGuide { container: welcome / inline-size; padding: 14px var(--edge); }
   & #welcomeGuide .chat-intro { padding: 0 0 18px; }
   & #welcomeGuide h1 {
     margin: 0 0 8px;
-    font-size: clamp(28px, 7.7vw, 40px);
+    font-size: clamp(24px, 7.7vw, 40px);
     line-height: 1.12;
     letter-spacing: -.045em;
     color: #122f26;
@@ -217,10 +217,13 @@
     & #promptShortcut .icon { display: none; }
     & .intro-actions button { font-size: 12px; gap: 4px; }
     & .composer-tools button { font-size: 12px; }
-    /* Keep the longer German create action beside Pine Island. */
-    & #welcomeGuide .composer-tools #sendIdea { padding-inline: 9px; }
-    & #promptExample .icon { display: none; }
   }
+}
+/* In landscape the composer can be narrow even on a wide screen. Keep
+   the longer German action on the same row with wider system fonts. */
+@container welcome (max-width: 340px) {
+  .mobile-editor #welcomeGuide .composer-tools #sendIdea { padding-inline: 9px; }
+  #welcomeGuide #promptExample .icon { display: none; }
 }
 /* Leave room for Skip below the action row when browser chrome is visible. */
 @media (max-height: 560px) and (max-width: 539px) {
